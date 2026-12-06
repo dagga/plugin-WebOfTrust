@@ -20,7 +20,7 @@ import org.knowm.xchart.XYSeries;
 import org.knowm.xchart.style.markers.SeriesMarkers;
 
 import freenet.l10n.BaseL10n;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import plugins.WebOfTrust.ui.web.StatisticsPage;
 import plugins.WebOfTrust.ui.web.StatisticsPage.StatisticsPlotRenderer;
 import plugins.WebOfTrust.util.RingBuffer;

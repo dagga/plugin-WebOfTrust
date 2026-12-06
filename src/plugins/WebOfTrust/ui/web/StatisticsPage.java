@@ -43,7 +43,7 @@ import plugins.WebOfTrust.util.plotting.XYChartUtils;
 import plugins.WebOfTrust.util.plotting.XYChartUtils.TimeChart;
 import freenet.clients.http.ToadletContext;
 import freenet.l10n.BaseL10n;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.HTMLNode;
 import freenet.support.TimeUtil;
 import freenet.support.api.HTTPRequest;

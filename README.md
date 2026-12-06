@@ -5,30 +5,34 @@
 # Web of Trust - a collaborative spam filter for Freenet
 
 The [Freenet](https://freenetproject.org) plugin Web of Trust (WoT) tries to solve the problem of
-spam being an important threat to address in an anonymous, censorship-resistant network:  
-Where an attacker cannot take down content they will attempt to get rid of it by drowning it in
-spam.
+spam being an important threat to prevent in an _anonymous_, _censorship-resistant_ network such
+as Freenet:  
+When an attacker wants to take down content but cannot do so because censorship is not possible on
+that network they will instead attempt to get rid of it by drowning it in spam.
 
 Conventional spam filters cannot work in such an environment:
 - An attacker is anonymous like everyone else so they cannot be blocked by e.g. an IP address.
 - Because Freenet is a peer-to-peer network its available bandwidth is scarce and thus spam must
   not even be downloaded before filtering it out in order to avoid
-  [denial of service](https://en.wikipedia.org/wiki/Denial-of-service_attack) - filtering spam by
-  e.g. lists of bad words won't work.
+  [denial of service](https://en.wikipedia.org/wiki/Denial-of-service_attack).  
+  Thus filtering spam by e.g. lists of bad words won't work because it would have to be downloaded
+  for that.
 
 WoT deals with these issues by allowing each user to create so-called _identities_ which can assign
-_trust values_ to the identities of other users and optionally publish these.  
-These constitute a democratic vote among users, where the distance of other users' identities in the
-social graph is used to weigh their votes in your local WoT. This is similar to the concept of
-[subsidiarity](https://en.wikipedia.org/wiki/Subsidiarity) in democracy.  
+_trust values_ to the identities of other users and publish these.  
+The trust values constitute a democratic vote among users, where the distance of other users'
+identities in the social graph of trust values is used to weigh their votes in your local WoT.  
+This is similar to the concept of [subsidiarity](https://en.wikipedia.org/wiki/Subsidiarity) in
+democracy.  
 The result of this poll decides if a particular identity is considered as legitimate or as a
 spammer. The content of spammers is completely ignored then, it won't cause any network traffic.  
-Thus each user has their own view and final decision on what they consider as spam, depending on
-who they voted for or against.
+Users can specify their own trust values to override the poll results, but they don't have to spend
+time upon that if they instead want to use what the community has collaboratively decided.
 
-While WoT does have a user interface of its own which can be used to manage identites and trusts,
+While WoT does have a user interface of its own which can be used to manage identities and trusts,
 it is intended to be used as a general-purpose library to allow actual Freenet applications to
-be built upon it. As of 2019 these are:
+be built upon it.  
+As of 2022 these are:
 - [Sone](https://github.com/Bombe/Sone) - social networking
 - [FlogHelper](https://github.com/freenet/plugin-FlogHelper) - blogging
 - [Freemail](https://github.com/freenet/plugin-Freemail) - email
@@ -36,48 +40,71 @@ be built upon it. As of 2019 these are:
 
 For an in-depth explanation of how WoT works see the [whitepaper / core developer's manual](developer-documentation/core-developers-manual/OadSFfF-version1.2-non-print-edition.pdf).
 
+## Status / News
+
+As of 2022 WoT is actively maintained by [xor-freenet](https://github.com/xor-freenet).  
+Development news are posted about every 1-3 weeks on the
+[FMS](https://github.com/freenet/wiki/wiki/FMS) board `freenet` in threads called  
+`Web of Trust development news YYYY-MM`.
+
 ## Contributing
 
 While the repository for the officially shipped WoT binary is hosted on
 [Freenet's GitHub](https://github.com/freenet), you may consider to instead create your pull
 requests at [xor-freenet's WoT repository](https://github.com/xor-freenet/plugin-WebOfTrust)
-to receive extended and accelerated review:  
-He wrote most of WoT's code and works on it every week.  
-After his review xor will submit your code to the official Freenet developers for inclusion in the
-main repository.
+because:
+- Freenet's repository may lag some months behind the one of xor-freenet and merge conflicts can
+  thus be avoided by using xor's repo.
+- You'll receive extended and accelerated review:  
+  xor wrote most of WoT's code and is actively working on it.
+- After his review xor will submit your code to the official Freenet developers for inclusion in the
+  main repository on Freenet's GitHub.
 
-## Support
+WoT thoroughly obeys its [style guideline](STYLE.md).  
+For small PRs you do not have to read it, xor can point out violations during review if there are
+any.  
+However when doing larger contributions, or in case of change of maintainer, please **do read it**.
+
+## Usage
+
+WoT is bundled with Freenet as a plugin.  
+To enable it, go to `Configuration`, then `Plugins`, and use `Add an Official Plugin`.
+
+It will add a `Community` menu to the web interface and can be accessed by that.
+
+Other plugins which use WoT as their back end may also provide UI to e.g. change trust values.
+
+## Support / Contact
 
 You can:
 - mail `xor@freenetproject.org`
 - file a bug in the Web of Trust project on the [Freenet bugtracker](https://freenet.mantishub.io)
 - or, to remain anonymous by using Freenet, post on the
-   [FMS](https://github.com/freenet/wiki/wiki/FMS) board `freenet`.  
+  [FMS](https://github.com/freenet/wiki/wiki/FMS) board `freenet`.
 
-By the way: News about the current WoT development are posted to that board about every week.
+[xor-freenet](https://github.com/xor-freenet) will reply by these means within about a week.
 
 ## Compiling
 
 ### Dependencies
 
-Clone the [fred](https://github.com/freenet/fred) and plugin-WebOfTrust repositories into the same
+Clone the [fred](https://github.com/hyphanet/fred) and plugin-WebOfTrust repositories into the same
 parent directory.  
+Initialize the git submodules by `( cd plugin-WebOfTrust && git submodule update --init )`.  
 Compile fred by command line using `( cd fred && ./gradlew jar copyRuntimeLibs )`, or for
-compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).
+compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).  
+If fred's JARs are elsewhere than `../fred/build/output/` pass `-PfredLibDir=/path/to/the/jars` to
+Gradle, or put `fredLibDir=/path/to/the/jars` into `~/.gradle/gradle.properties`.
+
+Gradle 8 needs a JDK between 11 and 24 to build (tested with 21). The resulting JAR works on Java 8
+and later.  
+JUnit and JaCoCo are downloaded by Gradle, their checksums are verified against
+`gradle/verification-metadata.xml`. Ant is not needed anymore, db4o is compiled by Gradle.
 
 ### Compiling by command line
 
 ```bash
-# With the Ant build script reference implementation:
-ant
-# If you get errors about missing classes check build.xml for whether the JAR locations are correct.
-
-# With the new Gradle builder - it is fully tested against Ant (see tools/) but lacks some features.
-# Its advantages are:
-# - parallel unit test execution on all available CPU cores.
-# - incremental builds are supported (leave out "clean jar").
-gradle clean jar
-# Wrong JAR locations can be fixed in the file build.gradle
+./gradlew jar
 ```
 
 The output `WebOfTrust.jar` will be in the `dist` directory.  
@@ -86,20 +113,35 @@ You can load it on the `Plugins` page of the Freenet web interface.
 #### Additional compilation options
 
 ```bash
-# Compile and produce test coverage and code complexity statistics as HTML.
-sudo apt install cobertura
-ant -Dtest.coverage=true
-firefox test-coverage/html/index.html
-# Skip unit tests.
-ant -Dtest.skip=true # With Ant
-gradle -x test       # With Gradle
-# Run a single unit test.
-ant -Dtest.class=plugins.WebOfTrust.CLASSNAME
+# Run the unit tests. They run in parallel on half of the available CPU cores.
+./gradlew test
+# Run the unit tests and measure code coverage. The HTML report will be at
+# build/reports/jacoco/test/html/index.html
+./gradlew test -Pcoverage
+# Run a single unit test class.
+./gradlew test -Ptest.class=CLASSNAME
+# Set the number of unit tests running in parallel.
+./gradlew test -Ptest.forks=2
+# Also run unit tests which are known to fail randomly.
+./gradlew test -Ptest.unreliable
+# Run the unit tests on another installed JDK than the one running Gradle, e.g. Java 8 or 25.
+./gradlew test -Ptest.javaVersion=8
+# Show test stdout/stderr to debug failures, especially by obtaining the test's PRNG seed which can
+# be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest classes.
+WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew test
 # Benchmark all unit tests and produce sorted output to figure out the slowest ones
 tools/benchmark-unit-tests
 # Benchmark a single unit test and produce average runtime to improve it
 tools/benchmark-unit-test TEST_CLASS TEST_FUNCTION NUMBER_OF_ITERATIONS
 ```
+
+The Ant script `build.xml` is not maintained anymore and does not work with recent JDKs.
+
+### Compiling with IntelliJ IDEA
+
+Open the directory with `File / Open...`, IDEA will import the Gradle project. At
+`Settings / Build, Execution, Deployment / Build Tools / Gradle` set `Gradle JVM` to a JDK between 11
+and 24.
 
 ### Compiling with Eclipse
 
@@ -108,7 +150,7 @@ version `2018-12` for `Linux 64-bit`, which you can get
 [here](https://www.eclipse.org/downloads/packages/release/2018-12/r).
 
 1. Import the fred project into Eclipse: `File / Import... / Gradle / Existing Gradle Project`.
-2. Configure the project to use Gradle version `4.10.3` at
+2. Configure the project to use the Gradle wrapper at
    `Right click the project / Properties / Gradle`.  
    Enable `Automatic project Synchronization` there as well.
 3. Enable Eclipse's `Gradle executions` and `Gradle tasks` views at `Window / Show view / Other...`.
@@ -130,7 +172,9 @@ version `2018-12` for `Linux 64-bit`, which you can get
    for fred.  
    Set its Gradle tasks to `jar`, or `clean jar` if you want to ensure the JAR is always fully
    rebuilt. Not fully rebuilding may cause e.g. deleted classes to persist in the JAR, though
-   I have not tested if this still applies to a build system as modern as Gradle.
+   I have not tested if this still applies to a build system as modern as Gradle.  
+   If you want to run the unit tests through Eclipse's UI for that you also need to add `testJar`
+   to the tasks to ensure the JAR containing the tests gets built.
 
 **Notice**: Building using `Project / Build project` or `Project / Build Automatically` or the
 toolbar buttons does not seem to trigger Gradle with the said Eclipse version!  
@@ -138,10 +182,11 @@ It seems that this only triggers Eclipse's internal Java builder which is used t
 own features.  
 As a consequence, manually run Gradle using the aforementioned `Run` button in case you need the
 WoT JAR as output, e.g. for the following `Debugging` section.  
-Running the unit tests is also done by that, or by Eclipse's own UI for running tests. The Eclipse
-UI however does not exclude certain slow tests which WoT's Gradle would only run optionally.  
-Ideally you would use Gradle to run all tests, and the Eclipse UI to selectively repeat only single
-failing ones in order to debug them with the Eclipse debugger.
+Running the unit tests is also done by that - using a Gradle run configuration which includes the
+`test` task - or by Eclipse's own UI for running tests.  
+The Eclipse UI however does not exclude certain slow tests which WoT's Gradle would only run
+optionally. So ideally you would use Gradle to run all tests in bulk, and the Eclipse UI to
+selectively repeat only single failing ones in order to debug them with the Eclipse debugger.
 
 **Notice**: Should Eclipse show errors about missing JARs such as `db4o.jar` and say they prevent it
 from building: Notice that the JARs likely have in fact been created by the fred/WoT Gradle

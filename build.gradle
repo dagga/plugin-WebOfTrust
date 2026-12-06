@@ -3,7 +3,8 @@
 // Usage:
 //     ./gradlew jar             Build dist/WebOfTrust.jar
 //     ./gradlew test            Run the unit tests (see test {} below for options)
-//     ./gradlew jacocoTestReport  Coverage report at build/reports/jacoco/test/html/index.html
+//     ./gradlew test -Pcoverage   Also measure code coverage, report at
+//                                 build/reports/jacoco/test/html/index.html
 //
 // fred is not available from a Maven repository, so it must be built separately. By default the
 // sibling directory ../fred is used, produced by running "./gradlew jar copyRuntimeLibs" in fred.
@@ -80,8 +81,7 @@ def db4oJar = tasks.register('db4oJar', Jar) {
 	destinationDirectory = layout.buildDirectory.dir('db4o')
 	// The first copy of a file wins with EXCLUDE, so add the overriding trees first.
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-	// Use the destinationDirectory, not the task: Its outputs also contain Gradle's incremental
-	// compilation state "previous-compilation-data.bin", which must not end up in the JAR.
+	// Only the class files: "from <task>" would also pack Gradle's incremental compilation state.
 	db4oCompileTasks.reverse().each { t -> from(t.flatMap { it.destinationDirectory }) }
 	doFirst {
 		if (!new File(db4oSrc, 'db4oj').isDirectory())
@@ -200,6 +200,11 @@ def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
 //   -Ptest.unreliable          Also run tests which are known to fail randomly.
 //   -Ptest.class=SomeTest      Only run test classes matching the given simple name pattern.
 //   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
+//   -Ptest.javaVersion=N       Run the tests on JDK N instead of the JDK which runs Gradle.
+//   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
+//   -Ptest.seed=N              Seed of the random number generators, to reproduce a failed run.
+//   -Pgolden.update            Create / update the golden files of the non-regression tests in
+//                              test/fixtures/ instead of comparing against them.
 //   WOT__SHOW_GRADLE_TEST_OUTPUT=1  Show stdout/stderr of tests, e.g. to obtain random seeds.
 
 tasks.named('test', Test) {
@@ -226,8 +231,23 @@ tasks.named('test', Test) {
 		exclude '**/TickerDelayedBackgroundJobTest.class'
 	}
 
+	// Run the tests on another JDK than the one running Gradle, e.g. to test on Java 8 or on a
+	// Java version which Gradle does not support yet. The JDK must be installed, Gradle finds it
+	// in the usual locations or in environment variables listed with
+	// -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,...
+	def testJavaVersion = project.hasProperty('test.javaVersion')
+		? project.property('test.javaVersion').toInteger()
+		: JavaVersion.current().majorVersion.toInteger()
+	if (project.hasProperty('test.javaVersion')) {
+		javaLauncher = javaToolchains.launcherFor {
+			languageVersion = JavaLanguageVersion.of(testJavaVersion)
+		}
+	}
+
 	// db4o uses reflection upon JRE classes, Java >= 16 forbids that unless allowed explicitly.
-	jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
+	// Java 8 doesn't know the option.
+	if (testJavaVersion >= 9)
+		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
 	enableAssertions = true
 	// XChart uses AWT, which must not try to connect to a display.
 	systemProperty 'java.awt.headless', 'true'
@@ -238,6 +258,13 @@ tasks.named('test', Test) {
 	forkEvery = 1 // One VM per test class, for safety: tests use static state of fred.
 	def testJarFile = testJar.flatMap { it.archiveFile }
 	systemProperty 'is_WOT_unit_test', 'true'
+	// Golden files of the non-regression tests, see test/plugins/WebOfTrust/tnr/GoldenFiles.java
+	systemProperty 'WOT_test_fixtures', file('test/fixtures').absolutePath
+	if (project.hasProperty('golden.update'))
+		systemProperty 'wot.golden.update', 'true'
+	// Reproduce a randomized test run, see test/plugins/WebOfTrust/RandomSeeds.java
+	if (project.hasProperty('test.seed'))
+		systemProperty 'wot.test.seed', project.property('test.seed')
 	jvmArgumentProviders.add({ ["-DWOT_test_jar=${testJarFile.get().asFile}".toString()] } as CommandLineArgumentProvider)
 	def wd = layout.buildDirectory.dir('tmp/testsWorkingDir').get().asFile
 	workingDir = wd
@@ -249,11 +276,16 @@ tasks.named('test', Test) {
 		exceptionFormat 'full'
 		showStandardStreams = (System.getenv('WOT__SHOW_GRADLE_TEST_OUTPUT') == '1')
 	}
-	finalizedBy 'jacocoTestReport'
+	// Code coverage is opt-in: The agent slows down the tests and changes the classes it measures.
+	jacoco.enabled = project.hasProperty('coverage')
+	if (project.hasProperty('coverage'))
+		finalizedBy 'jacocoTestReport'
 }
 
 tasks.named('jacocoTestReport', JacocoReport) {
-	dependsOn 'test'
+	// Not dependsOn: The report must also be produced if tests fail.
+	mustRunAfter 'test'
+	onlyIf { project.hasProperty('coverage') }
 	// Report on WoT's own classes only, not db4o / XChart.
 	classDirectories.setFrom(files(sourceSets.main.java.destinationDirectory))
 	sourceDirectories.setFrom(files('src/'))

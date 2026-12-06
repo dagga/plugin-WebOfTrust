@@ -27,7 +27,7 @@ import plugins.WebOfTrust.exceptions.UnknownEditionHintException;
 import freenet.keys.FreenetURI;
 import freenet.keys.USK;
 import freenet.support.Base64;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.IllegalBase64Exception;
 
 /**

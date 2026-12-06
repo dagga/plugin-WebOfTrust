@@ -1,0 +1,9 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="20">
+    <Identity PublishesTrustList="true" Version="1">
+        <Context Name="Freetalk"/>
+        <TrustList>
+            <Trust Comment="trustee of nameless" Identity="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/1" Value="100"/>
+        </TrustList>
+    </Identity>
+</WebOfTrust>

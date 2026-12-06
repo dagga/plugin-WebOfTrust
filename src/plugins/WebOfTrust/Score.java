@@ -19,7 +19,7 @@ import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.network.input.IdentityDownloader;
 import plugins.WebOfTrust.ui.fcp.FCPInterface;
 import plugins.WebOfTrust.util.ReallyCloneable;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 
 
 /**

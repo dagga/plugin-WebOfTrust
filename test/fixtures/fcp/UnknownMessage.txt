@@ -1,0 +1,33 @@
+## Unknown message
+> Message=NoSuchMessage
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.Exception: Unknown message (NoSuchMessage)
+< data=null
+Description=java.lang.Exception: Unknown message (NoSuchMessage)
+Message=Error
+OriginalMessage=NoSuchMessage
+
+## Missing Message field
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.NullPointerException <masked>
+< data=null
+Description=java.lang.NullPointerException <masked>
+Message=Error
+
+## Message names are case sensitive
+> Message=ping
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.Exception: Unknown message (ping)
+< data=null
+Description=java.lang.Exception: Unknown message (ping)
+Message=Error
+OriginalMessage=ping
+
+## A reply message (success=true) is ignored
+> Message=Ping
+< (no reply)
+

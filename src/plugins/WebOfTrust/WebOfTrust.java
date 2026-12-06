@@ -84,7 +84,7 @@ import freenet.pluginmanager.FredPluginThreadless;
 import freenet.pluginmanager.FredPluginVersioned;
 import freenet.pluginmanager.PluginReplySender;
 import freenet.pluginmanager.PluginRespirator;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Executor;
 import freenet.support.IdentityHashSet;
 import freenet.support.Logger;
@@ -1157,7 +1157,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		return foundLeak;
 	}
-	
+
+	/** Checks {@link Persistent#startupDatabaseIntegrityTest()} upon all {@link Persistent} objects
+	 *  stored in the database.
+	 *  Returns false if any of the objects' startupDatabaseIntegrityTest() threw an exception.
+	 *  
+	 *  Also calls {@link #deleteDuplicateObjects()} and {@link #deleteOrphanObjects()}. */
 	public synchronized boolean verifyDatabaseIntegrity() {
 		// Take locks of all objects which deal with persistent stuff because we act upon ALL persistent objects.
 		synchronized(mPuzzleStore) {
@@ -1574,10 +1579,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 					if(trust.getTruster() != null && trust.getTrustee() != null) {
 						// TODO: Remove this workaround for the db4o bug as soon as we are sure that it does not happen anymore.
 						Logger.error(this, "Db4o bug: constrain(null).identity() did not work for " + trust);
+						assert(false) : trust;
 						continue;
 					}
 					
 					Logger.error(trust, "Deleting orphan trust, truster = " + trust.getTruster() + ", trustee = " + trust.getTrustee());
+					assert(false) : trust;
 					orphanTrustFound = true;
 					trust.deleteWithoutCommit();
 					// No need to update subscriptions as the trust is broken anyway.
@@ -1611,10 +1618,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 					if(score.getTruster() != null && score.getTrustee() != null) {
 						// TODO: Remove this workaround for the db4o bug as soon as we are sure that it does not happen anymore.
 						Logger.error(this, "Db4o bug: constrain(null).identity() did not work for " + score);
+						assert(false) : score;
 						continue;
 					}
 					
 					Logger.error(score, "Deleting orphan score, truster = " + score.getTruster() + ", trustee = " + score.getTrustee());
+					assert(false) : score;
 					orphanScoresFound = true;
 					score.deleteWithoutCommit();
 					// No need to update subscriptions as the score is broken anyway.

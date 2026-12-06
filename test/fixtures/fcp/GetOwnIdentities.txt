@@ -1,0 +1,26 @@
+## GetOwnIdentities
+> Message=GetOwnIdentities
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Amount=2
+Contexts0.Context0=Freetalk
+Contexts0.Context1=Introduction
+Contexts1.Context0=Sone
+Identity0=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Identity1=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+InsertURI0=USK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/WebOfTrust/0
+InsertURI1=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Message=OwnIdentities
+Nickname0=Owner
+Nickname1=Alice
+Properties0.Property0.Name=IntroductionPuzzleCount
+Properties0.Property0.Value=10
+Properties0.Property1.Name=Freetalk.Version
+Properties0.Property1.Value=1
+Properties1.Property0.Name=Sone.Version
+Properties1.Property0.Value=0.9.8
+RequestURI0=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+RequestURI1=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+

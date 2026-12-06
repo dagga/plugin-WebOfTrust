@@ -1,0 +1,109 @@
+name: CI
+# FIXME: Add cronjob
+on: [push, pull_request]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false # Don't cancel execution for all Java versions if one fails.
+      matrix:
+        # The Java version on which the unit tests run.
+        # Gradle 8.14 itself always runs on JDK 21 and compiles with "--release 8": It does not
+        # support running on JDK 25, and "--release" needs JDK >= 9. The tests are then run on
+        # the matrix' JDK using a Gradle toolchain, see "-Ptest.javaVersion" in build.gradle.
+        java-version: [8, 17, 21, 25]
+        fred-branch: [next]
+        upload-jar-to-freenet: [false]
+        
+        # Also test against fred's branch master to ensure WoT works against the latest stable
+        # release, as plugins can be updated without a new Freenet release. Only on one Java
+        # version to keep the matrix small.
+        include:
+          - fred-branch: master
+            upload-jar-to-freenet: true
+            java-version: 21
+    runs-on: ubuntu-latest
+    name: >-
+        JDK${{matrix.java-version}}
+        fred: ${{matrix.fred-branch}}
+        deploy: ${{matrix.upload-jar-to-freenet}}
+    
+    steps:
+    - name: Install Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'zulu'
+        # The last one becomes the default, which runs Gradle. All of them are available to
+        # Gradle's toolchains via the environment variables JAVA_HOME_<version>_X64.
+        java-version: |
+          ${{matrix.java-version}}
+          21
+
+    - name: Checkout Freenet git repository
+      uses: actions/checkout@v4
+      with:
+        repository: hyphanet/fred
+        ref: ${{matrix.fred-branch}}
+        path: fred # Available via: "$GITHUB_WORKSPACE/fred"
+
+    - name: Checkout WoT git repository
+      uses: actions/checkout@v4
+      with:
+        path: plugin-WebOfTrust # Available via: "$GITHUB_WORKSPACE/plugin-WebOfTrust"
+        submodules: true
+
+    - name: Compile Freenet Git repository
+      shell: bash
+      run: |
+        cd "$GITHUB_WORKSPACE"/fred
+        # To test on Java 8 fred must be compiled by JDK 8, see the init script.
+        if [ "${{matrix.java-version}}" = 8 ] ; then
+          FRED_JAVAC=(--init-script "$GITHUB_WORKSPACE/plugin-WebOfTrust/.github/fred-javac.init.gradle"
+            -PfredJavaVersion=8 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64)
+        else
+          FRED_JAVAC=()
+        fi
+        # "copyRuntimeLibs" copies the JAR *and* dependencies - which WoT also needs - to
+        # build/output/
+        ./gradlew jar copyRuntimeLibs -x test "${FRED_JAVAC[@]}"
+
+    - name: Start a Freenet node to prepare for JAR upload
+
+      # FIXME: Make it work and enable it.
+      ##if: ${{matrix.upload-jar-to-freenet}}
+      if: false
+
+      shell: bash
+      run: |
+        echo "Starting a Freenet node already to connect to network far before deploy stage..." &&
+        cd "$GITHUB_WORKSPACE"/fred &&
+        "$GITHUB_WORKSPACE/plugin-WebOfTrust/.travis.start-freenet.sh" # FIXME: Rename the script
+
+    - name: Print fred version and checksums
+      shell: bash
+      run: |
+        cd "$GITHUB_WORKSPACE/plugin-WebOfTrust"
+        echo 'Checksums of fred JARs:' ; sha256sum ../fred/build/output/*
+        echo 'fred version:'
+        unzip -qc ../fred/build/output/freenet.jar META-INF/MANIFEST.MF | grep -i version || true
+
+    - name: Compile and test WoT
+      shell: bash
+      run: |
+        set -o errexit
+        cd "$GITHUB_WORKSPACE/plugin-WebOfTrust"
+        ./gradlew --version
+        # Show stdout/stderr so random seeds of failed tests can be obtained by developers to
+        # reproduce failed test runs.
+        WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew clean test jar \
+          -Ptest.javaVersion=${{matrix.java-version}} \
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{matrix.java-version}}_X64
+        echo 'Checksum of WoT JAR:' ; sha256sum dist/WebOfTrust.jar
+
+    - name: Upload WoT JAR to Freenet
+      # FIXME: Make it work and enable it.
+      ## if: ${{matrix.upload-jar-to-freenet}}
+      if: false
+
+      shell: bash
+      run: ./.travis.upload-jar-to-freenet.sh

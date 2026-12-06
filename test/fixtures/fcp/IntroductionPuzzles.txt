@@ -1,0 +1,201 @@
+## GetIntroductionPuzzles for O
+> Amount=10
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Amount=1
+Message=IntroductionPuzzles
+Puzzle0=00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+
+## GetIntroductionPuzzles for A
+> Amount=10
+> Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Amount=1
+Message=IntroductionPuzzles
+Puzzle0=00000000-0000-0000-0000-000000000001@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+
+## GetIntroductionPuzzles Amount 0
+> Amount=0
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Amount=1
+Message=IntroductionPuzzles
+Puzzle0=00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+
+## GetIntroductionPuzzles unknown type
+> Amount=1
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIntroductionPuzzles
+> Type=NoSuchType
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: No enum constant plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType.NoSuchType
+< data=null
+Description=java.lang.IllegalArgumentException: No enum constant plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType.NoSuchType
+Message=Error
+OriginalMessage=GetIntroductionPuzzles
+
+## GetIntroductionPuzzles not an own identity
+> Amount=1
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetIntroductionPuzzles
+
+## GetIntroductionPuzzles invalid Amount
+> Amount=x
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.NumberFormatException: For input string: "x"
+< data=null
+Description=java.lang.NumberFormatException: For input string: "x"
+Message=Error
+OriginalMessage=GetIntroductionPuzzles
+
+## GetIntroductionPuzzle
+> Message=GetIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Data=BAUG
+Message=IntroductionPuzzle
+MimeType=image/jpeg
+Type=Captcha
+
+## GetIntroductionPuzzle unknown
+> Message=GetIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-00000000000f@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownPuzzleException: There is no puzzle with ID 00000000-0000-0000-0000-00000000000f@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownPuzzleException: There is no puzzle with ID 00000000-0000-0000-0000-00000000000f@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetIntroductionPuzzle
+
+## SolveIntroductionPuzzle
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=SolveIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Solution=abcde
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=PuzzleSolved
+
+## SolveIntroductionPuzzle unknown puzzle
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=SolveIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-00000000000f@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Solution=abcde
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.RuntimeException: The solved puzzle was deleted already.
+< data=null
+Description=java.lang.RuntimeException: The solved puzzle was deleted already.
+Message=Error
+OriginalMessage=SolveIntroductionPuzzle
+
+## SolveIntroductionPuzzle not an own identity
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=SolveIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-000000000001@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Solution=abcde
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.RuntimeException: Your own identity was deleted already.
+< data=null
+Description=java.lang.RuntimeException: Your own identity was deleted already.
+Message=Error
+OriginalMessage=SolveIntroductionPuzzle
+
+## SolveIntroductionPuzzle missing Solution
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=SolveIntroductionPuzzle
+> Puzzle=00000000-0000-0000-0000-000000000001@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Solution
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Solution
+Message=Error
+OriginalMessage=SolveIntroductionPuzzle
+
+## GetIntroductionPuzzles for O after solving
+> Amount=10
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIntroductionPuzzles
+> Type=Captcha
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Amount=1
+Message=IntroductionPuzzles
+Puzzle0=00000000-0000-0000-0000-000000000003@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+
+# Puzzles (3)
+00000000-0000-0000-0000-000000000001@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g type=Captcha index=0 solved=false solver=null solution=null
+00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Captcha index=0 solved=true solver=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg solution=abcde
+00000000-0000-0000-0000-000000000003@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Captcha index=1 solved=false solver=null solution=null
+# CanonicalDump after the above messages
+# Identities (8)
+9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=2 contexts=[] properties={} requestURI=USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0
+Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0
+XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g type=Identity nickname="Seed" publishesTrustList=true rawEdition=3 fetchState=Fetched latestEditionHint=3 contexts=[Freetalk, Introduction] properties={Freetalk.Version=2, IntroductionPuzzleCount=10} requestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3
+qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname="Carol" publishesTrustList=false rawEdition=1 fetchState=Fetched latestEditionHint=1 contexts=[Introduction, Sone] properties={IntroductionPuzzleCount=5, Sone.Version=0.9.8} requestURI=USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1
+rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg type=OwnIdentity nickname="Owner" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Freetalk, Introduction] properties={Freetalk.Version=1, IntroductionPuzzleCount=10} requestURI=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg type=OwnIdentity nickname="Alice" publishesTrustList=false rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Sone] properties={Sone.Version=0.9.8} requestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (9)
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> 9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI value=0 comment="" trusterEdition=3
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-20 comment="Carol spams sometimes" trusterEdition=3
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=40 comment="M2 via S" trusterEdition=3
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=80 comment="Owner is nice" trusterEdition=3
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 value=-100 comment="Spammer" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 comment="S is good" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=50 comment="Carol is ok" trusterEdition=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-1 comment="Carol is meh" trusterEdition=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=75 comment="My other identity" trusterEdition=0
+# Scores (13)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI value=0 rank=2147483647 capacity=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 value=-100 rank=2147483647 capacity=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=50 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=16 rank=2 capacity=16
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=2147483647 rank=0 capacity=100
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> 9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI value=0 rank=2147483647 capacity=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 value=-40 rank=2147483647 capacity=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=40 rank=2 capacity=16
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-1 rank=2147483647 capacity=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=6 rank=3 capacity=6
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=75 rank=1 capacity=40
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg value=2147483647 rank=0 capacity=100

@@ -1,0 +1,107 @@
+## Own identity trusts remote identity
+> Message=GetTrust
+> Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Comment=S is good
+Trusts.0.Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Trusts.0.TrusterEdition=0
+Trusts.0.Value=100
+Trusts.0.VersionID=<masked>
+Trusts.Amount=1
+
+## Negative trust
+> Message=GetTrust
+> Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Comment=Spammer
+Trusts.0.Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Trusts.0.TrusterEdition=0
+Trusts.0.Value=-100
+Trusts.0.VersionID=<masked>
+Trusts.Amount=1
+
+## Trust from a remote identity, imported from its XML
+> Message=GetTrust
+> Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+> Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Comment=M2 via S
+Trusts.0.Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Trusts.0.TrusterEdition=3
+Trusts.0.Value=40
+Trusts.0.VersionID=<masked>
+Trusts.Amount=1
+
+## Trust value 0 with empty comment
+> Message=GetTrust
+> Trustee=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+> Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Comment=
+Trusts.0.Trustee=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Trusts.0.TrusterEdition=3
+Trusts.0.Value=0
+Trusts.0.VersionID=<masked>
+Trusts.Amount=1
+
+## Own identity trusts own identity
+> Message=GetTrust
+> Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Comment=My other identity
+Trusts.0.Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Trusts.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Trusts.0.TrusterEdition=0
+Trusts.0.Value=75
+Trusts.0.VersionID=<masked>
+Trusts.Amount=1
+
+## No trust
+> Message=GetTrust
+> Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Value=Nonexistent
+
+## Valid but unknown IDs: no error, Nonexistent
+> Message=GetTrust
+> Trustee=UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Trust
+Trusts.0.Value=Nonexistent
+

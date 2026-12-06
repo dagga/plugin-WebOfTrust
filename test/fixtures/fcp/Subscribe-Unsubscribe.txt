@@ -1,0 +1,131 @@
+## Subscribe to Identities
+> Message=Subscribe
+> To=Identities
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Identities
+
+## Subscribe to Trusts
+> Message=Subscribe
+> To=Trusts
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Trusts
+
+## Subscribe to Scores
+> Message=Subscribe
+> To=Scores
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Scores
+
+## Subscribe again
+> Message=Subscribe
+> To=Trusts
+< success=false
+< errorCode=SubscriptionExistsAlready
+< errorMessage=null
+< data=null
+Message=Error
+OriginalMessage=Subscribe
+SubscriptionID=<SubscriptionID 2>
+To=Trusts
+
+## Invalid type
+> Message=Subscribe
+> To=Puzzles
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.InvalidParameterException: Invalid subscription type specified: Puzzles
+< data=null
+Description=plugins.WebOfTrust.exceptions.InvalidParameterException: Invalid subscription type specified: Puzzles
+Message=Error
+OriginalMessage=Subscribe
+
+## Missing To
+> Message=Subscribe
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: To
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: To
+Message=Error
+OriginalMessage=Subscribe
+
+## Unsubscribe from Identities
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID 1>
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+From=Identities
+Message=Unsubscribed
+SubscriptionID=<SubscriptionID 1>
+
+## Unsubscribe from Trusts
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID 2>
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+From=Trusts
+Message=Unsubscribed
+SubscriptionID=<SubscriptionID 2>
+
+## Unsubscribe from Scores
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID 3>
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+From=Scores
+Message=Unsubscribed
+SubscriptionID=<SubscriptionID 3>
+
+## Unsubscribe twice
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID 3>
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.SubscriptionManager$UnknownSubscriptionException: <SubscriptionID 3>
+< data=null
+Description=plugins.WebOfTrust.SubscriptionManager$UnknownSubscriptionException: <SubscriptionID 3>
+Message=Error
+OriginalMessage=Unsubscribe
+
+## Unsubscribe unknown
+> Message=Unsubscribe
+> SubscriptionID=<masked>
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.SubscriptionManager$UnknownSubscriptionException: 00000000-0000-0000-0000-00000000000f
+< data=null
+Description=plugins.WebOfTrust.SubscriptionManager$UnknownSubscriptionException: 00000000-0000-0000-0000-00000000000f
+Message=Error
+OriginalMessage=Unsubscribe
+
+## Missing SubscriptionID
+> Message=Unsubscribe
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: SubscriptionID
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: SubscriptionID
+Message=Error
+OriginalMessage=Unsubscribe
+

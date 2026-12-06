@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.concurrent.TimeUnit;
 
 import freenet.pluginmanager.PluginRespirator;
-import freenet.support.CurrentTimeUTC;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.codeshortification.IfNull;
 

@@ -1,0 +1,8 @@
+== Solver unknown, edition in the solution 4
+U: exists latestEditionHint=4 rawEdition=0 fetchState=NotFetched trust=0 trusterEdition=0 bestScore=0 bestCapacity=0 fetcherCommands=[StartFetchCommand]
+== Solver unknown, edition in the solution -1
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=0 trusterEdition=0 bestScore=0 bestCapacity=0 fetcherCommands=[StartFetchCommand]
+== Solver known with hint 2, edition in the solution 7
+U: exists latestEditionHint=2 rawEdition=0 fetchState=NotFetched trust=0 trusterEdition=0 bestScore=0 bestCapacity=0 fetcherCommands=[StartFetchCommand]
+== Solver known with hint 9, edition in the solution 7
+U: exists latestEditionHint=9 rawEdition=0 fetchState=NotFetched trust=0 trusterEdition=0 bestScore=0 bestCapacity=0 fetcherCommands=[StartFetchCommand]
