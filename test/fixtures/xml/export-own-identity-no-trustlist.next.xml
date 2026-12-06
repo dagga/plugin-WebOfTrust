@@ -1,0 +1,9 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="@WOT_VERSION@">
+<Identity Name="TNROwn" PublishesTrustList="false" Version="1">
+<Context Name="TNR"/>
+<Context Name="Freetalk"/>
+<Property Name="TNR.Escaped" Value="a &quot;quoted&quot; &lt;b&gt; &amp; 'c' é"/>
+<Property Name="TNR.Plain" Value="value"/>
+</Identity>
+</WebOfTrust>
