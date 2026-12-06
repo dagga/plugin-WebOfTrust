@@ -209,6 +209,23 @@ public final class FcpHarness {
 		return sender.mReplies.isEmpty() ? null : sender.mReplies.get(0);
 	}
 
+	/** @return The FCPPluginMessage fields and the masked, sorted params of a message which WoT
+	 *      sent on its own, e.g. an event notification. */
+	public String formatMessage(FCPPluginMessage message) {
+		StringBuilder s = new StringBuilder();
+		s.append("< reply=").append(message.isReplyMessage()).append('\n');
+		if(message.isReplyMessage()) {
+			s.append("< success=").append(message.success).append('\n');
+			s.append("< errorCode=").append(message.errorCode).append('\n');
+			s.append("< errorMessage=").append(replace(maskNPE(message.errorMessage)))
+				.append('\n');
+		}
+		s.append("< data=").append(message.data == null ? "null" : "present").append('\n');
+		for(String line : sortedLines(message.params, true))
+			s.append(line).append('\n');
+		return s.toString();
+	}
+
 	private void appendParams(SimpleFieldSet params) {
 		if(params == null) {
 			mTranscript.append("(params=null)\n");

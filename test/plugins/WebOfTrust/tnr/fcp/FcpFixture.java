@@ -120,12 +120,12 @@ public final class FcpFixture {
 		return new FcpFixture(wot);
 	}
 
-	private static String withEdition(String uri, long edition) throws Exception {
+	static String withEdition(String uri, long edition) throws Exception {
 		return new FreenetURI(uri).setSuggestedEdition(edition).toString();
 	}
 
 	/** Imports the given identity XML as if it had been fetched from the given URI. */
-	private static void importXML(WebOfTrust wot, String uri, String identityXML)
+	static void importXML(WebOfTrust wot, String uri, String identityXML)
 			throws Exception {
 		String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>"
 			+ "<WebOfTrust Version=\"1\">" + identityXML + "</WebOfTrust>";
