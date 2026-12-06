@@ -56,9 +56,16 @@ jobs:
       shell: bash
       run: |
         cd "$GITHUB_WORKSPACE"/fred
+        # To test on Java 8 fred must be compiled by JDK 8, see the init script.
+        if [ "${{matrix.java-version}}" = 8 ] ; then
+          FRED_JAVAC=(--init-script "$GITHUB_WORKSPACE/plugin-WebOfTrust/.github/fred-javac.init.gradle"
+            -PfredJavaVersion=8 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64)
+        else
+          FRED_JAVAC=()
+        fi
         # "copyRuntimeLibs" copies the JAR *and* dependencies - which WoT also needs - to
         # build/output/
-        ./gradlew jar copyRuntimeLibs -x test
+        ./gradlew jar copyRuntimeLibs -x test "${FRED_JAVAC[@]}"
 
     - name: Start a Freenet node to prepare for JAR upload
 
