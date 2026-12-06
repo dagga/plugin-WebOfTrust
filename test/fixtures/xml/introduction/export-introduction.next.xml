@@ -1,0 +1,6 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="@WOT_VERSION@">
+<IdentityIntroduction Version="1">
+<Identity URI="USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0"/>
+</IdentityIntroduction>
+</WebOfTrust>
