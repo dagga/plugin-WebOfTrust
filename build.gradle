@@ -1,142 +1,239 @@
-apply plugin: 'java'
+// Build script for Gradle 8.x.
+//
+// Usage:
+//     ./gradlew jar             Build dist/WebOfTrust.jar
+//     ./gradlew test            Run the unit tests (see test {} below for options)
+//     ./gradlew test -Pcoverage   Also measure code coverage, report at
+//                                 build/reports/jacoco/test/html/index.html
+//
+// fred is not available from a Maven repository, so it must be built separately. By default the
+// sibling directory ../fred is used, produced by running "./gradlew jar copyRuntimeLibs" in fred.
+// Another location can be configured with "-PfredLibDir=/path" or in ~/.gradle/gradle.properties.
+//
+// The other dependencies (JUnit, Hamcrest, JaCoCo) are downloaded from Maven Central. To prevent
+// supply chain attacks their checksums are pinned in gradle/verification-metadata.xml, Gradle
+// refuses to use any file which doesn't match. When changing dependencies regenerate it with:
+//     ./gradlew --write-verification-metadata sha256 help
+
+plugins {
+	id 'java'
+	id 'jacoco'
+}
+
 defaultTasks 'jar', 'test'
-sourceSets.main.java.srcDirs = ['src/']
-sourceSets.test.java.srcDirs = ['test/']
-sourceCompatibility = targetCompatibility = 7
-tasks.withType(JavaCompile) { options.encoding = "UTF-8" }
+
+def fredLibDir = file(findProperty('fredLibDir') ?: "${projectDir}/../fred/build/output/")
+def fredLibs = fileTree(dir: fredLibDir, include: '*.jar')
+
+sourceSets {
+	main.java.srcDirs = ['src/']
+	main.resources.srcDirs = []
+	test.java.srcDirs = ['test/']
+	test.resources.srcDirs = []
+}
+
+// fred's minimal Java version. javac >= 9 is required to build because of "--release".
+def javaRelease = 8
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = javaRelease
+	// Java 21+ warns that release 8 is deprecated, we know that.
+	options.compilerArgs += ['-Xlint:-options']
+}
 javadoc.enabled = false
 
 repositories {
-	if(System.getenv('WOT__DOWNLOAD_DEPENDENCIES') == '1') {
-		println 'WARNING: Download of dependencies is enabled! Watch out for supply chain attacks!'
-		mavenCentral()
+	mavenCentral()
+}
+
+// --- db4o ---------------------------------------------------------------------------------------
+// db4o is a git submodule. Its source consists of three trees which must be compiled in order, each
+// with the previous ones on the classpath. When merging them later trees override classes of the
+// earlier ones. This mirrors db4o-7.4/build.xml, without requiring Ant.
+
+def db4oSrc = file('db4o-7.4/src')
+def db4oTrees = ['db4oj', 'db4ojdk1.2', 'db4ojdk5']
+def db4oCompileTasks = []
+db4oTrees.eachWithIndex { tree, i ->
+	def previous = db4oCompileTasks.clone()
+	db4oCompileTasks << tasks.register("compileDb4o_${tree.replace('.', '_')}", JavaCompile) {
+		group = 'build'
+		description = "Compiles the db4o source tree ${tree}"
+		dependsOn previous
+		source = fileTree(dir: new File(db4oSrc, tree), include: '**/*.java', exclude: 'test/**')
+		classpath = files(previous.collect { it.get().destinationDirectory })
+		destinationDirectory = layout.buildDirectory.dir("db4o/classes/${tree}")
+		options.debug = true
+		// Not "--release" as db4o uses the JDK-internal sun.nio.ch, which it hides. Like Ant did.
+		options.release = null
+		sourceCompatibility = targetCompatibility = "${javaRelease}"
+		options.compilerArgs += ['-nowarn', '-Xlint:none']
+		options.warnings = false
 	}
 }
 
-configurations { junit } // Needed when we manually specify the tests' classpath
-dependencies {
-	// Run fred's Gradle with "./gradlew jar copyRuntimeLibs" to produce this directory
-	// TODO: mvn.freenetproject.org is not browseable so I don't know the proper URI for fred and
-	// its dependencies and hence am including the dependencies as flat files.
-	// Use Gradle's dependency management + gradle-witness once this has been resolved.
-	compile fileTree(dir: '../fred/build/output/', include: '*.jar')
-	compile files('db4o-7.4/db4o.jar')
-	if(System.getenv('WOT__DOWNLOAD_DEPENDENCIES') == '1')
-		junit('junit:junit:4.11') // Hamcrest is automatically included as transitive dependency.
-	else
-		junit files('/usr/share/java/junit4.jar', '/usr/share/java/hamcrest-core.jar')
-	testCompile configurations.junit
-}
-
-task compileDb4o(type: Exec) {
-	// See https://bugs.freenetproject.org/view.php?id=7058
-	outputs.upToDateWhen { file('db4o-7.4/db4o.jar').exists() }
-	workingDir 'db4o-7.4'
-	commandLine 'ant', "-Djavac.source.version=" + sourceCompatibility,
-	                   "-Djavac.target.version=" + targetCompatibility
-}
-
-compileJava {
-	dependsOn 'compileDb4o'
-}
-
-task prepareVersionFile(type: Copy) {
-	outputs.upToDateWhen { false }
-	from sourceSets.main.java.srcDirs ; into "${buildDir}/custom/versionFileJava/"
-	include 'plugins/WebOfTrust/Version.java' ; filter {
-		it.replaceAll("@custom@", "git describe --always --abbrev=4 --dirty".execute().text.trim())
-	}
-}
-
-task compileVersionFile(type: JavaCompile, dependsOn: ['compileJava', 'prepareVersionFile']) {
-	classpath = sourceSets.main.compileClasspath
-	source = prepareVersionFile.destinationDir
-	destinationDir = file("${buildDir}/custom/versionFileClass/")
-}
-
-["jar", "testJar"].each { jarType ->
-task("$jarType", type: Jar, overwrite: true, dependsOn: tasks.withType(AbstractCompile)) {
+def db4oJar = tasks.register('db4oJar', Jar) {
+	group = 'build'
+	description = 'Builds db4o.jar from the db4o-7.4 submodule'
 	preserveFileTimestamps = false
 	reproducibleFileOrder = true
-	duplicatesStrategy = "fail"
-	baseName = (jarType == 'testJar') ? 'WebOfTrust-with-unit-tests' : 'WebOfTrust'
-	destinationDir = new File(projectDir, (jarType == 'testJar') ? "build-test" : "dist")
-	manifest { attributes("Plugin-Main-Class": "plugins.WebOfTrust.WebOfTrust") }
-	
-	from(sourceSets.main.output.classesDir) { exclude 'plugins/WebOfTrust/Version.class' }
-	from(compileVersionFile.destinationDir) { include 'plugins/WebOfTrust/Version.class' }
-	from(sourceSets.main.java.srcDirs) { include 'plugins/WebOfTrust/l10n/*.l10n' }
-	from zipTree('db4o-7.4/db4o.jar')
-	if(jarType == 'testJar') from sourceSets.test.output.classesDir
-}}
+	archiveFileName = 'db4o.jar'
+	destinationDirectory = layout.buildDirectory.dir('db4o')
+	// The first copy of a file wins with EXCLUDE, so add the overriding trees first.
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	// Only the class files: "from <task>" would also pack Gradle's incremental compilation state.
+	db4oCompileTasks.reverse().each { t -> from(t.flatMap { it.destinationDirectory }) }
+	doFirst {
+		if (!new File(db4oSrc, 'db4oj').isDirectory())
+			throw new GradleException("db4o source not found, run: git submodule update --init")
+	}
+}
 
-test {
-	dependsOn 'testJar'
-	
-	// Reset classpath to only use the JAR, not the class files, because some WoT test need a JAR to
-	// load into a Freenet node, and given the JAR is needed we shouldn't duplicate its classes.
-	classpath = fileTree(dir: '../fred/build/output/', include: '*.jar')
-	classpath+= files(testJar.archivePath)
-	classpath+= configurations.junit
-	
+// --- Dependencies -------------------------------------------------------------------------------
+
+dependencies {
+	implementation fredLibs
+	implementation files(db4oJar)
+	testImplementation 'junit:junit:4.13.2' // Hamcrest is a transitive dependency.
+}
+
+jacoco {
+	toolVersion = '0.8.13'
+}
+
+tasks.named('compileJava') {
+	doFirst {
+		if (fredLibs.isEmpty())
+			throw new GradleException("No fred JARs at ${fredLibDir}. Run \"./gradlew jar " +
+				"copyRuntimeLibs\" in fred, or set -PfredLibDir=/path/to/fred/jars")
+	}
+}
+
+// --- Version file -------------------------------------------------------------------------------
+// The git revision is injected into Version.java. It is compiled separately and replaces the
+// Version.class of the normal compilation in the JARs, so the IDE can compile the unmodified file.
+
+def prepareVersionFile = tasks.register('prepareVersionFile', Copy) {
+	def revision = providers.exec {
+		commandLine 'git', 'describe', '--always', '--abbrev=4', '--dirty'
+	}.standardOutput.asText.map { it.trim() }
+	inputs.property('gitRevision', revision)
+	from 'src/' ; include 'plugins/WebOfTrust/Version.java'
+	into layout.buildDirectory.dir('custom/versionFileJava')
+	filter { it.replace('@custom@', revision.get()) }
+}
+
+def compileVersionFile = tasks.register('compileVersionFile', JavaCompile) {
+	dependsOn prepareVersionFile, 'compileJava'
+	classpath = sourceSets.main.compileClasspath + files(sourceSets.main.java.destinationDirectory)
+	source = fileTree(layout.buildDirectory.dir('custom/versionFileJava'))
+	destinationDirectory = layout.buildDirectory.dir('custom/versionFileClass')
+}
+
+// --- JARs ---------------------------------------------------------------------------------------
+
+def configureJar = { Jar jarTask, boolean withTests ->
+	jarTask.dependsOn compileVersionFile, db4oJar
+	jarTask.preserveFileTimestamps = false
+	jarTask.reproducibleFileOrder = true
+	jarTask.duplicatesStrategy = DuplicatesStrategy.FAIL
+	jarTask.archiveFileName = withTests ? 'WebOfTrust-with-unit-tests.jar' : 'WebOfTrust.jar'
+	jarTask.destinationDirectory = file(withTests ? 'build-test' : 'dist')
+	jarTask.manifest { attributes('Plugin-Main-Class': 'plugins.WebOfTrust.WebOfTrust') }
+	jarTask.from(sourceSets.main.java.destinationDirectory) {
+		exclude 'plugins/WebOfTrust/Version.class'
+	}
+	jarTask.from(compileVersionFile.map { it.destinationDirectory }) {
+		include 'plugins/WebOfTrust/Version.class'
+	}
+	jarTask.from('src/') { include 'plugins/WebOfTrust/l10n/*.l10n' }
+	jarTask.from(db4oJar.map { zipTree(it.archiveFile) }) { exclude 'META-INF/**' }
+	if (withTests) {
+		jarTask.dependsOn 'testClasses'
+		jarTask.from(sourceSets.test.java.destinationDirectory)
+	}
+}
+
+// The default "jar" task would contain the classes as compiled, including the unpatched Version.class,
+// so it is replaced by "wotJar". "./gradlew jar" still works as it depends on it.
+def wotJar = tasks.register('wotJar', Jar) { configureJar(it, false) }
+tasks.named('jar', Jar) {
+	enabled = false
+	dependsOn wotJar
+}
+def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
+
+// --- Tests --------------------------------------------------------------------------------------
+// Options:
+//   -Ptest.unreliable          Also run tests which are known to fail randomly.
+//   -Ptest.class=SomeTest      Only run test classes matching the given simple name pattern.
+//   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
+//   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
+//   WOT__SHOW_GRADLE_TEST_OUTPUT=1  Show stdout/stderr of tests, e.g. to obtain random seeds.
+
+tasks.named('test', Test) {
+	dependsOn testJar
+
+	// Use the JAR instead of the class files: Some tests load WoT into a Freenet node and need the
+	// JAR for that, and given the JAR is needed we shouldn't duplicate its classes.
+	classpath = fredLibs + files(testJar.flatMap { it.archiveFile }) +
+		configurations.testRuntimeClasspath.filter { !(it in fredLibs.files) && it.name != 'db4o.jar' }
+
 	scanForTestClasses = false
-	include '**/*Test*.class'
+	if (project.hasProperty('test.class'))
+		include "**/${project.property('test.class')}.class"
+	else
+		include '**/*Test*.class'
 	// Must exclude member classes: Java creates them for switch() upon enums, JUnit would complain
 	exclude '**/*$*.class'
 	exclude '**/*Benchmark*.class'
 	exclude 'com/db4o/**'
-	if(!hasProperty('test.unreliable')) {
+	if (!project.hasProperty('test.unreliable')) {
 		exclude '**/SynchronousDelayedBackgroundJobTest.class'
 		exclude '**/TickerDelayedBackgroundJobTest.class'
 	}
-	
-	// Workaround for db4o breaking, and thus unit tests failing, with Java >= 16:
-	// Java 16 disallows using reflection to look into JRE's core classes. But db4o needs that to
-	// fulfill its purpose of being a database which can store Java classes without adding any
-	// code to them. Thus we allow it by a command line option.
-	//
-	// We run this on Java 9 and above, not just 16 and above, to support old Gradle versions which
-	// won't be able to detect Java 16 as such. 9 is the minimum needed to support '--add-opens'.
-	if(JavaVersion.current().getMajorVersion().toInteger() >= 9)
-		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
-	
-	/* TODO: Performance: As of 2019-04-28 doesn't work on Travis CI yet because the Gradle version
-	/* on Ubuntu Trusty is too old - and we cannot use Ubuntu Xenial because Java 7 doesn't work
-	/* there but it is still the minimal Java version required by Freenet. */
-	// failFast = true
-	maxHeapSize = "512m"
-	maxParallelForks = Runtime.runtime.availableProcessors()
-	forkEvery = 1 // One VM per test, for safety and probably needed for maxParallelForks to work
-	systemProperties += [
-		"is_WOT_unit_test": "true",
-		"WOT_test_jar": testJar.archivePath
-	]
-	workingDir = "${buildDir}/tmp/testsWorkingDir"
-	doFirst { delete workingDir ; mkdir workingDir }
-	
+
+	// db4o uses reflection upon JRE classes, Java >= 16 forbids that unless allowed explicitly.
+	jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
+	enableAssertions = true
+
+	maxHeapSize = '512m'
+	maxParallelForks = project.hasProperty('test.forks') ? project.property('test.forks').toInteger()
+		: Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
+	forkEvery = 1 // One VM per test class, for safety: tests use static state of fred.
+	def testJarFile = testJar.flatMap { it.archiveFile }
+	systemProperty 'is_WOT_unit_test', 'true'
+	jvmArgumentProviders.add({ ["-DWOT_test_jar=${testJarFile.get().asFile}".toString()] } as CommandLineArgumentProvider)
+	def wd = layout.buildDirectory.dir('tmp/testsWorkingDir').get().asFile
+	workingDir = wd
+	doFirst { delete wd ; mkdir wd }
+
+	outputs.upToDateWhen { false }
 	testLogging {
-		events "passed", "skipped", "failed"
-		exceptionFormat "full"
-		
-		// Allow enabling stdout/stderr so developers can obtain random seeds to reproduce failed
-		// test runs.
-		// TODO: Code quality: Have developers (by updating the README.md) and .travis.yml do this
-		// on the command line without requiring this code here once Travis CI contains a
-		// sufficiently recent Gradle for
-		// "-Doverride.test.testLogging.info.showStandardStreams=true" to work.
-		// Notice that the ".info" may be a typo from the person who posted this to
-		// stackoverflow.com as the working code below does not contain ".info", so you may have to
-		// remove that string.
-		//
-		// Enabling stdout/stderr requires us to tell Gradle to assume that the outputs are
-		// outdated to ensure they are updated even if the user doesn't run the 'clean' target.
-		outputs.upToDateWhen { false }
+		events 'passed', 'skipped', 'failed'
+		exceptionFormat 'full'
 		showStandardStreams = (System.getenv('WOT__SHOW_GRADLE_TEST_OUTPUT') == '1')
+	}
+	// Code coverage is opt-in: The agent slows down the tests and changes the classes it measures.
+	jacoco.enabled = project.hasProperty('coverage')
+	if (project.hasProperty('coverage'))
+		finalizedBy 'jacocoTestReport'
+}
+
+tasks.named('jacocoTestReport', JacocoReport) {
+	// Not dependsOn: The report must also be produced if tests fail.
+	mustRunAfter 'test'
+	onlyIf { project.hasProperty('coverage') }
+	// Report on WoT's own classes only, not db4o.
+	classDirectories.setFrom(files(sourceSets.main.java.destinationDirectory))
+	sourceDirectories.setFrom(files('src/'))
+	reports {
+		xml.required = true
+		html.required = true
+		csv.required = true
 	}
 }
 
-clean {
-	[ 'build-test', 'test-coverage', 'dist' ].each { // Beyond defaults also delete Ant's output
-		delete "${projectDir}/" + it }
-	doLast { exec { workingDir 'db4o-7.4' ; commandLine 'ant','clean' } }
+tasks.named('clean') {
+	doLast { delete 'build-test', 'dist', 'test-coverage' }
 }
