@@ -88,25 +88,23 @@ You can:
 
 ### Dependencies
 
-Clone the [fred](https://github.com/freenet/fred) and plugin-WebOfTrust repositories into the same
+Clone the [fred](https://github.com/hyphanet/fred) and plugin-WebOfTrust repositories into the same
 parent directory.  
 Initialize the git submodules by `( cd plugin-WebOfTrust && git submodule update --init )`.  
 Compile fred by command line using `( cd fred && ./gradlew jar copyRuntimeLibs )`, or for
-compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).
+compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).  
+If fred's JARs are elsewhere than `../fred/build/output/` pass `-PfredLibDir=/path/to/the/jars` to
+Gradle, or put `fredLibDir=/path/to/the/jars` into `~/.gradle/gradle.properties`.
+
+Gradle 8 needs a JDK between 11 and 24 to build (tested with 21). The resulting JAR works on Java 8
+and later.  
+JUnit and JaCoCo are downloaded by Gradle, their checksums are verified against
+`gradle/verification-metadata.xml`. Ant is not needed anymore, db4o is compiled by Gradle.
 
 ### Compiling by command line
 
 ```bash
-# With the Ant build script reference implementation:
-ant
-# If you get errors about missing classes check build.xml for whether the JAR locations are correct.
-
-# With the new Gradle builder - it is fully tested against Ant (see tools/) but lacks some features.
-# Its advantages are:
-# - parallel unit test execution on all available CPU cores.
-# - incremental builds are supported (leave out "clean jar").
-gradle clean jar
-# Wrong JAR locations can be fixed in the file build.gradle
+./gradlew jar
 ```
 
 The output `WebOfTrust.jar` will be in the `dist` directory.  
@@ -115,24 +113,33 @@ You can load it on the `Plugins` page of the Freenet web interface.
 #### Additional compilation options
 
 ```bash
-# Compile and produce test coverage and code complexity statistics as HTML.
-sudo apt install cobertura
-ant -Dtest.coverage=true
-firefox test-coverage/html/index.html
-# Skip unit tests.
-ant -Dtest.skip=true # With Ant
-gradle -x test       # With Gradle
-# Run a single unit test.
-ant -Dtest.class=plugins.WebOfTrust.CLASSNAME
-# Show test stdout/stderr with Gradle to debug failures, especially by obtaining the test's PRNG
-# seed which can be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest
-# classes. Ant will show the output by default.
-WOT__SHOW_GRADLE_TEST_OUTPUT=1 gradle test
+# Run the unit tests. They run in parallel on half of the available CPU cores.
+./gradlew test
+# Run the unit tests and measure code coverage. The HTML report will be at
+# build/reports/jacoco/test/html/index.html
+./gradlew test -Pcoverage
+# Run a single unit test class.
+./gradlew test -Ptest.class=CLASSNAME
+# Set the number of unit tests running in parallel.
+./gradlew test -Ptest.forks=2
+# Also run unit tests which are known to fail randomly.
+./gradlew test -Ptest.unreliable
+# Show test stdout/stderr to debug failures, especially by obtaining the test's PRNG seed which can
+# be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest classes.
+WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew test
 # Benchmark all unit tests and produce sorted output to figure out the slowest ones
 tools/benchmark-unit-tests
 # Benchmark a single unit test and produce average runtime to improve it
 tools/benchmark-unit-test TEST_CLASS TEST_FUNCTION NUMBER_OF_ITERATIONS
 ```
+
+The Ant script `build.xml` is not maintained anymore and does not work with recent JDKs.
+
+### Compiling with IntelliJ IDEA
+
+Open the directory with `File / Open...`, IDEA will import the Gradle project. At
+`Settings / Build, Execution, Deployment / Build Tools / Gradle` set `Gradle JVM` to a JDK between 11
+and 24.
 
 ### Compiling with Eclipse
 
@@ -141,7 +148,7 @@ version `2018-12` for `Linux 64-bit`, which you can get
 [here](https://www.eclipse.org/downloads/packages/release/2018-12/r).
 
 1. Import the fred project into Eclipse: `File / Import... / Gradle / Existing Gradle Project`.
-2. Configure the project to use Gradle version `4.10.3` at
+2. Configure the project to use the Gradle wrapper at
    `Right click the project / Properties / Gradle`.  
    Enable `Automatic project Synchronization` there as well.
 3. Enable Eclipse's `Gradle executions` and `Gradle tasks` views at `Window / Show view / Other...`.
