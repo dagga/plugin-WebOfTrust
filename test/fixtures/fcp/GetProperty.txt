@@ -1,0 +1,57 @@
+## Own identity
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetProperty
+> Property=Freetalk.Version
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=PropertyValue
+Property=1
+
+## Remote identity
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetProperty
+> Property=IntroductionPuzzleCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=PropertyValue
+Property=10
+
+## Nonexistent property
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetProperty
+> Property=NoSuchProperty
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.InvalidParameterException: The property 'NoSuchProperty' isn't set on this identity.
+< data=null
+Description=plugins.WebOfTrust.exceptions.InvalidParameterException: The property 'NoSuchProperty' isn't set on this identity.
+Message=Error
+OriginalMessage=GetProperty
+
+## Unknown identity
+> Identity=UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetProperty
+> Property=Sone.Version
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetProperty
+
+## Missing Property
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetProperty
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Property
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Property
+Message=Error
+OriginalMessage=GetProperty
+

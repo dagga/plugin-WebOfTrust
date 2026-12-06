@@ -1,0 +1,113 @@
+## Directly trusted
+> Message=GetScore
+> Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=40
+Scores.0.Rank=1
+Scores.0.Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Value=100
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Rank 2, via the trust list of S
+> Message=GetScore
+> Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=16
+Scores.0.Rank=2
+Scores.0.Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Value=16
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Distrusted
+> Message=GetScore
+> Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=0
+Scores.0.Rank=2147483647
+Scores.0.Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Value=-100
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Own identity itself
+> Message=GetScore
+> Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=100
+Scores.0.Rank=0
+Scores.0.Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Value=2147483647
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Score of another own identity
+> Message=GetScore
+> Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=40
+Scores.0.Rank=1
+Scores.0.Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Scores.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Scores.0.Value=75
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Via another own identity
+> Message=GetScore
+> Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Capacity=16
+Scores.0.Rank=2
+Scores.0.Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Scores.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Scores.0.Value=40
+Scores.0.VersionID=<masked>
+Scores.Amount=1
+
+## Not in the trust tree
+> Message=GetScore
+> Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Score
+Scores.0.Value=Nonexistent
+

@@ -1,0 +1,9 @@
+## RandomName
+> Message=RandomName
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Name
+Name=<masked>
+

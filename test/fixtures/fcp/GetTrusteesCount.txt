@@ -1,0 +1,151 @@
+## All of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrusteesCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=3
+
+## Selection + of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrusteesCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=2
+
+## Selection - of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrusteesCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=1
+
+## Selection 0 of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrusteesCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=0
+
+## All of S
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetTrusteesCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=4
+
+## Selection + of S
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetTrusteesCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=3
+
+## Selection - of S
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetTrusteesCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=1
+
+## Selection 0 of S
+> Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetTrusteesCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=1
+
+## All of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrusteesCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=0
+
+## Selection + of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrusteesCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=0
+
+## Selection - of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrusteesCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=0
+
+## Selection 0 of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrusteesCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrusteesCount
+Value=0
+
+## Invalid selection
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrusteesCount
+> Selection=x
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.InvalidParameterException: Unhandled selection value (x)
+< data=null
+Description=plugins.WebOfTrust.exceptions.InvalidParameterException: Unhandled selection value (x)
+Message=Error
+OriginalMessage=GetTrusteesCount
+
+## Missing Identity
+> Message=GetTrusteesCount
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Identity
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Identity
+Message=Error
+OriginalMessage=GetTrusteesCount
+
