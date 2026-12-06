@@ -124,6 +124,8 @@ You can load it on the `Plugins` page of the Freenet web interface.
 ./gradlew test -Ptest.forks=2
 # Also run unit tests which are known to fail randomly.
 ./gradlew test -Ptest.unreliable
+# Run the unit tests on another installed JDK than the one running Gradle, e.g. Java 8 or 25.
+./gradlew test -Ptest.javaVersion=8
 # Show test stdout/stderr to debug failures, especially by obtaining the test's PRNG seed which can
 # be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest classes.
 WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew test

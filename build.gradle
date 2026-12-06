@@ -168,6 +168,7 @@ def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
 //   -Ptest.unreliable          Also run tests which are known to fail randomly.
 //   -Ptest.class=SomeTest      Only run test classes matching the given simple name pattern.
 //   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
+//   -Ptest.javaVersion=N       Run the tests on JDK N instead of the JDK which runs Gradle.
 //   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
 //   WOT__SHOW_GRADLE_TEST_OUTPUT=1  Show stdout/stderr of tests, e.g. to obtain random seeds.
 
@@ -193,8 +194,23 @@ tasks.named('test', Test) {
 		exclude '**/TickerDelayedBackgroundJobTest.class'
 	}
 
+	// Run the tests on another JDK than the one running Gradle, e.g. to test on Java 8 or on a
+	// Java version which Gradle does not support yet. The JDK must be installed, Gradle finds it
+	// in the usual locations or in environment variables listed with
+	// -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,...
+	def testJavaVersion = project.hasProperty('test.javaVersion')
+		? project.property('test.javaVersion').toInteger()
+		: JavaVersion.current().majorVersion.toInteger()
+	if (project.hasProperty('test.javaVersion')) {
+		javaLauncher = javaToolchains.launcherFor {
+			languageVersion = JavaLanguageVersion.of(testJavaVersion)
+		}
+	}
+
 	// db4o uses reflection upon JRE classes, Java >= 16 forbids that unless allowed explicitly.
-	jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
+	// Java 8 doesn't know the option.
+	if (testJavaVersion >= 9)
+		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
 	enableAssertions = true
 
 	maxHeapSize = '512m'

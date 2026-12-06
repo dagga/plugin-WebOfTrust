@@ -7,13 +7,14 @@ jobs:
     strategy:
       fail-fast: false # Don't cancel execution for all Java versions if one fails.
       matrix:
-        # The JDK runs Gradle 8.14 and compiles. Gradle 8.14 supports running on JDK 8 to 24, but
-        # the build uses javac's "--release 8" which needs JDK >= 9. The JARs target Java 8.
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        java-version: [11, 17, 21]
+        # The Java version on which the unit tests run.
+        # Gradle 8.14 itself always runs on JDK 21 and compiles with "--release 8": It does not
+        # support running on JDK 25, and "--release" needs JDK >= 9. The tests are then run on
+        # the matrix' JDK using a Gradle toolchain, see "-Ptest.javaVersion" in build.gradle.
+        java-version: [8, 17, 21, 25]
         fred-branch: [next]
         upload-jar-to-freenet: [false]
-
+        
         # Also test against fred's branch master to ensure WoT works against the latest stable
         # release, as plugins can be updated without a new Freenet release. Only on one Java
         # version to keep the matrix small.
@@ -21,20 +22,22 @@ jobs:
           - fred-branch: master
             upload-jar-to-freenet: true
             java-version: 21
-            os: ubuntu-latest
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     name: >-
-        ${{matrix.os}}
         JDK${{matrix.java-version}}
         fred: ${{matrix.fred-branch}}
         deploy: ${{matrix.upload-jar-to-freenet}}
-
+    
     steps:
     - name: Install Java
       uses: actions/setup-java@v4
       with:
         distribution: 'zulu'
-        java-version: ${{matrix.java-version}}
+        # The last one becomes the default, which runs Gradle. All of them are available to
+        # Gradle's toolchains via the environment variables JAVA_HOME_<version>_X64.
+        java-version: |
+          ${{matrix.java-version}}
+          21
 
     - name: Checkout Freenet git repository
       uses: actions/checkout@v4
@@ -73,7 +76,7 @@ jobs:
       shell: bash
       run: |
         cd "$GITHUB_WORKSPACE/plugin-WebOfTrust"
-        echo 'Checksums of fred JARs:' ; sha256sum ../fred/build/output/* || shasum -a 256 ../fred/build/output/*
+        echo 'Checksums of fred JARs:' ; sha256sum ../fred/build/output/*
         echo 'fred version:'
         unzip -qc ../fred/build/output/freenet.jar META-INF/MANIFEST.MF | grep -i version || true
 
@@ -85,8 +88,10 @@ jobs:
         ./gradlew --version
         # Show stdout/stderr so random seeds of failed tests can be obtained by developers to
         # reproduce failed test runs.
-        WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew clean test jar
-        echo 'Checksum of WoT JAR:' ; sha256sum dist/WebOfTrust.jar || shasum -a 256 dist/WebOfTrust.jar
+        WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew clean test jar \
+          -Ptest.javaVersion=${{matrix.java-version}} \
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_${{matrix.java-version}}_X64
+        echo 'Checksum of WoT JAR:' ; sha256sum dist/WebOfTrust.jar
 
     - name: Upload WoT JAR to Freenet
       # FIXME: Make it work and enable it.
