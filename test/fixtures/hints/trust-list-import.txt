@@ -1,0 +1,185 @@
+# Known trustee K has hint 5 before the import, unknown trustee U does not exist.
+# T publishes edition 1 of its trust list: T -> K 50, T -> U 50, both with the given edition hint in the URI.
+
+== T=POSITIVE_SCORE_WITH_CAPACITY hint=-1
+T before: Identity bestScore=100 bestCapacity=40 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+== T=POSITIVE_SCORE_WITH_CAPACITY hint=0
+T before: Identity bestScore=100 bestCapacity=40 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+== T=POSITIVE_SCORE_WITH_CAPACITY hint=lower(3)
+T before: Identity bestScore=100 bestCapacity=40 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=3 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+== T=POSITIVE_SCORE_WITH_CAPACITY hint=equal(5)
+T before: Identity bestScore=100 bestCapacity=40 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+== T=POSITIVE_SCORE_WITH_CAPACITY hint=higher(8)
+T before: Identity bestScore=100 bestCapacity=40 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+U: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand]
+
+== T=ZERO_SCORE_WITH_CAPACITY hint=-1
+T before: Identity bestScore=0 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=ZERO_SCORE_WITH_CAPACITY hint=0
+T before: Identity bestScore=0 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=ZERO_SCORE_WITH_CAPACITY hint=lower(3)
+T before: Identity bestScore=0 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=3 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=ZERO_SCORE_WITH_CAPACITY hint=equal(5)
+T before: Identity bestScore=0 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=ZERO_SCORE_WITH_CAPACITY hint=higher(8)
+T before: Identity bestScore=0 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+
+== T=NEGATIVE_SCORE_WITH_CAPACITY hint=-1
+T before: Identity bestScore=-36 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-36 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=NEGATIVE_SCORE_WITH_CAPACITY hint=0
+T before: Identity bestScore=-36 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-36 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=NEGATIVE_SCORE_WITH_CAPACITY hint=lower(3)
+T before: Identity bestScore=-36 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-36 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=3 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=NEGATIVE_SCORE_WITH_CAPACITY hint=equal(5)
+T before: Identity bestScore=-36 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-36 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+== T=NEGATIVE_SCORE_WITH_CAPACITY hint=higher(8)
+T before: Identity bestScore=-36 bestCapacity=16 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-36 bestCapacity=16 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=8 bestCapacity=6 fetcherCommands=[StartFetchCommand]
+
+== T=ZERO_SCORE_ZERO_CAPACITY hint=-1
+T before: Identity bestScore=0 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=0 rawEdition=1 fetchState=Fetched givenTrusts=1
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=ZERO_SCORE_ZERO_CAPACITY hint=0
+T before: Identity bestScore=0 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=0 rawEdition=1 fetchState=Fetched givenTrusts=1
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=ZERO_SCORE_ZERO_CAPACITY hint=lower(3)
+T before: Identity bestScore=0 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=0 rawEdition=1 fetchState=Fetched givenTrusts=1
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=ZERO_SCORE_ZERO_CAPACITY hint=equal(5)
+T before: Identity bestScore=0 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=0 rawEdition=1 fetchState=Fetched givenTrusts=1
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=ZERO_SCORE_ZERO_CAPACITY hint=higher(8)
+T before: Identity bestScore=0 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=0 bestCapacity=0 rawEdition=1 fetchState=Fetched givenTrusts=1
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 notInTrustTree fetcherCommands=[]
+U: does not exist
+
+== T=NEGATIVE_SCORE_ZERO_CAPACITY hint=-1
+T before: Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NEGATIVE_SCORE_ZERO_CAPACITY hint=0
+T before: Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NEGATIVE_SCORE_ZERO_CAPACITY hint=lower(3)
+T before: Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NEGATIVE_SCORE_ZERO_CAPACITY hint=equal(5)
+T before: Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NEGATIVE_SCORE_ZERO_CAPACITY hint=higher(8)
+T before: Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity bestScore=-10 bestCapacity=0 rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+
+== T=NOT_IN_TRUST_TREE hint=-1
+T before: Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NOT_IN_TRUST_TREE hint=0
+T before: Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NOT_IN_TRUST_TREE hint=lower(3)
+T before: Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NOT_IN_TRUST_TREE hint=equal(5)
+T before: Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+== T=NOT_IN_TRUST_TREE hint=higher(8)
+T before: Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  Identity notInTrustTree rawEdition=0 fetchState=NotFetched givenTrusts=0
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=none notInTrustTree fetcherCommands=[]
+U: does not exist
+
+== T=OWN_IDENTITY hint=-1
+T before: OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+== T=OWN_IDENTITY hint=0
+T before: OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=0 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+== T=OWN_IDENTITY hint=lower(3)
+T before: OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=3 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+== T=OWN_IDENTITY hint=equal(5)
+T before: OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+U: exists latestEditionHint=5 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+== T=OWN_IDENTITY hint=higher(8)
+T before: OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=0 fetchState=NotFetched givenTrusts=0
+T after:  OwnIdentity bestScore=2147483647 bestCapacity=100 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+U: exists latestEditionHint=8 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=50 bestCapacity=40 fetcherCommands=[StartFetchCommand]
+
