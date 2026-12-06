@@ -70,9 +70,10 @@ public class AbstractJUnit3BaseTest extends TestCase {
 		super.setUp();
 		
 		Random random = new Random();
-		long seed = random.nextLong();
+		long seed = RandomSeeds.next();
 		mRandom = new DummyRandomSource(seed);
-		System.out.println(this + " Random seed: " + seed);
+		System.out.println(this + " Random seed: " + seed
+			+ " (reproduce with -Ptest.seed=" + seed + ")");
 		
 		// TODO: Code quality: When migrating this code to {@link AbstractJUnit4BaseTest}, use
 		// JUnit's {@link TemporaryFolder} instead. It will both ensure that the file does not exist

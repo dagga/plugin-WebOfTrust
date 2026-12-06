@@ -1,0 +1,35 @@
+## Truster is not an own identity
+> Message=GetScore
+> Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetScore
+
+## Unknown trustee
+> Message=GetScore
+> Trustee=UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetScore
+
+## Missing Trustee
+> Message=GetScore
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Trustee
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Trustee
+Message=Error
+OriginalMessage=GetScore
+

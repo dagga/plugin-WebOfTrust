@@ -1,0 +1,12 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="20">
+    <Identity Name="Alice" PublishesTrustList="true" Version="1">
+        <Context Name="Changed"/>
+        <Property Name="Other" Value="x"/>
+        <TrustList>
+            <Trust Comment="valid" Identity="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/1" Value="100"/>
+            <Trust Comment="valid, unknown" Identity="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/2" Value="100"/>
+            <Trust Comment="CHK, not an identity" Identity="CHK@3vu5H6V8Q7tFbHpX3jM3kgLKcJYwg8u8QdJxQb3pVqE,Lj8Ip5Zzz0n0W5VnKt6l2W9H4jkX1HD8j5MJ1c5YbBI,AAMC--8/file.txt" Value="100"/>
+        </TrustList>
+    </Identity>
+</WebOfTrust>

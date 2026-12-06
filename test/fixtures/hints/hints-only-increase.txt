@@ -1,0 +1,16 @@
+== T edition 1: hint for K 9, hint for OwnIdentity O 4
+T: Identity bestScore=100 bestCapacity=40 rawEdition=1 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=9 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=1 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+O: exists latestEditionHint=4 rawEdition=0 fetchState=Fetched trust=50 trusterEdition=1 bestScore=2147483647 bestCapacity=100 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+== T edition 2: hint for K 6, hint for OwnIdentity O 2
+T: Identity bestScore=100 bestCapacity=40 rawEdition=2 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=9 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=2 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+O: exists latestEditionHint=4 rawEdition=0 fetchState=Fetched trust=50 trusterEdition=2 bestScore=2147483647 bestCapacity=100 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+== T edition 3: hint for K 12, hint for OwnIdentity O -1
+T: Identity bestScore=100 bestCapacity=40 rawEdition=3 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=12 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=3 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+O: exists latestEditionHint=4 rawEdition=0 fetchState=Fetched trust=50 trusterEdition=3 bestScore=2147483647 bestCapacity=100 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+== T edition 2 again (older than the current 3): hints 20
+T: Identity bestScore=100 bestCapacity=40 rawEdition=3 fetchState=Fetched givenTrusts=2
+K: exists latestEditionHint=12 rawEdition=0 fetchState=NotFetched trust=50 trusterEdition=3 bestScore=20 bestCapacity=16 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]
+O: exists latestEditionHint=4 rawEdition=0 fetchState=Fetched trust=50 trusterEdition=3 bestScore=2147483647 bestCapacity=100 fetcherCommands=[StartFetchCommand, UpdateEditionHintCommand]

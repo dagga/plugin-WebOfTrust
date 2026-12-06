@@ -1,0 +1,152 @@
+## All of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=3
+
+## Selection + of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=1
+
+## Selection - of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=2
+
+## Selection 0 of C
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## All of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrustersCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=2
+
+## Selection + of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrustersCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=2
+
+## Selection - of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrustersCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## Selection 0 of O
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetTrustersCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## All of N
+> Identity=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## Selection + of N
+> Identity=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=+
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## Selection - of N
+> Identity=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=-
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## Selection 0 of N
+> Identity=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=0
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustersCount
+Value=0
+
+## Invalid selection
+> Identity=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Message=GetTrustersCount
+> Selection=x
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.InvalidParameterException: Unhandled selection value (x)
+< data=null
+Description=plugins.WebOfTrust.exceptions.InvalidParameterException: Unhandled selection value (x)
+Message=Error
+OriginalMessage=GetTrustersCount
+
+## Unknown identity
+> Identity=UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetTrustersCount
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetTrustersCount
+

@@ -170,6 +170,9 @@ def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
 //   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
 //   -Ptest.javaVersion=N       Run the tests on JDK N instead of the JDK which runs Gradle.
 //   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
+//   -Ptest.seed=N              Seed of the random number generators, to reproduce a failed run.
+//   -Pgolden.update            Create / update the golden files of the non-regression tests in
+//                              test/fixtures/ instead of comparing against them.
 //   WOT__SHOW_GRADLE_TEST_OUTPUT=1  Show stdout/stderr of tests, e.g. to obtain random seeds.
 
 tasks.named('test', Test) {
@@ -219,6 +222,13 @@ tasks.named('test', Test) {
 	forkEvery = 1 // One VM per test class, for safety: tests use static state of fred.
 	def testJarFile = testJar.flatMap { it.archiveFile }
 	systemProperty 'is_WOT_unit_test', 'true'
+	// Golden files of the non-regression tests, see test/plugins/WebOfTrust/tnr/GoldenFiles.java
+	systemProperty 'WOT_test_fixtures', file('test/fixtures').absolutePath
+	if (project.hasProperty('golden.update'))
+		systemProperty 'wot.golden.update', 'true'
+	// Reproduce a randomized test run, see test/plugins/WebOfTrust/RandomSeeds.java
+	if (project.hasProperty('test.seed'))
+		systemProperty 'wot.test.seed', project.property('test.seed')
 	jvmArgumentProviders.add({ ["-DWOT_test_jar=${testJarFile.get().asFile}".toString()] } as CommandLineArgumentProvider)
 	def wd = layout.buildDirectory.dir('tmp/testsWorkingDir').get().asFile
 	workingDir = wd

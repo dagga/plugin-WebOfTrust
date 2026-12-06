@@ -1,0 +1,10 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="20">
+    <Identity Name="Bob" PublishesTrustList="true" Version="1">
+        <Context Name="Freetalk"/>
+        <TrustList>
+            <Trust Comment="known identity, hint 3" Identity="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3" Value="100"/>
+            <Trust Comment="routing key too short" Identity="USK@AAAA,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0" Value="100"/>
+        </TrustList>
+    </Identity>
+</WebOfTrust>
