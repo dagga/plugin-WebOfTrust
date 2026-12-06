@@ -19,6 +19,7 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
 import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
 import plugins.WebOfTrust.introduction.OwnIntroductionPuzzle;
+import plugins.WebOfTrust.tnr.Compat;
 import plugins.WebOfTrust.tnr.Keys;
 
 /**
@@ -229,7 +230,7 @@ public final class Format7FixtureGenerator {
 	private void importXML(Identity identity, long edition, String xml) throws Exception {
 		FreenetURI uri = identity.getRequestURI().setSuggestedEdition(edition);
 		mWoT.getXMLTransformer().importIdentity(uri, new ByteArrayInputStream(xml.getBytes("UTF-8")));
-		check(mWoT.getIdentityByID(identity.getID()).getEdition() == edition,
+		check(Compat.getRawEdition(mWoT.getIdentityByID(identity.getID())) == edition,
 			"Edition of " + identity.getNickname() + " is " + edition);
 	}
 
