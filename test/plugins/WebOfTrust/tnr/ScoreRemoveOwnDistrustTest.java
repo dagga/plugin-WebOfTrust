@@ -101,29 +101,35 @@ public final class ScoreRemoveOwnDistrustTest extends AbstractJUnit4BaseTest {
 		mWoT.setTrust(mO1.getID(), mZ.getID(), value, "");
 		assertNoScore(mT);
 
-		if(WebOfTrust.class.desiredAssertionStatus()) {
-			// CURRENT BEHAVIOUR, looks like a bug: see class JavaDoc.
-			try {
-				mWoT.removeTrust(mO1.getID(), mZ.getID());
-				fail("The defect seems to be fixed, please update this test, see its JavaDoc");
-			} catch(AssertionError e) {
-				assertEquals("updateScoresWithoutCommit", e.getStackTrace()[0].getMethodName());
-				// The failed assert() has already corrected the Scores but the transaction was
-				// neither committed nor rolled back.
-				synchronized(mWoT) {
-					Persistent.checkedRollback(mWoT.getDatabase(), this, e);
-				}
-				flushCaches();
+		AssertionError assertionError = null;
+		try {
+			mWoT.removeTrust(mO1.getID(), mZ.getID());
+		} catch(AssertionError e) {
+			assertionError = e;
+		}
+
+		if(assertionError != null) {
+			// CURRENT BEHAVIOUR, looks like a bug: see class JavaDoc. Happens with assertions
+			// enabled on "next". (On the rewrite branch the assert is also disabled by
+			// DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMPUTATION == false.)
+			assertEquals("updateScoresWithoutCommit",
+				assertionError.getStackTrace()[0].getMethodName());
+			// The failed assert() has already corrected the Scores but the transaction was
+			// neither committed nor rolled back.
+			synchronized(mWoT) {
+				Persistent.checkedRollback(mWoT.getDatabase(), this, assertionError);
 			}
+			flushCaches();
 			// Back to the state before the removal
 			assertScore(mZ, value, Integer.MAX_VALUE, 0);
 			assertNoScore(mT);
 			assertTrue(mWoT.verifyAndCorrectStoredScores());
 		} else {
-			// CURRENT BEHAVIOUR, looks like a bug: see class JavaDoc.
-			mWoT.removeTrust(mO1.getID(), mZ.getID());
 			assertScore(mZ, 40, 2, 16);
-			assertNoScore(mT); // Should be: assertScore(mT, 16, 3, 6);
+			// CURRENT BEHAVIOUR, looks like a bug: see class JavaDoc.
+			// If the defect is fixed, this fails: Then replace the following with
+			// assertScore(mT, 16, 3, 6); assertTrue(mWoT.verifyAndCorrectStoredScores());
+			assertNoScore(mT);
 			assertFalse(mWoT.verifyAndCorrectStoredScores());
 			assertScore(mT, 16, 3, 6);
 		}
