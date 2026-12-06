@@ -1,0 +1,25 @@
+# Identities (7)
+9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI,Ond06NVRidGaLrvpbi~gIo5eigsSebVWPHEto7lGPgA,AQACAAE/WebOfTrust/0
+XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=3 contexts=[] properties={} requestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/0
+qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=4 contexts=[] properties={} requestURI=USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0
+rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=1 contexts=[] properties={} requestURI=USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg type=OwnIdentity nickname="TNRReceiver" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg type=Identity nickname="Alice" publishesTrustList=true rawEdition=2 fetchState=ParsingFailed latestEditionHint=2 contexts=[Changed] properties={Other=x} requestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (8)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI value=0 comment="publisher without capacity" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 comment="known trustee" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg value=100 comment="publisher" trusterEdition=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 value=-20 comment="unknown identity, distrusted" trusterEdition=1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 comment="known identity, hint 3" trusterEdition=1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=50 comment="unknown identity, hint 4" trusterEdition=1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=75 comment="known identity without score, hint 1" trusterEdition=1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=10 comment="own identity of the receiver, hint 2" trusterEdition=1
+# Scores (7)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI value=0 rank=2147483647 capacity=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 value=-8 rank=2147483647 capacity=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=20 rank=2 capacity=16
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=30 rank=2 capacity=16
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=2147483647 rank=0 capacity=100
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg value=100 rank=1 capacity=40
