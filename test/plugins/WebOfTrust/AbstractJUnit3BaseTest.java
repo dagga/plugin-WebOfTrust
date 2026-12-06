@@ -191,7 +191,10 @@ public class AbstractJUnit3BaseTest extends TestCase {
 		
 		for(Field f : Primitives.class.getDeclaredFields()) {
 			// Local classes cannot be static so ignore the pointer to the parent object.
-			if(f.getType() == AbstractJUnit3BaseTest.class)
+			if(f.getType() == AbstractJUnit3BaseTest.class || f.getName().equals("$jacocoData"))
+				continue;
+			// Added by the JaCoCo code coverage agent, if used.
+			if(f.getName().equals("$jacocoData"))
 				continue;
 			
 			assertTrue(f.getType().isPrimitive());

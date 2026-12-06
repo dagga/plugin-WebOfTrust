@@ -751,11 +751,14 @@ public final class ScoreTest extends AbstractJUnit4BaseTest {
 		// - if not, notifying the developer to review & test activateFully() and update the
 		//   hardcoded list.
 		
-		Field[] scoreFieldObjects = Score.class.getDeclaredFields();
-		String[] scoreFields = new String[scoreFieldObjects.length];
-		
-		for(int i = 0; i < scoreFieldObjects.length; ++i)
-			scoreFields[i] = scoreFieldObjects[i].toGenericString();
+		ArrayList<String> scoreFieldList = new ArrayList<String>();
+		for(Field f : Score.class.getDeclaredFields()) {
+			// Added by the JaCoCo code coverage agent, if used.
+			if(f.getName().equals("$jacocoData"))
+				continue;
+			scoreFieldList.add(f.toGenericString());
+		}
+		String[] scoreFields = scoreFieldList.toArray(new String[scoreFieldList.size()]);
 		
 		Arrays.sort(scoreFields);
 		
