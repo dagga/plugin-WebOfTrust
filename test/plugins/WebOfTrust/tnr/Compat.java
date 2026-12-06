@@ -34,6 +34,21 @@ public final class Compat {
 		return (Long) invokeFirstExisting(identity, "getRawEdition", "getEdition");
 	}
 
+	/** The edition which the fetcher will try to download next.
+	 *  "next": IdentityFetcher fetches the raw edition if it is
+	 *  {@link Identity.FetchState#NotFetched}, otherwise the one after it (IdentityFetcher.java
+	 *  613-616). Rewrite: {@code Identity.getNextEditionToFetch()}. */
+	public static long getNextEditionToFetch(Identity identity) {
+		try {
+			identity.getClass().getMethod("getNextEditionToFetch");
+		} catch(NoSuchMethodException e) {
+			long raw = getRawEdition(identity);
+			return identity.getCurrentEditionFetchState() == Identity.FetchState.NotFetched
+				? raw : raw + 1;
+		}
+		return (Long) invokeFirstExisting(identity, "getNextEditionToFetch");
+	}
+
 	private static Object invokeFirstExisting(Object target, String... methodNames) {
 		for(String name : methodNames) {
 			Method m;
