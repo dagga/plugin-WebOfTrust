@@ -536,6 +536,9 @@ public final class XMLTransformer {
 			}
 			
 			synchronized(Persistent.transactionLock(mDB)) {
+				// Whether we must call abortTrustListImport() or just roll back upon errors.
+				boolean trustListImportInProgress = false;
+				
 				try { // Transaction rollback block
 					boolean didPublishTrustListPreviously = identity.doesPublishTrustList();
 					identity.setPublishTrustList(xmlData.identityPublishesTrustList);
@@ -567,6 +570,7 @@ public final class XMLTransformer {
 					identity.onFetchedAndParsedSuccessfully(newEdition);
 					
 					mWoT.beginTrustListImport(); // We delete the old list if !identityPublishesTrustList and it did publish one earlier => we always call this. 
+					trustListImportInProgress = true;
 					
 					if(xmlData.identityPublishesTrustList) {
 						// We import the trust list of an identity if it's score is equal to 0, but we only create new identities or import edition hints
@@ -781,6 +785,7 @@ public final class XMLTransformer {
 						// storeNewEditionHintCommandWithoutCommit() below which demands the Score
 						// db to be fully valid when it is called.
 						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
 						
 						// Feed EditionHints to the IdentityDownloaderController
 						IdentityDownloaderController idc = mWoT.getIdentityDownloaderController();
@@ -801,15 +806,37 @@ public final class XMLTransformer {
 							mWoT.removeTrustWithoutCommit(trust); // Also takes care of SubscriptionManager
 						
 						mWoT.finishTrustListImport();
-					} else
+						trustListImportInProgress = false;
+					} else {
 						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
+					}
 					
 					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
 					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
 					identity.storeAndCommit();
 				}
-				catch(RuntimeException | Error e) {
-					mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+				catch(ParseException | RuntimeException | Error e) {
+					// ParseException must be caught as well: It is thrown upon invalid trust
+					// values, i.e. in the middle of the trust list import.
+					if(trustListImportInProgress)
+						mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+					else {
+						// abortTrustListImport() must not be called after finishTrustListImport(),
+						// so roll back on our own.
+						Persistent.checkedRollback(mDB, this, e, Logger.LogLevel.WARNING);
+					}
+					
+					// The rollback only reverts the database, not the Identity object in memory,
+					// which we modified before importing the trust list: Most notably
+					// onFetchedAndParsedSuccessfully() marked the new edition as fetched.
+					// The outer catch() would then consider the edition as already fetched, skip
+					// marking it as ParsingFailed and the edition and the attributes of the failed
+					// file could be stored by any later storeWithoutCommit() of the Identity.
+					// So we restore the object from the database.
+					// (Identity objects don't reference other Persistent objects, so the depth
+					// only covers the contexts and properties.)
+					mDB.refresh(identity, Integer.MAX_VALUE);
 					
 					// It is critically important to throw the throwable out: This makes the outer
 					// catch() mark the edition as ParsingFailed so it won't be downloaded again and
