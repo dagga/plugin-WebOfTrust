@@ -11,7 +11,6 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
-import static plugins.WebOfTrust.util.AssertUtil.assertDidThrow;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,7 +20,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map.Entry;
-import java.util.concurrent.Callable;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.IdentityID;
@@ -44,7 +42,6 @@ import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownEditionHintException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.ui.web.StatisticsPage;
-import plugins.WebOfTrust.util.AssertUtil;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
@@ -1360,186 +1357,208 @@ public final class IdentityDownloaderSlow implements
 	}
 
 	/**
-	 * In addition to the purpose as specified by the parent interface this is also safe to use
-	 * for the purpose of handling
-	 * {@link IdentityDownloader#storePostRestoreOwnIdentityCommand(OwnIdentity)}.
+	 * Enqueues {@link EditionHint}s for the given Identity from the
+	 * {@link Trust#getTrusteeEdition()} of its received {@link Trust}s.
 	 * 
-	 * Using this function for that purpose is handled by this class itself at
-	 * {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}, there is no need for outside
-	 * classes to call it for that purpose directly.
+	 * Callers, in addition to the cases specified by the parent interface:
+	 * - {@link WebOfTrust}'s Score computation also calls this when it has called
+	 *   {@link Identity#markForRefetch()}, i.e. for an Identity which already was eligible for
+	 *   download, in order to tell us that its {@link Identity#getLastFetchedEdition()} was
+	 *   decreased so the current edition is downloaded again. Currently this happens whenever the
+	 *   capacity of the Identity in the trust tree of *any* {@link OwnIdentity} changes from 0 to
+	 *   > 0 (Mantis 6471 / GitHub issue #3), e.g. for most identities when an OwnIdentity is
+	 *   created which trusts the same seeds as an existing one.
+	 * - {@link WebOfTrust#createOwnIdentity(FreenetURI, String, boolean, String)} calls it for the
+	 *   new OwnIdentity.
+	 * - This class itself calls it to handle {@link #storePostDeleteOwnIdentityCommand(Identity)}
+	 *   and {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}, there is no need for
+	 *   outside classes to call it for that purpose directly.
 	 * 
-	 * FIXME: There's other local stuff which uses this function as well, document that like
-	 * the above documentation. Also review IdentityDownloaderFast for similar lack of doc. */
+	 * Thus this function is idempotent, it may be called any number of times for an Identity
+	 * which is eligible for download:
+	 * - Existing hints which the Identity has received are kept, an existing hint of a given
+	 *   source is only replaced if the source's Trust carries a higher edition. Hints for editions
+	 *   <= {@link Identity#getLastFetchedEdition()} are never created. So if the caller did not
+	 *   decrease the last fetched edition by markForRefetch() no edition is downloaded again, and
+	 *   running downloads are not disturbed.
+	 * - Existing hints which the Identity has given to others are kept if it is still allowed to
+	 *   give hints ({@link #shouldAcceptHintsOf(Identity)}). If it is not they are deleted, which
+	 *   would have happened already if WoT told us when the capacity of an Identity goes from
+	 *   > 0 to 0 while it stays eligible for download. We do not create hints from its given
+	 *   Trusts: If it became eligible for giving hints then markForRefetch() was called on it and
+	 *   its hints will be imported from its trust list once it was downloaded again.
+	 *   (Previously both of these cases were treated as an error and all hints were deleted and
+	 *   re-created, which caused an assert(false) and an ERROR per hint, and lost the hints the
+	 *   Identity has given.)
+	 * 
+	 * Hints which an {@link OwnIdentity} gives to itself are only created by
+	 * {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}: We are the authority about the
+	 * editions of a created OwnIdentity, there is nothing to download about it. */
 	@Override public void storeStartFetchCommandWithoutCommit(final Identity identity) {
 		Logger.normal(this, "storeStartFetchCommandWithoutCommit(" + identity + ") ...");
 		
-		// FIXME: Performance: Remove these two debug loops, they're covered by assert()s in run().
-		// Keeping them for now as I think I added them to debug a specific bug which I have
-		// encountered but not yet fixed probably.
-		
-		for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
-			Logger.error(this, "Hint found for previously untrusted Identity: " + h,
-				new RuntimeException("Exception for stack trace only"));
-			assert(false);
-			h.deleteWithoutCommit();
+		if(!shouldAcceptHintsOf(identity)) {
+			ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
+			for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
+				Logger.normal(this, "storeStartFetchCommandWithoutCommit(): Deleting hint of "
+					+ "Identity which isn't allowed to give hints anymore: " + h);
+				if(isDownloadInProgress(h))
+					withRunningDownload.add(h);
+				h.deleteWithoutCommit();
+				--mTotalQueuedDownloadsInSession;
+			}
+			cancelDownloadsOfDeletedHints(withRunningDownload);
 		}
 		
-		for(EditionHint h : getEditionHintsByTargetIdentity(identity)) {
-			// FIXME: This very likely happens because the Score computation algorithm calls
-			// storeStartFetchCommandWithoutCommit() when it wants to signal the IdentityDownloader
-			// that Identity.markForRefetch() was called for an Identity, i.e. the current edition
-			// of it must be downloaded again (to obtain its trust values which were previously
-			// ignored because the identity wasn't sufficiently trusted to allow their import).
-			// The decision to call this callback for that off-topic purpose happened a long time
-			// ago for the old identity downloading implementation IdentityFetcher and I think I
-			// didn't take it into account at all when writing the new IdentityDownloader*
-			// classes. The proper approach to fixing this is introducing a separate callback for
-			// that purpose.
-			Logger.error(this, "Hint found for previously untrusted Identity: " + h,
-				new RuntimeException("Exception for stack trace only"));
-			assert(false);
-			h.deleteWithoutCommit();
-		}
-		
+		int createdHints = 0;
 		for(Trust trust : mWoT.getReceivedTrusts(identity)) {
-			final long editionHint = trust.getTrusteeEdition();
-			if(editionHint < 0 || editionHint <= identity.getLastFetchedEdition())
-				continue;
-			
-			final Identity truster = trust.getTruster();
-			int trusterCapacity;
-			
-			try {
-				trusterCapacity = mWoT.getBestCapacity(truster);
-			} catch(NotInTrustTreeException e) { 
-				trusterCapacity = 0;
-			}
-			
-			if(trusterCapacity < EditionHint.MIN_CAPACITY)
-				continue;
-			
-			int trusterScore;
-			try {
-				trusterScore = mWoT.getBestScore(truster);
-			} catch(NotInTrustTreeException e) {
-				assert(EditionHint.MIN_CAPACITY > 0);
-				// This shouldn't happen as per the WoT Score computation rules:
-				// If the trusterCapacity was > 0, then the truster must have had a score.
-				// Thus it is an error in Score computation.
-				throw new RuntimeException(
-					"Illegal State: trusterCapacity > 0: " + trusterCapacity +
-					" - but truster has no Score. truster: " + truster);
-			}
-			
-			// We're using data from our database, not from the network, so we can use *Insecure().
-			EditionHint h = EditionHint.constructInsecure(
-				mWoT,
-				truster,
-				identity,
-				/* FIXME: Transfer across the network? If yes, validate before storing at Trust
-				 * or use constructSecure() above. */
-				trust.getDateOfLastChange(),
-				trusterCapacity,
-				trusterScore,
-				editionHint);
-
-			// FIXME: This will likely fail in the case of this function having been called merely
-			// to tell us that markForRefetch() was called upon the passed identity, i.e. if the
-			// Identity *was* already eligible for fetching before the call.
-			// This also applies to the similar assertDidThrow() below in this function.
-			//
-			// Further, in the case of this function having been called by
-			// storePostRestoreOwnIdentityCommand() the EditionHint may have also already been
-			// created because, as specified for that callback at IdentityDownloader,
-			// restoreOwnIdentity() might have called this function here for the trustees of the
-			// OwnIdentity. One of them might have provided the EditionHint we're trying to store
-			// here.
-			assertDidThrow(new Callable<EditionHint>() {
-				@Override public EditionHint call() throws Exception {
-					return getEditionHint(truster, identity);
-				}
-			}, UnknownEditionHintException.class);
-			
-			h.storeWithoutCommit();
-			++mTotalQueuedDownloadsInSession;
-			
-			if(logMINOR)
-				Logger.minor(this, "Created EditionHint from Trust database: " + h);
+			if(storeEditionHintFromTrustWithoutCommit(trust))
+				++createdHints;
 		}
 		
-		// No need to do the below: We do not store the given Trusts of an Identity while it is 
-		// not considered as trustworthy. Thus whenever the "is the trust list, and thus the edition
-		// hints, of the identity eligible for import?"-state of an Identity changes from false to
-		// true (which is also when this handler here is called), WoT calls
-		// Identity.markForRefetch() on the Identity. That will cause the trust list of the identity
-		// to be downloaded again, which causes the EditionHints to be imported from it later on.
+		// No need to create hints from the given Trusts of the Identity, see the JavaDoc.
 		// FIXME: Make the parent interface specification of this function document that it can
 		// rely on this behavior.
-		/*
-		for(Trust trust : mWoT.getGivenTrusts(identity)) {
-			... create EditionHints for trustees ... 
-		}
-		*/
 		
-		// When this is called by storePostRestoreOwnIdentityCommand() the given Identity is the
-		// restored OwnIdentity. The user may have provided an edition number in the URI of the
-		// OwnIdentity which is stored at identity.getNextEditionToFetch(). Thus we should create an
-		// EditionHint from that.
-		if(identity instanceof OwnIdentity) {
-			int sourceCapacity;
-			int sourceScore;
-			try {
-				Score selfScore = mWoT.getScore((OwnIdentity)identity, identity);
-				
-				sourceCapacity = selfScore.getCapacity();
-				sourceScore = selfScore.getValue();
-			} catch (NotInTrustTreeException e) {
-				// Non self-trusting OwnIdentitys aren't used by the codebase yet but may be used
-				// in the future for purposes such as temporarily disabling an OwnIdentity, so
-				// we will obey that by not causing a download if it doesn't trust itself.
-				// Log a warning nevertheless so whoever implements the usage of not having a
-				// self-assigned Score will notice the places in the code to review for whether they
-				// handle it as desired for whatever purpose is then chosen for it.
-				Logger.warning(this, "No self-assigned Score found for OwnIdentity: " + identity,
-					new RuntimeException("Exception not thrown, for stack trace only."));
-				
-				sourceCapacity = 0;
-				assert(0 < EditionHint.MIN_CAPACITY);
-				sourceScore = Integer.MIN_VALUE; // Just to prevent uninitialized variable error.
-			}
+		if(createdHints > 0)
+			mDownloadSchedulerThread.triggerExecution();
+		
+		Logger.normal(this, "storeStartFetchCommandWithoutCommit() finished, created hints: "
+			+ createdHints);
+	}
+
+	/**
+	 * Creates the {@link EditionHint} which the {@link Trust#getTruster()} of the given
+	 * {@link Trust} gives about its {@link Trust#getTrustee()} by {@link Trust#getTrusteeEdition()}
+	 * if the hint is eligible for our download queue:
+	 * - The edition is > {@link Identity#getLastFetchedEdition()} of the trustee.
+	 * - The trustee is eligible for download, see {@link #shouldDownload(Identity)}.
+	 * - The truster is allowed to give hints, see {@link #shouldAcceptHintsOf(Identity)}.
+	 * 
+	 * Idempotent: An existing hint of the truster about the trustee is kept if its edition is
+	 * the same or higher, it is only replaced if the Trust carries a higher edition.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction.
+	 * 
+	 * @return True if a hint was stored. */
+	@NeedsTransaction
+	private boolean storeEditionHintFromTrustWithoutCommit(Trust trust) {
+		final long edition = trust.getTrusteeEdition();
+		final Identity truster = trust.getTruster();
+		final Identity trustee = trust.getTrustee();
+		
+		if(edition < 0 || edition <= trustee.getLastFetchedEdition())
+			return false;
+		
+		if(!shouldDownload(trustee) || !shouldAcceptHintsOf(truster))
+			return false;
+		
+		try {
+			EditionHint existing = getEditionHint(truster, trustee);
+			if(existing.getEdition() >= edition)
+				return false;
 			
-			if(sourceCapacity > EditionHint.MIN_CAPACITY) {
-				// Don't use identity.getLastChangeDate() because if the restored OwnIdentity
-				// replaced a non-own Identity it may be far in the past - the time is the most
-				// significant factor in the download priority EditionHint.getPriority() so using
-				// the current time is a good idea:
-				// Restoring an OwnIdentity is something which the user will like to be fast.
-				// Also factually it is correct to use the current time as the user did just provide
-				// the hint to us by using restoreOwnIdentity().
-				Date hintDate = CurrentTimeUTC.get();
-				
-				EditionHint h = EditionHint.constructInsecure(mWoT, identity, identity, hintDate,
-					sourceCapacity, sourceScore, identity.getNextEditionToFetch());
-				
-				AssertUtil.assertDidThrow(new Callable<EditionHint>() {
-					@Override public EditionHint call() throws Exception {
-						return getEditionHint(identity, identity);
-					}
-				}, UnknownEditionHintException.class);
-				
-				h.storeWithoutCommit();
-				++mTotalQueuedDownloadsInSession;
-				
-				if(logMINOR) {
-					Logger.minor(this,
-						"Created EditionHint from OwnIdentity.getNextEditionToFetch(): " + h);
-				}
-			}
+			// The Trust and the hint are updated together by the XMLTransformer, so this should
+			// not happen, but replacing the lower hint is the right thing to do anyway.
+			Logger.warning(this, "Trust has higher edition than its EditionHint: " + trust
+				+ "; replacing " + existing);
+			existing.deleteWithoutCommit();
+			--mTotalQueuedDownloadsInSession;
+		} catch(UnknownEditionHintException e) {}
+		
+		int trusterCapacity;
+		int trusterScore;
+		try {
+			trusterCapacity = mWoT.getBestCapacity(truster);
+			trusterScore = mWoT.getBestScore(truster);
+		} catch(NotInTrustTreeException e) {
+			// shouldAcceptHintsOf() returned true so the truster has a capacity > 0, and thus
+			// must have a Score as per the WoT Score computation rules.
+			throw new RuntimeException("Illegal State: truster is allowed to give hints but has "
+				+ "no Score: " + truster, e);
 		}
 		
+		// We're using data from our database, not from the network, so we can use *Insecure().
+		EditionHint h = EditionHint.constructInsecure(
+			mWoT,
+			truster,
+			trustee,
+			/* FIXME: Transfer across the network? If yes, validate before storing at Trust
+			 * or use constructSecure() above. */
+			trust.getDateOfLastChange(),
+			trusterCapacity,
+			trusterScore,
+			edition);
+		
+		h.storeWithoutCommit();
+		++mTotalQueuedDownloadsInSession;
+		
+		if(logMINOR)
+			Logger.minor(this, "Created EditionHint from Trust database: " + h);
+		
+		return true;
+	}
+
+	/**
+	 * Creates the hint which a restored {@link OwnIdentity} gives to itself, so the edition
+	 * which the user may have provided in the URI when restoring it, which is stored as
+	 * {@link Identity#getNextEditionToFetch()}, is downloaded.
+	 * Idempotent like {@link #storeEditionHintFromTrustWithoutCommit(Trust)}.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	@NeedsTransaction
+	private void storeSelfEditionHintWithoutCommit(final OwnIdentity identity) {
+		int sourceCapacity;
+		int sourceScore;
+		try {
+			Score selfScore = mWoT.getScore(identity, identity);
+			
+			sourceCapacity = selfScore.getCapacity();
+			sourceScore = selfScore.getValue();
+		} catch (NotInTrustTreeException e) {
+			// Non self-trusting OwnIdentitys aren't used by the codebase yet but may be used
+			// in the future for purposes such as temporarily disabling an OwnIdentity, so
+			// we will obey that by not causing a download if it doesn't trust itself.
+			// Log a warning nevertheless so whoever implements the usage of not having a
+			// self-assigned Score will notice the places in the code to review for whether they
+			// handle it as desired for whatever purpose is then chosen for it.
+			Logger.warning(this, "No self-assigned Score found for OwnIdentity: " + identity,
+				new RuntimeException("Exception not thrown, for stack trace only."));
+			return;
+		}
+		
+		if(sourceCapacity < EditionHint.MIN_CAPACITY)
+			return;
+		
+		long edition = identity.getNextEditionToFetch();
+		
+		try {
+			EditionHint existing = getEditionHint(identity, identity);
+			if(existing.getEdition() >= edition)
+				return;
+			
+			existing.deleteWithoutCommit();
+			--mTotalQueuedDownloadsInSession;
+		} catch(UnknownEditionHintException e) {}
+		
+		// Don't use identity.getLastChangeDate() because if the restored OwnIdentity
+		// replaced a non-own Identity it may be far in the past - the time is the most
+		// significant factor in the download priority EditionHint.getPriority() so using
+		// the current time is a good idea:
+		// Restoring an OwnIdentity is something which the user will like to be fast.
+		// Also factually it is correct to use the current time as the user did just provide
+		// the hint to us by using restoreOwnIdentity().
+		Date hintDate = CurrentTimeUTC.get();
+		
+		EditionHint h = EditionHint.constructInsecure(mWoT, identity, identity, hintDate,
+			sourceCapacity, sourceScore, edition);
+		
+		h.storeWithoutCommit();
+		++mTotalQueuedDownloadsInSession;
 		mDownloadSchedulerThread.triggerExecution();
 		
-		Logger.normal(this, "storeStartFetchCommandWithoutCommit() finished.");
+		if(logMINOR)
+			Logger.minor(this, "Created EditionHint from getNextEditionToFetch(): " + h);
 	}
 
 	/**
@@ -1729,9 +1748,13 @@ public final class IdentityDownloaderSlow implements
 
 	@Override public void storePostRestoreOwnIdentityCommand(OwnIdentity newIdentity) {
 		// Enqueues EditionHints for the OwnIdentity from its received Trusts.
-		// Also deals with storing an EditionHint for the newIdentity.getNextEditionToFetch() as
-		// that was potentially supplied by the user.
+		// The Score computation of restoreOwnIdentity() may have called this already, which is
+		// fine as it is idempotent.
 		storeStartFetchCommandWithoutCommit(newIdentity);
+		
+		// Store an EditionHint for the newIdentity.getNextEditionToFetch() as that was
+		// potentially supplied by the user.
+		storeSelfEditionHintWithoutCommit(newIdentity);
 	}
 
 	/** This callback is not used by this class. */
