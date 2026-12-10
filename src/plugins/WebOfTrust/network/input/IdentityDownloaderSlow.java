@@ -673,9 +673,21 @@ public final class IdentityDownloaderSlow implements
 				
 				int ignoredHints = 0;
 				int ignoredIdentitysDueToOutputQueue = 0;
+				ArrayList<EditionHint> hintsOfIneligibleSources = new ArrayList<>();
 				for(EditionHint h : getQueue()) {
+					// The source of a hint can lose the right to give hints while it stays
+					// eligible for download, e.g. if its capacity drops to 0 but its Score stays
+					// >= 0. WoT doesn't call any of our callbacks then, so we cannot delete the
+					// hints immediately. Thus we skip them here, and delete them below.
+					// TODO: Code quality: Ask the IdentityDownloader interface to provide a
+					// callback for when the capacity of an Identity changes from > 0 to 0.
+					if(!shouldAcceptHintsOf(h.getSourceIdentity())) {
+						hintsOfIneligibleSources.add(h);
+						++ignoredHints;
+						continue;
+					}
+					
 					// Test if our logic of storing only eligible EditionHints is correct.
-					assert(shouldAcceptHintsOf(h.getSourceIdentity()));
 					assert(shouldDownload(h.getTargetIdentity()));
 					assert(h.getEdition() > h.getTargetIdentity().getLastFetchedEdition());
 					
@@ -745,6 +757,9 @@ public final class IdentityDownloaderSlow implements
 					}
 				}
 				
+				if(hintsOfIneligibleSources.size() > 0)
+					deleteHintsOfIneligibleSourcesAndCommit(hintsOfIneligibleSources);
+				
 				if(logMINOR) {
 					// If this gets too large as compared to the number of started downloads we're
 					// doing excessive I/O:
@@ -776,6 +791,35 @@ public final class IdentityDownloaderSlow implements
 				if(logMINOR) Logger.minor(this, "run() finished.");
 			}
 		}
+		}
+	}
+
+	/**
+	 * Deletes the given hints, whose source is not allowed to give hints anymore as per
+	 * {@link #shouldAcceptHintsOf(Identity)}, and cancels their running downloads unless a
+	 * different source gave a hint for the same edition.
+	 * For use by {@link #run()}, which explains why this is necessary.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+	private void deleteHintsOfIneligibleSourcesAndCommit(ArrayList<EditionHint> hints) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			try {
+				ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
+				for(EditionHint h : hints) {
+					Logger.normal(this, "Deleting hint of Identity which isn't allowed to give "
+						+ "hints anymore: " + h);
+					if(isDownloadInProgress(h))
+						withRunningDownload.add(h);
+					h.deleteWithoutCommit();
+					--mTotalQueuedDownloadsInSession;
+				}
+				cancelDownloadsOfDeletedHints(withRunningDownload);
+				Persistent.checkedCommit(mDB, this);
+			} catch(RuntimeException | Error e) {
+				Persistent.checkedRollback(mDB, this, e);
+				// The hints will be retried at the next run(), which our caller schedules
+				throw e;
+			}
 		}
 	}
 
@@ -1577,16 +1621,62 @@ public final class IdentityDownloaderSlow implements
 		// would only risk a constant amount of bogus fetches if we didn't do this - but this
 		// function is also used for the purpose of handling deletion of an identity so we must
 		// delete all object references to it in the db4o database by deleting all its given hints.
-		// FIXME: Also cancel the downloads of those hints.
+		// Running downloads of the deleted hints are cancelled below.
+		ArrayList<EditionHint> deletedHintsWithRunningDownload = new ArrayList<>();
 		for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
 			if(logMINOR)
 				Logger.minor(this, "storeAbortFetchCommandWithoutCommit(): Deleting " + h);
 			
+			if(isDownloadInProgress(h))
+				deletedHintsWithRunningDownload.add(h);
+			
 			h.deleteWithoutCommit();
 			--mTotalQueuedDownloadsInSession;
 		}
+		
+		// Cancel the running downloads of the hints the Identity has given, unless a different
+		// source has given a hint for the same edition: Then it is still in the queue and
+		// downloading it is still desired.
+		// (The download of the given Identity itself, if any, was already cancelled above.)
+		cancelDownloadsOfDeletedHints(deletedHintsWithRunningDownload);
 
 		Logger.normal(this, "storeAbortFetchCommandWithoutCommit() finished");
+	}
+
+	/**
+	 * Cancels the running downloads of the given hints, which must have been deleted from the
+	 * database in the current transaction, unless a different hint still exists for the same
+	 * edition: Then downloading it is still desired.
+	 * 
+	 * Like explained in {@link #storeAbortFetchCommandWithoutCommit(Identity)} this is safe even
+	 * though the transaction may be rolled back afterwards: We trigger the download scheduler,
+	 * which will restart the downloads if their hints still exist after the transaction.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	@NeedsTransaction
+	private void cancelDownloadsOfDeletedHints(ArrayList<EditionHint> deletedHints) {
+		boolean downloadSchedulingTriggered = false;
+		for(EditionHint h : deletedHints) {
+			FreenetURI uri = h.getURI();
+			ClientGetter download = mDownloads.get(uri);
+			if(download == null) // Cancelled already, e.g. two hints with the same URI
+				continue;
+			
+			if(getEditionHints(h.getTargetIdentity(), h.getEdition(), false).size() > 0)
+				continue;
+			
+			if(logMINOR)
+				Logger.minor(this, "cancelDownloadsOfDeletedHints(): Cancelling download: " + uri);
+			
+			if(!downloadSchedulingTriggered) {
+				// Must be called before cancel() to ensure the assumption about transaction
+				// rollback applies!
+				mDownloadSchedulerThread.triggerExecution();
+				downloadSchedulingTriggered = true;
+			}
+			
+			download.cancel(mClientContext);
+		}
 	}
 
 	@Override public void storePreDeleteOwnIdentityCommand(OwnIdentity oldIdentity) {
