@@ -4701,12 +4701,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// distrusted identity if it had not received a trust value yet; and by the distrust it
 		// could now be eligible for having one exist.
 		// Thus, we must check whether we need to create a new Score object.
-		// (We do not have to do this for trustees of the distrusted identity: A distrusted
-		// identity must not be allowed to introduce other identities to prevent sybil, so
-		// it cannot give them a Score)
-		// FIXME: Test whether the above is actually true. Do so by attaching a special
-		// marker to the created score values and checking whether they continue to survice 
-		// the loop below which deletes scores.
+		// The trustees of the distrusted identity may need a new Score object as well: Usually
+		// a distrusted identity must not be allowed to introduce other identities to prevent
+		// sybil, so it cannot give them a Score. But this function is also called when an
+		// OwnIdentity removes its zero-or-negative Trust of the distrusted identity. As the
+		// Trust of the OwnIdentity overrode the rank the identity receives from others in the
+		// OwnIdentity's tree, the identity can thereby gain an inheritable rank and give Scores
+		// to its trustees. The loop below creates them, see issue #36.
 		// FIXME: Do something smarter: Maybe we could first look at the changed trust value
 		// to decide whether it could cause a Score object to be created before we do the
 		// expensive database query which follows...
@@ -4786,11 +4787,18 @@ public final class WebOfTrust extends WebOfTrustInterface
 				try  {
 					touchedScore = getScore(treeOwner, neighbour);
 				} catch(NotInTrustTreeException e) {
-					// No need to create a Score: This function is only called upon distrust.
-					// Distrust can only induce Score creation for the distrusted identity, not
-					// for its trustees. We already dealt with creating scores for the distrusted
-					// identity in all score trees.
-					continue;
+					// If the Score has no inheritable rank then the neighbour cannot receive
+					// a Score from it.
+					if(newRank == -1 || newRank == Integer.MAX_VALUE)
+						continue;
+
+					// The Score has newly gained an inheritable rank: Otherwise, the neighbour
+					// would already have a Score. This can happen if an OwnIdentity removed its
+					// distrust, see the comment above the creation of the Scores of the
+					// distrusted identity. Use an initial rank of 0 for the same reason as there.
+					touchedScore = new Score(this, treeOwner, neighbour, 0, 0, 0);
+					touchedScore.storeWithoutCommit();
+					scoresCreated.add(touchedScore.getID());
 				}
 				
 				scoreQueue.add(touchedScore);
