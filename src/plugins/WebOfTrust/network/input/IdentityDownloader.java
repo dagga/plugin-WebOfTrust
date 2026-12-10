@@ -81,8 +81,13 @@ import freenet.keys.FreenetURI;
  *   capacity of the Identity, can and must use the latter to adjust it.
  * - Creating, deleting and restoring {@link OwnIdentity}s, and deleting Identitys, have callbacks
  *   of their own.
- * - {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} is not needed by any
- *   implementation as of now, see its JavaDoc.
+ * - There is no callback for changes of {@link Trust}s: The Scores are what decides about
+ *   downloads, and WoT may defer their computation after a Trust change, e.g. while a trust list
+ *   is imported. Implementations which need to notice that an OwnIdentity starts or stops
+ *   trusting an Identity which stays eligible for download use
+ *   {@link #storeScoresChangedCommandWithoutCommit(Identity)}: A change of a Trust of an
+ *   OwnIdentity always changes the Score which its trust tree gives to the trustee.
+ *   (A callback for Trust changes existed until no implementation used it anymore.)
  * - Whether the implementations obey their own rules about what to download given the current
  *   Score database is tested by {@link #selfTest(Identity)}. */
 public interface IdentityDownloader extends Daemon {
@@ -335,7 +340,6 @@ public interface IdentityDownloader extends Daemon {
 	 * triggered by restoreOwnidentity().
 	 * These callbacks might e.g. be:
 	 * - {@link #storeStartFetchCommandWithoutCommit(Identity)}
-	 * - {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)}
 	 * Implementations of this callback here must be safe against side effects from that.
 	 * 
 	 * Synchronization:
@@ -440,9 +444,9 @@ public interface IdentityDownloader extends Daemon {
 	 * - IdentityDownloaderSlow only accepts {@link EditionHint}s of Identitys whose capacity is
 	 *   high enough. The capacity can drop to 0 while shouldFetchIdentity() stays true.
 	 * 
-	 * In opposite to {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} this is
-	 * guaranteed to be called when the Score database is valid: WoT may defer the Score
-	 * computation of a changed {@link Trust}, e.g. while a trust list is imported, and then only
+	 * It is also how implementations notice changes of {@link Trust}s, there is no callback for
+	 * them: This is guaranteed to be called when the Score database is valid, while WoT may defer
+	 * the Score computation of a changed Trust, e.g. while a trust list is imported, and then only
 	 * this callback is called with valid Scores for the Identitys which are affected by the Trust.
 	 * 
 	 * Not called for Score changes caused by creating, deleting and restoring OwnIdentitys, which
@@ -456,41 +460,6 @@ public interface IdentityDownloader extends Daemon {
 	 * synchronized(WebOfTrust.getIdentityDownloaderController())
 	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase())) */
 	void storeScoresChangedCommandWithoutCommit(Identity identity);
-
-	/**
-	 * Called by {@link WebOfTrust} when a {@link Trust} is created or deleted or its
-	 * {@link Trust#getValue()} changes, after the {@link Score} computation for it, which may
-	 * however have been deferred: While a trust list is imported, e.g. by
-	 * WebOfTrust.createOwnIdentity() for the Trusts to the seed identities, the Scores are only
-	 * computed once all Trusts are stored, so the Score database is NOT guaranteed to be up to
-	 * date when this is called.
-	 * 
-	 * Is NOT called if the {@link Trust#getTruster()} / {@link Trust#getTrustee()} is deleted,
-	 * {@link #storePreDeleteIdentityCommand(Identity)} is called for that case.
-	 * For the truster / trustee changing their type due to deleting / restoring an
-	 * {@link OwnIdentity} there are also separate callbacks.
-	 * 
-	 * ATTENTION: The passed {@link Trust} objects may be {@link Trust#clone()}s of the original
-	 * objects, oldTrust always is. Hence when you want to do database queries using e.g. them,
-	 * their {@link Trust#getTruster()} or {@link Trust#getTrustee()} you need to first re-query
-	 * those objects from the database by their ID as the clones are unknown to the database.
-	 * 
-	 * No implementation uses this callback as of now: IdentityDownloaderFast, which used it to
-	 * notice changes of the Trusts of OwnIdentitys, uses
-	 * {@link #storeScoresChangedCommandWithoutCommit(Identity)} instead as that is called when the
-	 * Score database is valid. (Deciding on the Trust alone was wrong, e.g. an OwnIdentity whose
-	 * trust tree was not initialized does not give Scores to its trustees, and deciding on the
-	 * Scores here was wrong as they may not have been computed yet.)
-	 * TODO: Code quality: Remove this callback, and its calls in WebOfTrust.setTrustWithoutCommit()
-	 * and WebOfTrust.removeTrustWithoutCommit(), unless a new implementation needs it.
-	 * 
-	 * Synchronization:
-	 * This function is guaranteed to be called while the following locks are being held in the
-	 * given order:
-	 * synchronized(Instance of WebOfTrust)
-	 * synchronized(WebOfTrust.getIdentityDownloaderController())
-	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase())) */
-	void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust);
 
 	/**
 	 * Called by {@link WebOfTrust} when we've downloaded the list of {@link Trust} values of a

@@ -3805,11 +3805,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * object at the {@link IdentityDownloaderSlow}!  
 	 * Use {@link IdentityDownloaderController#storeNewEditionHintCommandWithoutCommit(EditionHint)}
 	 * if an EditionHint should be stored.  
-	 * FIXME: Consider renaming the parameter to avoid this pitfall. Or alternatively implement
-	 * {@link IdentityDownloader#storeTrustChangedCommandWithoutCommit(Trust, Trust)} at
-	 * IdentityDownloaderSlow in order to create EditionHints automatically.
-	 * But the explicit mechanism of a separate callback for storing hints is probably better
-	 * because it ensures hints do not wrongly get stored when they should not be stored.
+	 * FIXME: Consider renaming the parameter to avoid this pitfall. Creating EditionHints
+	 * automatically upon Trust changes would be an alternative, but the explicit mechanism of a
+	 * separate callback for storing hints is probably better because it ensures hints do not
+	 * wrongly get stored when they should not be stored.
 	 * 
 	 * @see #setTrustWithoutCommit(Identity, Identity, byte, String)
 	 * @param trusteeEditionHint See {@link Trust#setTrusteeEdition(long)} */
@@ -3842,12 +3841,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(valueChanged) {
 				if(logDEBUG) Logger.debug(this, "Updated trust value ("+ trust +"), now updating Score.");
+				// The IdentityDownloaders are notified by the Score computation, which may be
+				// deferred until the end of a trust list import. They have no callback for Trust
+				// changes as they decide by the Scores.
 				updateScoresWithoutCommit(oldTrust, trust);
-				
-				// In opposite to SubscriptionManager's callback this must be called *after* Scores
-				// are updated, as specified by its JavaDoc, and here only is interested to be
-				// called if the value changed.
-				mFetcher.storeTrustChangedCommandWithoutCommit(oldTrust, trust);
 			}
 		} catch (NotTrustedException e) {
 			trust = new Trust(this, truster, trustee, newValue, newComment);
@@ -3858,8 +3855,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(logDEBUG) Logger.debug(this, "New trust value ("+ trust +"), now updating Score.");
 			updateScoresWithoutCommit(null, trust);
-			
-			mFetcher.storeTrustChangedCommandWithoutCommit(null, trust);
 		} 
 
 		truster.updated();
@@ -3949,9 +3944,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		trust.deleteWithoutCommit();
 		mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(trust, null);
 		updateScoresWithoutCommit(trust, null);
-		// In opposite to SubscriptionManager's callback this must be called *after* Scores
-		// are updated.
-		mFetcher.storeTrustChangedCommandWithoutCommit(trust, null);
 	}
 
 	/**
