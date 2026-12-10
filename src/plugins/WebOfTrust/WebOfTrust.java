@@ -5121,6 +5121,20 @@ public final class WebOfTrust extends WebOfTrustInterface
 				final LinkedList<Trust> unprocessedEdges = new LinkedList<Trust>();
 				unprocessedEdges.add(newTrust);
 
+				// The identities whose Score was computed by this loop and none of whose
+				// trusters' rank or capacity changed since then. Key = Identity.getID().
+				// The Score of an identity only depends on the rank and capacity of the Scores of
+				// its trusters (and on Trusts, which this loop does not change), so computing it
+				// again would yield the same Score as the one which is stored: It would neither
+				// change the Score, nor notify anyone, nor queue anything. So we skip it.
+				// Without this, an identity whose N trusters changed was computed N times, see
+				// GitHub issue #35.
+				// Each change of the rank or capacity of a Score which can change the Scores of
+				// its trustees queues all of its given Trusts below (a change to capacity 0
+				// aborts this loop instead), which removes their trustees from this set, so they
+				// are computed again when the queue reaches the Trusts.
+				final HashSet<String> upToDate = new HashSet<>();
+
 				while(!unprocessedEdges.isEmpty()) {
 					final Trust trust = unprocessedEdges.removeFirst();
 					final Identity trustee = trust.getTrustee();
@@ -5128,6 +5142,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 					if(trustee == treeOwner)
 						continue;
 
+					if(!upToDate.add(trustee.getID()))
+						continue;
 
 					Score currentStoredTrusteeScore = scores.get(trustee);
 
@@ -5190,6 +5206,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 							// We need to update the trustees of trustee
 							for(Trust givenTrust : getGivenTrusts(trustee)) {
 								unprocessedEdges.add(givenTrust);
+								upToDate.remove(givenTrust.getTrustee().getID());
 							}
 						}
 					}
