@@ -524,6 +524,32 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertNoErrorsLogged();
 	}
 
+	/** A remote trust list can carry a hint about one of our OwnIdentitys. It is ignored as we
+	 *  insert its editions ourselves, unless the OwnIdentity is being restored. */
+	@Test public void testHintsAboutOwnIdentities() throws Exception {
+		// Restored with edition 2, not downloaded yet.
+		// (A hint for a higher edition of R would be stored as well, but would make
+		// EditionHint.startupDatabaseIntegrityTest() fail as the import of trust lists doesn't
+		// update Identity.getLatestEditionHint() anymore.)
+		mWoT.restoreOwnIdentity(new FreenetURI(IdentityXml.uriWithEdition(Keys.INSERT_A, 2)));
+		new IdentityXml("A", true).trust(Keys.REQUEST_O, 5, 100, "")
+			.trust(Keys.REQUEST_A, 2, 100, "").importAs(mWoT, URI_A, 1);
+		
+		ArrayList<String> hints = new ArrayList<String>();
+		synchronized(mWoT) {
+		synchronized(mController) {
+			for(EditionHint h : mSlow.getQueue()) {
+				hints.add((h.getSourceIdentity() == mA ? "A" : "self") + "->"
+					+ (h.getTargetIdentityID().equals(mO.getID()) ? "O" : "R") + "@"
+					+ h.getEdition());
+			}
+		}}
+		Collections.sort(hints);
+		// No hint about the created OwnIdentity O, the hint about the restored R is kept.
+		assertEquals(list("A->R@2", "self->R@2"), hints);
+		assertNoErrorsLogged();
+	}
+
 	// storeStartFetchCommandWithoutCommit() //////////////////////////////////////////////////////
 
 	/** storeStartFetchCommandWithoutCommit() is called again for an Identity which is already
