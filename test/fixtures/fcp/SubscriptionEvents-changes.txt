@@ -1,0 +1,756 @@
+## Subscribe to Identities
+> Message=Subscribe
+> To=Identities
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Identities
+
+## Subscribe to Trusts
+> Message=Subscribe
+> To=Trusts
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Trusts
+
+## Subscribe to Scores
+> Message=Subscribe
+> To=Scores
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=Subscribed
+SubscriptionID=<masked>
+To=Scores
+
+## New trust
+> Comment=N is new
+> Message=SetTrust
+> Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Value=10
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Comment=N is new
+Message=TrustSet
+Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Value=10
+
+## Changed trust
+> Comment=Carol became bad
+> Message=SetTrust
+> Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Value=-30
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Comment=Carol became bad
+Message=TrustSet
+Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Value=-30
+
+## Removed trust
+> Message=RemoveTrust
+> Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=TrustRemoved
+Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+
+## Changed own identity
+> Context=Freemail
+> Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+> Message=AddContext
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=ContextAdded
+
+# Events of the above changes: 9 messages, sorted
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Context0=Sone
+After.Context1=Freemail
+After.Contexts.0.Name=Sone
+After.Contexts.1.Name=Freemail
+After.Contexts.Amount=2
+After.Contexts0.Amount=2
+After.Contexts0.Context0=Sone
+After.Contexts0.Context1=Freemail
+After.CurrentEditionFetchState=Fetched
+After.CurrentEditionFetchState0=Fetched
+After.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.ID0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.Context0=Sone
+After.Identities.0.Context1=Freemail
+After.Identities.0.Contexts.0.Name=Sone
+After.Identities.0.Contexts.1.Name=Freemail
+After.Identities.0.Contexts.Amount=2
+After.Identities.0.CurrentEditionFetchState=Fetched
+After.Identities.0.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.Identities.0.Nickname=Alice
+After.Identities.0.Properties.0.Name=Sone.Version
+After.Identities.0.Properties.0.Value=0.9.8
+After.Identities.0.Properties.Amount=1
+After.Identities.0.Property0.Name=Sone.Version
+After.Identities.0.Property0.Value=0.9.8
+After.Identities.0.PublishesTrustList=false
+After.Identities.0.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.Identities.0.Type=OwnIdentity
+After.Identities.0.VersionID=<masked>
+After.Identities.Amount=1
+After.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identity0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.InsertURI0=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.Nickname=Alice
+After.Nickname0=Alice
+After.Properties.0.Name=Sone.Version
+After.Properties.0.Value=0.9.8
+After.Properties.Amount=1
+After.Properties0.Amount=1
+After.Properties0.Property0.Name=Sone.Version
+After.Properties0.Property0.Value=0.9.8
+After.Property0.Name=Sone.Version
+After.Property0.Value=0.9.8
+After.PublishesTrustList=false
+After.PublishesTrustList0=false
+After.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.RequestURI0=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.Type=OwnIdentity
+After.Type0=OwnIdentity
+After.VersionID=<masked>
+After.VersionID0=<masked>
+Before.Context0=Sone
+Before.Contexts.0.Name=Sone
+Before.Contexts.Amount=1
+Before.Contexts0.Amount=1
+Before.Contexts0.Context0=Sone
+Before.CurrentEditionFetchState=Fetched
+Before.CurrentEditionFetchState0=Fetched
+Before.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.ID0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.Context0=Sone
+Before.Identities.0.Contexts.0.Name=Sone
+Before.Identities.0.Contexts.Amount=1
+Before.Identities.0.CurrentEditionFetchState=Fetched
+Before.Identities.0.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.Identities.0.Nickname=Alice
+Before.Identities.0.Properties.0.Name=Sone.Version
+Before.Identities.0.Properties.0.Value=0.9.8
+Before.Identities.0.Properties.Amount=1
+Before.Identities.0.Property0.Name=Sone.Version
+Before.Identities.0.Property0.Value=0.9.8
+Before.Identities.0.PublishesTrustList=false
+Before.Identities.0.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.Identities.0.Type=OwnIdentity
+Before.Identities.0.VersionID=<masked>
+Before.Identities.Amount=1
+Before.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identity0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.InsertURI0=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.Nickname=Alice
+Before.Nickname0=Alice
+Before.Properties.0.Name=Sone.Version
+Before.Properties.0.Value=0.9.8
+Before.Properties.Amount=1
+Before.Properties0.Amount=1
+Before.Properties0.Property0.Name=Sone.Version
+Before.Properties0.Property0.Value=0.9.8
+Before.Property0.Name=Sone.Version
+Before.Property0.Value=0.9.8
+Before.PublishesTrustList=false
+Before.PublishesTrustList0=false
+Before.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.RequestURI0=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.Type=OwnIdentity
+Before.Type0=OwnIdentity
+Before.VersionID=<masked>
+Before.VersionID0=<masked>
+Message=ObjectChangedEvent
+SubscriptionType=Identities
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Capacity=0
+After.Scores.0.Rank=2147483647
+After.Scores.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+After.Scores.0.Value=-30
+After.Scores.0.VersionID=<masked>
+After.Scores.Amount=1
+Before.Scores.0.Capacity=40
+Before.Scores.0.Rank=1
+Before.Scores.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Before.Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Scores.0.Value=50
+Before.Scores.0.VersionID=<masked>
+Before.Scores.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Capacity=16
+After.Scores.0.Rank=2
+After.Scores.0.Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Scores.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Scores.0.Value=4
+After.Scores.0.VersionID=<masked>
+After.Scores.Amount=1
+Before.Scores.0.Value=Nonexistent
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Capacity=40
+After.Scores.0.Rank=1
+After.Scores.0.Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+After.Scores.0.Value=10
+After.Scores.0.VersionID=<masked>
+After.Scores.Amount=1
+Before.Scores.0.Value=Nonexistent
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Value=Nonexistent
+Before.Scores.0.Capacity=0
+Before.Scores.0.Rank=2147483647
+Before.Scores.0.Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Before.Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Scores.0.Value=-100
+Before.Scores.0.VersionID=<masked>
+Before.Scores.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Value=Nonexistent
+Before.Scores.0.Capacity=0
+Before.Scores.0.Rank=2147483647
+Before.Scores.0.Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Before.Scores.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Scores.0.Value=-40
+Before.Scores.0.VersionID=<masked>
+Before.Scores.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=Carol became bad
+After.Trusts.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+After.Trusts.0.TrusterEdition=0
+After.Trusts.0.Value=-30
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Comment=Carol is ok
+Before.Trusts.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Before.Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Trusts.0.TrusterEdition=0
+Before.Trusts.0.Value=50
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=N is new
+After.Trusts.0.Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+After.Trusts.0.TrusterEdition=0
+After.Trusts.0.Value=10
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Value=Nonexistent
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Value=Nonexistent
+Before.Trusts.0.Comment=Spammer
+Before.Trusts.0.Trustee=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+Before.Trusts.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Trusts.0.TrusterEdition=0
+Before.Trusts.0.Value=-100
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+# Import of edition 4 of S: new property, new trust to N, trust to M3 removed
+# Events of the import: 8 messages, sorted
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Context0=Freetalk
+After.Context1=Introduction
+After.Contexts.0.Name=Freetalk
+After.Contexts.1.Name=Introduction
+After.Contexts.Amount=2
+After.Contexts0.Amount=2
+After.Contexts0.Context0=Freetalk
+After.Contexts0.Context1=Introduction
+After.CurrentEditionFetchState=Fetched
+After.CurrentEditionFetchState0=Fetched
+After.ID=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.ID0=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Identities.0.Context0=Freetalk
+After.Identities.0.Context1=Introduction
+After.Identities.0.Contexts.0.Name=Freetalk
+After.Identities.0.Contexts.1.Name=Introduction
+After.Identities.0.Contexts.Amount=2
+After.Identities.0.CurrentEditionFetchState=Fetched
+After.Identities.0.ID=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Identities.0.Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Identities.0.Nickname=Seed
+After.Identities.0.Properties.0.Name=IntroductionPuzzleCount
+After.Identities.0.Properties.0.Value=10
+After.Identities.0.Properties.1.Name=Freetalk.Version
+After.Identities.0.Properties.1.Value=3
+After.Identities.0.Properties.Amount=2
+After.Identities.0.Property0.Name=IntroductionPuzzleCount
+After.Identities.0.Property0.Value=10
+After.Identities.0.Property1.Name=Freetalk.Version
+After.Identities.0.Property1.Value=3
+After.Identities.0.PublishesTrustList=true
+After.Identities.0.RequestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/4
+After.Identities.0.Type=Identity
+After.Identities.0.VersionID=<masked>
+After.Identities.Amount=1
+After.Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Identity0=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Nickname=Seed
+After.Nickname0=Seed
+After.Properties.0.Name=IntroductionPuzzleCount
+After.Properties.0.Value=10
+After.Properties.1.Name=Freetalk.Version
+After.Properties.1.Value=3
+After.Properties.Amount=2
+After.Properties0.Amount=2
+After.Properties0.Property0.Name=IntroductionPuzzleCount
+After.Properties0.Property0.Value=10
+After.Properties0.Property1.Name=Freetalk.Version
+After.Properties0.Property1.Value=3
+After.Property0.Name=IntroductionPuzzleCount
+After.Property0.Value=10
+After.Property1.Name=Freetalk.Version
+After.Property1.Value=3
+After.PublishesTrustList=true
+After.PublishesTrustList0=true
+After.RequestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/4
+After.RequestURI0=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/4
+After.Type=Identity
+After.Type0=Identity
+After.VersionID=<masked>
+After.VersionID0=<masked>
+Before.Context0=Freetalk
+Before.Context1=Introduction
+Before.Contexts.0.Name=Freetalk
+Before.Contexts.1.Name=Introduction
+Before.Contexts.Amount=2
+Before.Contexts0.Amount=2
+Before.Contexts0.Context0=Freetalk
+Before.Contexts0.Context1=Introduction
+Before.CurrentEditionFetchState=Fetched
+Before.CurrentEditionFetchState0=Fetched
+Before.ID=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.ID0=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Identities.0.Context0=Freetalk
+Before.Identities.0.Context1=Introduction
+Before.Identities.0.Contexts.0.Name=Freetalk
+Before.Identities.0.Contexts.1.Name=Introduction
+Before.Identities.0.Contexts.Amount=2
+Before.Identities.0.CurrentEditionFetchState=Fetched
+Before.Identities.0.ID=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Identities.0.Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Identities.0.Nickname=Seed
+Before.Identities.0.Properties.0.Name=IntroductionPuzzleCount
+Before.Identities.0.Properties.0.Value=10
+Before.Identities.0.Properties.1.Name=Freetalk.Version
+Before.Identities.0.Properties.1.Value=2
+Before.Identities.0.Properties.Amount=2
+Before.Identities.0.Property0.Name=IntroductionPuzzleCount
+Before.Identities.0.Property0.Value=10
+Before.Identities.0.Property1.Name=Freetalk.Version
+Before.Identities.0.Property1.Value=2
+Before.Identities.0.PublishesTrustList=true
+Before.Identities.0.RequestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3
+Before.Identities.0.Type=Identity
+Before.Identities.0.VersionID=<masked>
+Before.Identities.Amount=1
+Before.Identity=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Identity0=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Nickname=Seed
+Before.Nickname0=Seed
+Before.Properties.0.Name=IntroductionPuzzleCount
+Before.Properties.0.Value=10
+Before.Properties.1.Name=Freetalk.Version
+Before.Properties.1.Value=2
+Before.Properties.Amount=2
+Before.Properties0.Amount=2
+Before.Properties0.Property0.Name=IntroductionPuzzleCount
+Before.Properties0.Property0.Value=10
+Before.Properties0.Property1.Name=Freetalk.Version
+Before.Properties0.Property1.Value=2
+Before.Property0.Name=IntroductionPuzzleCount
+Before.Property0.Value=10
+Before.Property1.Name=Freetalk.Version
+Before.Property1.Value=2
+Before.PublishesTrustList=true
+Before.PublishesTrustList0=true
+Before.RequestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3
+Before.RequestURI0=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3
+Before.Type=Identity
+Before.Type0=Identity
+Before.VersionID=<masked>
+Before.VersionID0=<masked>
+Message=ObjectChangedEvent
+SubscriptionType=Identities
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Value=Nonexistent
+Before.Scores.0.Capacity=0
+Before.Scores.0.Rank=2147483647
+Before.Scores.0.Trustee=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+Before.Scores.0.Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Scores.0.Value=0
+Before.Scores.0.VersionID=<masked>
+Before.Scores.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Scores.0.Value=Nonexistent
+Before.Scores.0.Capacity=0
+Before.Scores.0.Rank=2147483647
+Before.Scores.0.Trustee=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+Before.Scores.0.Truster=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Scores.0.Value=0
+Before.Scores.0.VersionID=<masked>
+Before.Scores.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Scores
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=Carol spams sometimes
+After.Trusts.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Trusts.0.TrusterEdition=4
+After.Trusts.0.Value=-20
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Comment=Carol spams sometimes
+Before.Trusts.0.Trustee=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Before.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Trusts.0.TrusterEdition=3
+Before.Trusts.0.Value=-20
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=M2 via S
+After.Trusts.0.Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+After.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Trusts.0.TrusterEdition=4
+After.Trusts.0.Value=40
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Comment=M2 via S
+Before.Trusts.0.Trustee=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+Before.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Trusts.0.TrusterEdition=3
+Before.Trusts.0.Value=40
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=N via S
+After.Trusts.0.Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+After.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Trusts.0.TrusterEdition=4
+After.Trusts.0.Value=5
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Value=Nonexistent
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Comment=Owner is nice
+After.Trusts.0.Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+After.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+After.Trusts.0.TrusterEdition=4
+After.Trusts.0.Value=80
+After.Trusts.0.VersionID=<masked>
+After.Trusts.Amount=1
+Before.Trusts.0.Comment=Owner is nice
+Before.Trusts.0.Trustee=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Before.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Trusts.0.TrusterEdition=3
+Before.Trusts.0.Value=80
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Trusts.0.Value=Nonexistent
+Before.Trusts.0.Comment=
+Before.Trusts.0.Trustee=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+Before.Trusts.0.Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Before.Trusts.0.TrusterEdition=3
+Before.Trusts.0.Value=0
+Before.Trusts.0.VersionID=<masked>
+Before.Trusts.Amount=1
+Message=ObjectChangedEvent
+SubscriptionType=Trusts
+# Unsubscribe from Trusts and Scores, then change a trust: only Identities events remain, and none for a trust change
+## Unsubscribe from Trusts
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID Trusts>
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+From=Trusts
+Message=Unsubscribed
+SubscriptionID=<SubscriptionID Trusts>
+
+## Unsubscribe from Scores
+> Message=Unsubscribe
+> SubscriptionID=<SubscriptionID Scores>
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+From=Scores
+Message=Unsubscribed
+SubscriptionID=<SubscriptionID Scores>
+
+## Changed trust
+> Comment=N is better
+> Message=SetTrust
+> Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Value=20
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Comment=N is better
+Message=TrustSet
+Trustee=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+Value=20
+
+## Changed own identity
+> Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+> Message=SetProperty
+> Property=Freemail.Version
+> Value=1
+< success=true
+< errorCode=null
+< errorMessage=null
+< data=null
+Message=PropertyAdded
+
+# Events after unsubscribing: 1 messages, sorted
+### ObjectChangedEvent
+< reply=false
+< data=null
+After.Context0=Sone
+After.Context1=Freemail
+After.Contexts.0.Name=Sone
+After.Contexts.1.Name=Freemail
+After.Contexts.Amount=2
+After.Contexts0.Amount=2
+After.Contexts0.Context0=Sone
+After.Contexts0.Context1=Freemail
+After.CurrentEditionFetchState=Fetched
+After.CurrentEditionFetchState0=Fetched
+After.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.ID0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.Context0=Sone
+After.Identities.0.Context1=Freemail
+After.Identities.0.Contexts.0.Name=Sone
+After.Identities.0.Contexts.1.Name=Freemail
+After.Identities.0.Contexts.Amount=2
+After.Identities.0.CurrentEditionFetchState=Fetched
+After.Identities.0.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identities.0.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.Identities.0.Nickname=Alice
+After.Identities.0.Properties.0.Name=Sone.Version
+After.Identities.0.Properties.0.Value=0.9.8
+After.Identities.0.Properties.1.Name=Freemail.Version
+After.Identities.0.Properties.1.Value=1
+After.Identities.0.Properties.Amount=2
+After.Identities.0.Property0.Name=Sone.Version
+After.Identities.0.Property0.Value=0.9.8
+After.Identities.0.Property1.Name=Freemail.Version
+After.Identities.0.Property1.Value=1
+After.Identities.0.PublishesTrustList=false
+After.Identities.0.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.Identities.0.Type=OwnIdentity
+After.Identities.0.VersionID=<masked>
+After.Identities.Amount=1
+After.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.Identity0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+After.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.InsertURI0=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+After.Nickname=Alice
+After.Nickname0=Alice
+After.Properties.0.Name=Sone.Version
+After.Properties.0.Value=0.9.8
+After.Properties.1.Name=Freemail.Version
+After.Properties.1.Value=1
+After.Properties.Amount=2
+After.Properties0.Amount=2
+After.Properties0.Property0.Name=Sone.Version
+After.Properties0.Property0.Value=0.9.8
+After.Properties0.Property1.Name=Freemail.Version
+After.Properties0.Property1.Value=1
+After.Property0.Name=Sone.Version
+After.Property0.Value=0.9.8
+After.Property1.Name=Freemail.Version
+After.Property1.Value=1
+After.PublishesTrustList=false
+After.PublishesTrustList0=false
+After.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.RequestURI0=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+After.Type=OwnIdentity
+After.Type0=OwnIdentity
+After.VersionID=<masked>
+After.VersionID0=<masked>
+Before.Context0=Sone
+Before.Context1=Freemail
+Before.Contexts.0.Name=Sone
+Before.Contexts.1.Name=Freemail
+Before.Contexts.Amount=2
+Before.Contexts0.Amount=2
+Before.Contexts0.Context0=Sone
+Before.Contexts0.Context1=Freemail
+Before.CurrentEditionFetchState=Fetched
+Before.CurrentEditionFetchState0=Fetched
+Before.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.ID0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.Context0=Sone
+Before.Identities.0.Context1=Freemail
+Before.Identities.0.Contexts.0.Name=Sone
+Before.Identities.0.Contexts.1.Name=Freemail
+Before.Identities.0.Contexts.Amount=2
+Before.Identities.0.CurrentEditionFetchState=Fetched
+Before.Identities.0.ID=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identities.0.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.Identities.0.Nickname=Alice
+Before.Identities.0.Properties.0.Name=Sone.Version
+Before.Identities.0.Properties.0.Value=0.9.8
+Before.Identities.0.Properties.Amount=1
+Before.Identities.0.Property0.Name=Sone.Version
+Before.Identities.0.Property0.Value=0.9.8
+Before.Identities.0.PublishesTrustList=false
+Before.Identities.0.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.Identities.0.Type=OwnIdentity
+Before.Identities.0.VersionID=<masked>
+Before.Identities.Amount=1
+Before.Identity=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.Identity0=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+Before.InsertURI=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.InsertURI0=USK@AJy2oHQ-W7wXVFmfYHY2igmC0SUEMgIetxL2HbNqaXT0,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQECAAE/WebOfTrust/0
+Before.Nickname=Alice
+Before.Nickname0=Alice
+Before.Properties.0.Name=Sone.Version
+Before.Properties.0.Value=0.9.8
+Before.Properties.Amount=1
+Before.Properties0.Amount=1
+Before.Properties0.Property0.Name=Sone.Version
+Before.Properties0.Property0.Value=0.9.8
+Before.Property0.Name=Sone.Version
+Before.Property0.Value=0.9.8
+Before.PublishesTrustList=false
+Before.PublishesTrustList0=false
+Before.RequestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.RequestURI0=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+Before.Type=OwnIdentity
+Before.Type0=OwnIdentity
+Before.VersionID=<masked>
+Before.VersionID0=<masked>
+Message=ObjectChangedEvent
+SubscriptionType=Identities
+# CanonicalDump at the end
+# Identities (8)
+9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=2 contexts=[] properties={} requestURI=USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0
+Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=1 contexts=[] properties={} requestURI=USK@Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0
+XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g type=Identity nickname="Seed" publishesTrustList=true rawEdition=4 fetchState=Fetched latestEditionHint=4 contexts=[Freetalk, Introduction] properties={Freetalk.Version=3, IntroductionPuzzleCount=10} requestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/4
+qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname="Carol" publishesTrustList=false rawEdition=1 fetchState=Fetched latestEditionHint=1 contexts=[Introduction, Sone] properties={IntroductionPuzzleCount=5, Sone.Version=0.9.8} requestURI=USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1
+rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg type=OwnIdentity nickname="Owner" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Freetalk, Introduction] properties={Freetalk.Version=1, IntroductionPuzzleCount=10} requestURI=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg type=OwnIdentity nickname="Alice" publishesTrustList=false rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Freemail, Sone] properties={Freemail.Version=1, Sone.Version=0.9.8} requestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (9)
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=5 comment="N via S" trusterEdition=4
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-20 comment="Carol spams sometimes" trusterEdition=4
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=40 comment="M2 via S" trusterEdition=4
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=80 comment="Owner is nice" trusterEdition=4
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=20 comment="N is better" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 comment="S is good" trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-30 comment="Carol became bad" trusterEdition=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-1 comment="Carol is meh" trusterEdition=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=75 comment="My other identity" trusterEdition=0
+# Scores (11)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=20 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-30 rank=2147483647 capacity=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=16 rank=2 capacity=16
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=2147483647 rank=0 capacity=100
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=8 rank=2 capacity=16
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g value=40 rank=2 capacity=16
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g value=-1 rank=2147483647 capacity=0
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w value=6 rank=3 capacity=6
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=75 rank=1 capacity=40
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg value=2147483647 rank=0 capacity=100

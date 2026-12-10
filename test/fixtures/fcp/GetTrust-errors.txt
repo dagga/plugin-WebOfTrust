@@ -1,0 +1,34 @@
+## Invalid truster ID
+> Message=GetTrust
+> Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Truster=abc
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: ID has wrong length: 3
+< data=null
+Description=java.lang.IllegalArgumentException: ID has wrong length: 3
+Message=Error
+OriginalMessage=GetTrust
+
+## Missing Trustee
+> Message=GetTrust
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Trustee
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Trustee
+Message=Error
+OriginalMessage=GetTrust
+
+## Missing Truster
+> Message=GetTrust
+> Trustee=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Truster
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Truster
+Message=Error
+OriginalMessage=GetTrust
+

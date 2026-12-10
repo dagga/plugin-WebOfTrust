@@ -1,0 +1,4 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="20">
+    <Identity Name="Minimal" PublishesTrustList="false" Version="1"/>
+</WebOfTrust>

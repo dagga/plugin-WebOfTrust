@@ -15,7 +15,6 @@ import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.After;
@@ -69,11 +68,11 @@ public abstract class AbstractJUnit4BaseTest {
     
     
     @Before public void setupRandomNumberGenerator() {
-        Random seedGenerator = new Random();
-        long seed = seedGenerator.nextLong();
+        long seed = RandomSeeds.next();
         mRandom = new DummyRandomSource(seed);
         
-        System.out.println("Test " + mTestName.getMethodName() + "() using Random seed: " + seed);
+        System.out.println("Test " + mTestName.getMethodName() + "() using Random seed: " + seed
+            + " (reproduce with -Ptest.seed=" + seed + ")");
     }
     
     /**

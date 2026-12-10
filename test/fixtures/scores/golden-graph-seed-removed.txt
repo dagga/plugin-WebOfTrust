@@ -1,0 +1,144 @@
+# Identities (30)
+A id=mNQqT-SK0zUZir0-IwWao6obSMCK66H8S51L6jHFpZQ type=Identity
+B id=d596nLI1AFgV~t~yiHspj9O5YG-p-n2dNBRPpqm3uRY type=Identity
+C id=kEnKkrNCGZG-AYT-r~Q4kRAxmeQuI~-KbJVQs5RHiDQ type=Identity
+D id=T6r2PFemCrnoVceuNSRcBc8XagFxfxyr-l5-pcrh3~E type=Identity
+E id=pPb8caRrblJQPAIcUOBhL6MjZ~RcY8p-xeMke9XEnFs type=Identity
+F id=73aVJtIQEyX3K~PNiyvTw7~ddTgDxhKSvZO2KtgIBC8 type=Identity
+H id=HB~L1Tp3ZKfFEqqc7obNhepRHRf3pKd3agru78tHgps type=Identity
+I id=eaLe064AfhaieVZzIG6K-OL928Tm2R0gehoIliD1qR4 type=Identity
+L1 id=x6y2MPjN59~zmRMnQKX~kw791GG6HmicqE7LggZPe0Y type=Identity
+L2 id=5~zGVjqZKVXa62Jm68cqz50CIemtWAiO3WhIF0bFpVw type=Identity
+L3 id=FB-1vFcLpsJFd0OyUt4Glh8R-lRt-I0UDwikaMlaTI4 type=Identity
+M1 id=g0LlLFaa-EXuEB3swAc6bBRuuo1lK7d18Y1T2srFi7c type=Identity
+M2 id=DGV-LuyivfRafzF60vm1MwQiBnbk2D~Y1ycWnzsod-w type=Identity
+M3 id=D0vj95c9w5~OzroVhCWc4zOnudos6vwQbtdIq5fRcV4 type=Identity
+N id=qBUr5~ULm54W4YKvBiEbQta6qoWScXpeV8Gx80Q9OuM type=Identity
+O1 id=cO7OO6kvwlyJcwK~zqsWRPQxWhg8t584idWxAF68BDU type=OwnIdentity
+O2 id=m51FSBWnE4YVJSmpOHsN3WJ1HyIQ~48e8EE5ytmf2K4 type=OwnIdentity
+P id=fbl5Yz5v1K9FduZjuIO-iTDJVWhKRhyJDwAcrN5g8gY type=Identity
+Q id=ErOciqM2UXNJfpyanYXzW~iGMLk6AC5hWw3x2DYI2ig type=Identity
+R2 id=yLToG6yqrK8YKnyNpo319cIuCn39qdBNHHcFFnFmWlQ type=Identity
+R3 id=I8XDImNV2y1x-4uG0rIVs0fVCKiJXLqYNI3fIiiQ4j8 type=Identity
+R4 id=HhHk2cENQe3GIhgQjF3NIh~QvQSSldiOx~~zShrYWDM type=Identity
+R5 id=DKrW6Df3ZqBomUREjIaXpeCNN8FWjRuQc~up840W1tc type=Identity
+R6 id=elW61IZvNgmdw57iT4e0f38untC7xVGhQFvrYsyNxCw type=Identity
+R7 id=nKalgNlcrSDeVGrpm2DbodN~4vVHc44f0G8U3Cvmn64 type=Identity
+S id=b1HiJZ~tx75w0HL5qZ5bmZMt8wWZ5znyR6hRes9gYwU type=Identity
+T id=K-mQe0Al7gN3Xnnhp48i56kRZ3Bee3oj2tAT4DNBlHE type=Identity
+W id=AW~Ls9efDsRbOrZfEELrVzq-J3ouVCmlU8-iMb4MGEk type=Identity
+X id=9-JnIlPQwlRdhLYFom7oQmFh1y~mFRHuiGMlKYfMFxI type=Identity
+Z0 id=Uz1JasFXb4QDJtMZ8zKebISbXSRscRtxPDSHyDxf9DM type=Identity
+# Trusts (57)
+A -> C value=2
+A -> D value=1
+A -> L1 value=100
+A -> W value=100
+A -> Z0 value=100
+B -> A value=-100
+B -> D value=-10
+B -> Q value=4
+B -> W value=-50
+C -> P value=0
+C -> Q value=-4
+D -> L2 value=-100
+E -> F value=-100
+F -> C value=100
+L1 -> L2 value=100
+L2 -> L3 value=100
+L3 -> A value=50
+L3 -> L1 value=100
+M1 -> A value=-100
+M1 -> B value=-100
+M1 -> H value=100
+M2 -> A value=-100
+M2 -> B value=-100
+M3 -> A value=-100
+M3 -> B value=-100
+M3 -> W value=-100
+N -> H value=50
+O1 -> A value=75
+O1 -> F value=-100
+O1 -> N value=-50
+O1 -> O2 value=100
+O1 -> Z0 value=0
+O2 -> E value=50
+O2 -> F value=80
+O2 -> O1 value=-1
+P -> T value=100
+Q -> R5 value=2
+R2 -> R3 value=100
+R3 -> R4 value=100
+R4 -> R5 value=100
+R5 -> R6 value=100
+R6 -> R2 value=-100
+R6 -> R7 value=100
+R7 -> W value=100
+S -> A value=100
+S -> B value=100
+S -> C value=4
+S -> M1 value=-100
+S -> M2 value=-100
+S -> M3 value=-100
+S -> N value=100
+S -> R2 value=100
+S -> W value=3
+W -> X value=100
+X -> O1 value=100
+X -> O2 value=100
+Z0 -> T value=100
+# Scores (23)
+O1 -> A value=75 rank=1 capacity=40
+O1 -> C value=0 rank=2 capacity=16
+O1 -> D value=0 rank=2 capacity=16
+O1 -> E value=20 rank=2 capacity=16
+O1 -> F value=-100 rank=2147483647 capacity=0
+O1 -> L1 value=42 rank=2 capacity=16
+O1 -> L2 value=0 rank=3 capacity=6
+O1 -> L3 value=6 rank=4 capacity=2
+O1 -> N value=-50 rank=2147483647 capacity=0
+O1 -> O1 value=2147483647 rank=0 capacity=100
+O1 -> O2 value=100 rank=1 capacity=40
+O1 -> P value=0 rank=2147483647 capacity=0
+O1 -> Q value=0 rank=2147483647 capacity=0
+O1 -> W value=40 rank=2 capacity=16
+O1 -> X value=16 rank=3 capacity=6
+O1 -> Z0 value=0 rank=2147483647 capacity=0
+O2 -> C value=40 rank=2 capacity=16
+O2 -> E value=50 rank=1 capacity=40
+O2 -> F value=80 rank=1 capacity=40
+O2 -> O1 value=-1 rank=2147483647 capacity=0
+O2 -> O2 value=2147483647 rank=0 capacity=100
+O2 -> P value=0 rank=2147483647 capacity=0
+O2 -> Q value=0 rank=2147483647 capacity=0
+# Best (30)
+A bestScore=75 bestCapacity=40
+B none
+C bestScore=40 bestCapacity=16
+D bestScore=0 bestCapacity=16
+E bestScore=50 bestCapacity=40
+F bestScore=80 bestCapacity=40
+H none
+I none
+L1 bestScore=42 bestCapacity=16
+L2 bestScore=0 bestCapacity=6
+L3 bestScore=6 bestCapacity=2
+M1 none
+M2 none
+M3 none
+N bestScore=-50 bestCapacity=0
+O1 bestScore=2147483647 bestCapacity=100
+O2 bestScore=2147483647 bestCapacity=100
+P bestScore=0 bestCapacity=0
+Q bestScore=0 bestCapacity=0
+R2 none
+R3 none
+R4 none
+R5 none
+R6 none
+R7 none
+S none
+T none
+W bestScore=40 bestCapacity=16
+X bestScore=16 bestCapacity=6
+Z0 bestScore=0 bestCapacity=0

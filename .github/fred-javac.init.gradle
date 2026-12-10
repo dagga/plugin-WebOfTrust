@@ -1,0 +1,19 @@
+// Gradle init script for compiling fred in CI with the javac of the JDK given by
+// -PfredJavaVersion=N, without modifying fred's build script.
+//
+// fred is compiled with "-source/-target 8" but without "--release 8". When compiled by a newer
+// javac it then links against the newer JDK's API and fails on Java 8, e.g.:
+//   java.lang.NoSuchMethodError: java.nio.ByteBuffer.clear()Ljava/nio/ByteBuffer;
+// So to run the unit tests on Java 8, fred must be compiled with JDK 8 itself.
+allprojects {
+	plugins.withId('java') {
+		def version = findProperty('fredJavaVersion')
+		if(version) {
+			tasks.withType(JavaCompile).configureEach {
+				javaCompiler = javaToolchains.compilerFor {
+					languageVersion = JavaLanguageVersion.of(version as int)
+				}
+			}
+		}
+	}
+}

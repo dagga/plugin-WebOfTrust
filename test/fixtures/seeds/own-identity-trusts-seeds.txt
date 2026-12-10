@@ -1,0 +1,20 @@
+# Identities (6)
+-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE type=Identity nickname=null publishesTrustList=true rawEdition=7069 fetchState=NotFetched latestEditionHint=7070 contexts=[] properties={} requestURI=USK@-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE,7Cyi6MgbnwnQmXQcLdl8y~snFUtrEle3bghkqwNLoMw,AQACAAE/WebOfTrust/7069
+6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY type=Identity nickname=null publishesTrustList=true rawEdition=16902 fetchState=NotFetched latestEditionHint=16903 contexts=[] properties={} requestURI=USK@6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY,OSOT4OEeg4xyYnwcGECZUX6~lnmYrZsz05Km7G7bvOQ,AQACAAE/WebOfTrust/16902
+8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94 type=Identity nickname=null publishesTrustList=true rawEdition=11820 fetchState=NotFetched latestEditionHint=11821 contexts=[] properties={} requestURI=USK@8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94,blTuIOwf7k9p1R2GCfJSPSaOFzsuXLrFujOnV1Irjag,AQACAAE/WebOfTrust/11820
+QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE type=Identity nickname=null publishesTrustList=true rawEdition=1614 fetchState=NotFetched latestEditionHint=1615 contexts=[] properties={} requestURI=USK@QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE,OjEywGD063La2H-IihD7iYtZm3rC0BP6UTvvwyF5Zh4,AQACAAE/WebOfTrust/1614
+o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg type=Identity nickname=null publishesTrustList=true rawEdition=24097 fetchState=NotFetched latestEditionHint=24098 contexts=[] properties={} requestURI=USK@o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg,X~vTpL2LSyKvwQoYBx~eleI2RF6QzYJpzuenfcKDKBM,AQACAAE/WebOfTrust/24097
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+# Trusts (5)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> -wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE value=100 comment="Automatically assigned trust to a seed identity." trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY value=100 comment="Automatically assigned trust to a seed identity." trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94 value=100 comment="Automatically assigned trust to a seed identity." trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE value=100 comment="Automatically assigned trust to a seed identity." trusterEdition=0
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg value=100 comment="Automatically assigned trust to a seed identity." trusterEdition=0
+# Scores (6)
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> -wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94 value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg value=100 rank=1 capacity=40
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg value=2147483647 rank=0 capacity=100

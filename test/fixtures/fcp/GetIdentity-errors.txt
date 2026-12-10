@@ -1,0 +1,34 @@
+## Unknown identity
+> Identity=UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+> Message=GetIdentity
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: UAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetIdentity
+
+## Truster is not an own identity
+> Identity=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+> Message=GetIdentity
+> Truster=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< success=false
+< errorCode=InternalError
+< errorMessage=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+< data=null
+Description=plugins.WebOfTrust.exceptions.UnknownIdentityException: hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+Message=Error
+OriginalMessage=GetIdentity
+
+## Missing Identity
+> Message=GetIdentity
+> Truster=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+< success=false
+< errorCode=InternalError
+< errorMessage=java.lang.IllegalArgumentException: Missing mandatory parameter: Identity
+< data=null
+Description=java.lang.IllegalArgumentException: Missing mandatory parameter: Identity
+Message=Error
+OriginalMessage=GetIdentity
+

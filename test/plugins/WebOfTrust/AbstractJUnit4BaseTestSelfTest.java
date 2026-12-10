@@ -77,7 +77,10 @@ public class AbstractJUnit4BaseTestSelfTest extends AbstractJUnit4BaseTest {
 		
 		for(Field f : Primitives.class.getDeclaredFields()) {
 			// Local classes cannot be static so ignore the pointer to the parent object.
-			if(f.getType() == AbstractJUnit4BaseTestSelfTest.class)
+			if(f.getType() == AbstractJUnit4BaseTestSelfTest.class || f.getName().equals("$jacocoData"))
+				continue;
+			// Added by the JaCoCo code coverage agent, if used.
+			if(f.getName().equals("$jacocoData"))
 				continue;
 			
 			assertTrue(f.getType().isPrimitive());

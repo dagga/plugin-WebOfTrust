@@ -1,0 +1,12 @@
+class=IntroductionPuzzle
+id=c0ffee00-0000-4000-8000-00000000000a@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+inserter=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+type=Captcha
+mimeType=image/jpeg
+dateOfInsertion=2020-01-01T00:00:00.000Z
+validUntil=2099-12-31T00:00:00.000Z
+index=3
+data=VE5SOiBub3QgcmVhbGx5IGEgSlBFRyBpbWFnZQABAv8=
+wasSolved=false
+wasInserted=false
+requestURI=SSK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust%7cIntroduction%7c2020-01-01%7c3
