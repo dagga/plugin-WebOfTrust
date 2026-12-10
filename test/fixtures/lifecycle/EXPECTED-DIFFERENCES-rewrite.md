@@ -80,3 +80,63 @@ at level ERROR during the step (seed identity errors excluded).
    so the `# Logged errors` lines are expected to stay, unless the Score computation changed.
 9. **Compat**: `Compat.simulateInsert()` uses `OwnIdentity.onInserted(long)` on the rewrite
    instead of `setEdition(long)` + `updateLastInsertDate()`.
+
+## Confirmed on the rewrite
+
+Run of the tests on branch `rewrite-merge-next` at 2db8abca (the rewrite with `next` and the
+fixes of batch 1 merged). The rewrite's output is pinned in `*.rewrite.txt` files, which
+override the golden files of `next` there (`tnr.GoldenFiles`), for
+`full-lifecycle-restore-{lower,equal,higher}-edition`, `restore-unknown-then-delete` and
+`two-own-identities-trusting-each-other`. Differences to `next`:
+
+1. **Dates preserved on delete and restore** (item 1): `added=unchanged` on every delete and
+   restore (`next`: `new`), `lastChanged=unchanged` on delete (`next`: `new`),
+   `lastFetched=unchanged` after deleting a `Fetched` identity and after a restore (`next`:
+   `epoch`). Two cases differ from item 1:
+   - restore: `lastChanged=new` (as on `next`) if the identity gave trusts.
+     `restoreOwnIdentityWithoutCommit()` restores the date, but then re-creates the given
+     trusts with `setTrustWithoutCommit()`, which calls `truster.updated()`.
+   - delete of a `Fetched` OwnIdentity: the replacement's `lastChanged` is the `lastFetched`
+     date of the OwnIdentity (`Identity.onFetched()` sets both, see the comment in
+     `deleteOwnIdentity()`), not its `lastChanged`. `two-own-identities` step 10:
+     `lastChanged==previous.added` (`next`: `new`), as O was changed after its creation but
+     never inserted. Where the OwnIdentity was inserted after its last change (full
+     lifecycle step 6) it is `unchanged`.
+2. **`lastFetched` of OwnIdentitys** (item 9; finding 3 of the TNR: an inserted OwnIdentity was
+   `Fetched` with `lastFetched=epoch`): `lastFetched=new` on `createOwnIdentity()` (OwnIdentity
+   constructor, rewrite commit 6a4d3cdf "OwnIdentity constructor: Fix to initialize
+   mLastFetchedDate to make sense against mCurrentEditionFetchState") and on each insert
+   (`OwnIdentity.onInserted()`), `unchanged` instead of `epoch` in the other steps.
+3. **Delete of an unfetched restore of an unknown identity restarts at edition 0** (item 2):
+   `restore-unknown-then-delete` steps 2 and 3: `rawEdition=0 latestEditionHint=5` (`next`:
+   `rawEdition=5`).
+4. **Hints of trust lists don't raise `latestEditionHint`** (item 4): O has 0 after the trust
+   list of S (`next`: 7), then 5 after the insert of edition 5 (`next`: 7). Item 3 (hint copied
+   on delete) can't be seen here, as the hint equals the edition.
+5. **IdentityFetcher commands**: every `# IdentityFetcher commands` line is `[]` (item 6).
+   `next`: `StartFetchCommand`s and `UpdateEditionHintCommand`s.
+6. **No `markForRefetch() should not be used upon OwnIdentity` errors any more**, contrary to
+   item 8 (`next`: one in full lifecycle step 2 and in `two-own-identities` steps 2, 3, 5, 8,
+   9): batch 1, commit 11e3f69d "WebOfTrust: Refetch only if the best capacity changes from 0
+   to > 0" (Mantis 6475), which never refetches OwnIdentitys.
+7. **S is not refetched on restore** (full lifecycle step 7 and later): S stays `Fetched@3`
+   (`next`: `NotFetched@3`): its best capacity stays 40 through A -> S 75, so it doesn't change
+   from 0 to > 0. Same commit 11e3f69d.
+
+The `THREW: InvalidParameterException` of a restore of an existing OwnIdentity is identical to
+`next` (batch 1, commit 01659092 "WebOfTrust.restoreOwnIdentity(): Rethrow the original checked
+exception").
+
+## Open on the rewrite: AssertionError when deleting a restore in progress
+
+`delete-of-unfetched-restore` (step 8) and `restore-of-existing-non-own-identity` (step 4) are
+not updated, their tests fail on the rewrite: `deleteOwnIdentity()` of an OwnIdentity whose
+restore is in progress throws `AssertionError` at `WebOfTrust.java:5497`,
+`assert(oldIdentity.getLastFetchedDate().equals(new Date(0)))`, if the identity had been
+fetched as a non-own identity before the restore. `restoreOwnIdentityWithoutCommit()` keeps that
+date (`identity.restoreEdition(edition, oldIdentity.getLastFetchedDate())`, ~5696), which
+contradicts the assert (and the one at ~5503). With assertions disabled the delete goes on and
+the replacement Identity gets `lastFetched=epoch`. Consequences in the transcripts: the
+OwnIdentity is not deleted, the following restore throws "already being used by your identity",
+and items 2, 5 and 7 of the list above can't be checked for these two tests. Their other
+differences are the same as in "Confirmed on the rewrite".
