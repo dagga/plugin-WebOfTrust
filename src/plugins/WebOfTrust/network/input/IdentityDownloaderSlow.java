@@ -950,31 +950,20 @@ public final class IdentityDownloaderSlow implements
 	}
 
 	@Override public void onSuccess(FetchResult result, ClientGetter state) {
-		// Count it before doing anything else to ensure breakage in the processing is apparent by
-		// mismatching numbers on the web interface.
-		// FIXME: This causes downloads to stall in memory while the IdentityFileProcessor is busy
-		// holding the lock for a long time. Avoiding that was the whole purpose of implementing
-		// the IdentityFile(Disk)Queue, its idiotic that I am voiding that whole large piece of work
-		// for the trivial purpose of counting this number!
-		// Instead do it after storing the download to the IdentityFileQueue, or use an
-		// AtomicInteger like IdentityDownloaderFast does in onFound() so we don't need a lock.
-		// And anyway: The proper approach to counting failures as well is to use the finally{}
-		// block!
-		synchronized(mLock) {
-			++mSucceededDownloads;
-		}
-		
 		FreenetURI uri = null;
 		Bucket bucket = null;
 		InputStream inputStream = null;
+		boolean queued = false;
 		
 		try {
+			// Must be the first statement in the try{} to ensure the Bucket is freed by the
+			// finally{} block even if anything else fails (Mantis 6947 / GitHub issue #10).
+			bucket = result.asBucket();
 			uri = state.getURI();
 			
 			if(logMINOR)
 				Logger.minor(this, "onSuccess(): Downloaded Identity: " + uri);
 			
-			bucket = result.asBucket();
 			inputStream = bucket.getInputStream();
 			
 			// Thanks to IdentityFileQueue we do NOT have to take mLock while consuming the
@@ -991,6 +980,7 @@ public final class IdentityDownloaderSlow implements
 			// FIXME: It is very unsafe to assume the stream implementation won't be changed to
 			// need closure, just close it here anyway.
 			mOutputQueue.add(new IdentityFileStream(uri, inputStream));
+			queued = true;
 			
 			// Naively we now would delete any EditionHints from the download queue which are lower
 			// than or equal to the edition we've just downloaded:
@@ -1083,6 +1073,17 @@ public final class IdentityDownloaderSlow implements
 			Closer.close(bucket);
 			
 			synchronized(mLock) {
+				// The statistics are updated here instead of at the beginning of the function to
+				// not take mLock before the download is stored to the mOutputQueue: The
+				// IdentityFileProcessor may hold the lock for a long time, and the purpose of
+				// the IdentityFileQueue is to not stall downloads meanwhile.
+				// If storing failed the hint was kept so the download will be retried, so it is
+				// counted as a temporary failure.
+				if(queued)
+					++mSucceededDownloads;
+				else
+					++mFailedTemporarilyDownloads;
+				
 				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
 				assert(state == removed);
 				
