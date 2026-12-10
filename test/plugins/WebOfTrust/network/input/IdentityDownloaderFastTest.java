@@ -474,6 +474,38 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 			.deleteAllCommands();
 	}
 
+	/**
+	 * Tests {@link IdentityDownloaderFast#storePreDeleteOwnIdentityCommand(OwnIdentity)} and
+	 * {@link IdentityDownloaderFast#storePostDeleteOwnIdentityCommand(Identity)}:
+	 * Deleting an OwnIdentity must stop the downloads of it and of its trustees unless another
+	 * OwnIdentity trusts them. */
+	@Test public void testDeleteOwnIdentity() throws MalformedURLException,
+			InvalidParameterException, UnknownIdentityException {
+		
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		String own2 = addRandomOwnIdentities(1).get(0).getID();
+		mWebOfTrust.setTrust(own2, mTrusted, (byte)50, "");
+		// Slow's EditionHints for OwnIdentitys fail the integrity test, see setUp().
+		mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderSlow()
+			.deleteAllCommands();
+		runDownloadScheduler();
+		assertEquals(new HashSet<>(Arrays.asList(mOwn, own2, mTrusted, mZeroTrusted)),
+			fake.mRunning.keySet());
+		
+		mWebOfTrust.deleteOwnIdentity(mOwn);
+		runDownloadScheduler();
+		// mOwn and mZeroTrusted aren't trusted by an OwnIdentity anymore, mTrusted still is.
+		assertEquals(new HashSet<>(Arrays.asList(own2, mTrusted)), fake.mRunning.keySet());
+		assertStatistics(0, 0, 2);
+		assertShouldFetchStates(false, true, false, false, false);
+		
+		// Deleting the last OwnIdentity stops all downloads.
+		mWebOfTrust.deleteOwnIdentity(own2);
+		runDownloadScheduler();
+		assertEquals(0, fake.mRunning.size());
+		assertStatistics(0, 0, 0);
+	}
+
 	@Test public void testSetUSKSubscriberAfterDownloadsStarted() {
 		installFakeUSKSubscriber();
 		runDownloadScheduler();
