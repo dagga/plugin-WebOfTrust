@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map.Entry;
 
 import plugins.WebOfTrust.Identity;
@@ -202,6 +203,16 @@ public final class IdentityDownloaderSlow implements
 		= IS_UNIT_TEST ? MILLISECONDS.toMillis(500) : SECONDS.toMillis(30);
 
 	/**
+	 * If a download fails temporarily, e.g. due to lack of disk space or network connectivity,
+	 * its {@link EditionHint} is kept, and the download is retried after this delay at the
+	 * earliest. This prevents the download scheduler {@link #run()} from busy-looping on downloads
+	 * which keep failing.
+	 * See {@link #onFailure(FetchException, ClientGetter)} and
+	 * {@link #mTemporarilyFailedDownloads}.
+	 * TODO: Code quality: Make configurable. */
+	public static final long TEMPORARY_FAILURE_RETRY_DELAY_MS = MINUTES.toMillis(1);
+
+	/**
 	 * Priority of network requests, relative to {@link IdentityDownloaderFast} as we use a single
 	 * {@link RequestClient} for that downloader and this one.
 	 * 
@@ -288,6 +299,15 @@ public final class IdentityDownloaderSlow implements
 		= MockDelayedBackgroundJob.DEFAULT;
 
 	private final HashMap<FreenetURI, ClientGetter> mDownloads;
+
+	/**
+	 * Key = {@link EditionHint#getURI()} of a download which failed temporarily, value =
+	 * {@link System#nanoTime()} until which {@link #run()} must not retry it, see
+	 * {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}.
+	 * Not stored in the database: After a restart retrying immediately is fine.
+	 * Entries are removed by run() once they have expired.
+	 * Guarded by {@link #mLock}. */
+	private final HashMap<FreenetURI, Long> mTemporarilyFailedDownloads = new HashMap<>();
 
 	/**
 	 * TODO: Code quality: This is incremented inside transactions but not decremented upon
@@ -668,6 +688,14 @@ public final class IdentityDownloaderSlow implements
 						IdentityID.constructAndValidateFromURI(u).toString());
 				}
 				
+				long now = System.nanoTime();
+				for(Iterator<Long> i = mTemporarilyFailedDownloads.values().iterator();
+						i.hasNext(); ) {
+					
+					if(i.next() - now <= 0)
+						i.remove();
+				}
+				
 				int ignoredHints = 0;
 				int ignoredIdentitysDueToOutputQueue = 0;
 				ArrayList<EditionHint> hintsOfIneligibleSources = new ArrayList<>();
@@ -703,6 +731,14 @@ public final class IdentityDownloaderSlow implements
 					// downloaded - but multiple EditionHints can point to the same URI if they
 					// point to the same edition of a single Identity.
 					if(identitiesToIgnore.contains(targetIdentityID)) {
+						++ignoredHints;
+						continue;
+					}
+					
+					// Back off from retrying a download which failed temporarily, see
+					// TEMPORARY_FAILURE_RETRY_DELAY_MS. (Other editions of the same Identity may
+					// be tried meanwhile.)
+					if(mTemporarilyFailedDownloads.containsKey(h.getURI())) {
 						++ignoredHints;
 						continue;
 					}
@@ -1077,8 +1113,9 @@ public final class IdentityDownloaderSlow implements
 				// not take mLock before the download is stored to the mOutputQueue: The
 				// IdentityFileProcessor may hold the lock for a long time, and the purpose of
 				// the IdentityFileQueue is to not stall downloads meanwhile.
-				// If storing failed the hint was kept so the download will be retried, so it is
-				// counted as a temporary failure.
+				// If storing failed, e.g. due to lack of disk space, the hint was kept so the
+				// download will be retried, so it is counted as a temporary failure, and the
+				// retry is delayed like for other temporary failures.
 				if(queued)
 					++mSucceededDownloads;
 				else
@@ -1087,7 +1124,9 @@ public final class IdentityDownloaderSlow implements
 				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
 				assert(state == removed);
 				
-				if(mDownloads.size() < getMinRunningDownloadCount())
+				if(!queued)
+					backOffFromRetrying(uri);
+				else if(mDownloads.size() < getMinRunningDownloadCount())
 					mDownloadSchedulerThread.triggerExecution(0);
 			}
 		}
@@ -1134,6 +1173,7 @@ public final class IdentityDownloaderSlow implements
 
 	@Override public void onFailure(FetchException e, ClientGetter state) {
 		FreenetURI uri = null;
+		boolean failedTemporarily = false;
 		
 		try {
 			uri = state.getURI();
@@ -1171,6 +1211,7 @@ public final class IdentityDownloaderSlow implements
 				
 				// isFatal() includes temporary problems such as running out of disk space.
 				// Thus don't delete the hint so we can try downloading it again. 
+				failedTemporarily = true;
 				// FIXME: It probably would be more safe to replace usage of fred's isFatal(),
 				// and also the above usage of isDefinitelyFatal(), with code of our own which
 				// contains a switch() to handle *all* FetchException failure modes:
@@ -1187,6 +1228,7 @@ public final class IdentityDownloaderSlow implements
 				
 				// What remains here is problems such as lack of network connectivity so we must
 				// not delete the hint as retrying will likely work.
+				failedTemporarily = true;
 				
 				synchronized(mLock) {
 					++mFailedTemporarilyDownloads;
@@ -1199,18 +1241,38 @@ public final class IdentityDownloaderSlow implements
 				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
 				assert(state == removed);
 				
-				// Schedule new downloads. Intentionally don't not do that if the failure mode is
-				// CANCELLED, i.e. if we are shutting down:
-				// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
-				// so we don't need to introduce additional check here which would get executed
-				// during the whole uptime only for being useful for a finite amount of executions
-				// during shutdown.
-				// FIXME: Use a 60 second delay if the download failed temporarily due to e.g.
-				// no disk space to ensure the download scheduler doesn't busy-loop.
-				if(mDownloads.size() < getMinRunningDownloadCount())
+				if(failedTemporarily) {
+					backOffFromRetrying(uri);
+				} else if(mDownloads.size() < getMinRunningDownloadCount()) {
+					// Schedule new downloads. Intentionally don't not do that if the failure mode
+					// is CANCELLED, i.e. if we are shutting down:
+					// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
+					// so we don't need to introduce additional check here which would get executed
+					// during the whole uptime only for being useful for a finite amount of
+					// executions during shutdown.
 					mDownloadSchedulerThread.triggerExecution(0);
+				}
 			}
 		}
+	}
+
+	/**
+	 * Prevents {@link #run()} from retrying the download of the given URI, which failed
+	 * temporarily, for {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}, and schedules run() for when
+	 * that delay is over.
+	 * Without this the download scheduler would busy-loop on downloads which keep failing, e.g.
+	 * due to lack of disk space: Their hint is kept and thus would be at the head of the queue
+	 * again. Not triggering run() immediately is not enough as other downloads finishing trigger
+	 * it. Scheduling run() for when the delay is over is necessary even if many other downloads
+	 * are running as they may also be failing.
+	 * 
+	 * Must be called while synchronized on {@link #mLock}. */
+	private void backOffFromRetrying(FreenetURI uri) {
+		if(uri != null) {
+			long delay = MILLISECONDS.toNanos(TEMPORARY_FAILURE_RETRY_DELAY_MS);
+			mTemporarilyFailedDownloads.put(uri, System.nanoTime() + delay);
+		}
+		mDownloadSchedulerThread.triggerExecution(TEMPORARY_FAILURE_RETRY_DELAY_MS);
 	}
 
 	private void dequeueNotDownloadableEdition(FreenetURI uri, FetchException e) {

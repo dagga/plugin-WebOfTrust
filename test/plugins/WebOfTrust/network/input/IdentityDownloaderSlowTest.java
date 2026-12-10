@@ -3,7 +3,6 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust.network.input;
 
-import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -74,10 +73,6 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 	static final String URI_B = Keys.REQUEST_C;
 	static final String URI_C = Keys.REQUEST_M2;
 	static final String URI_D = Keys.REQUEST_M3;
-
-	/** The delay after which IdentityDownloaderSlow should retry a temporarily failed
-	 *  download. */
-	static final long TEMPORARY_FAILURE_RETRY_DELAY_MS = MINUTES.toMillis(1);
 
 	private WebOfTrust mWoT;
 
@@ -671,7 +666,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 
 	/** If the downloaded data cannot be read or stored, e.g. due to lack of disk space, the
 	 *  Bucket is freed (GitHub issue #10), the hint is kept, and the download is retried only
-	 *  after {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}. */
+	 *  after {@link IdentityDownloaderSlow#TEMPORARY_FAILURE_RETRY_DELAY_MS}. */
 	@Test public void testDownloadSuccessButStoringFails() throws Exception {
 		setUpChain();
 		mSlow.run();
@@ -694,7 +689,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertEquals(0, mWoT.getIdentityFileQueue().getSize());
 		assertEquals(0, statistics().mSucceededDownloads);
 		assertEquals(1, statistics().mFailedTemporarilyDownloads);
-		assertEquals(delays(TEMPORARY_FAILURE_RETRY_DELAY_MS),
+		assertEquals(delays(IdentityDownloaderSlow.TEMPORARY_FAILURE_RETRY_DELAY_MS),
 			mJob.mDelays);
 		mSlow.run();
 		assertEquals(1, fetchCount());
@@ -780,7 +775,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 	}
 
 	/** Temporary failures keep the hint, and the download is retried only after
-	 *  {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}, so the download
+	 *  {@link IdentityDownloaderSlow#TEMPORARY_FAILURE_RETRY_DELAY_MS}, so the download
 	 *  scheduler does not busy-loop e.g. if the disk is full. */
 	@Test public void testTemporaryFailure() throws Exception {
 		new IdentityXml("A", true).trust(URI_B, 3, 100, "").trust(URI_C, 2, 100, "")
@@ -794,8 +789,8 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertEquals(list("A->B@3", "A->C@2"), queue());
 		assertEquals(list(), runningFetches());
 		assertEquals(2, statistics().mFailedTemporarilyDownloads);
-		assertEquals(delays(TEMPORARY_FAILURE_RETRY_DELAY_MS,
-			TEMPORARY_FAILURE_RETRY_DELAY_MS), mJob.mDelays);
+		assertEquals(delays(IdentityDownloaderSlow.TEMPORARY_FAILURE_RETRY_DELAY_MS,
+			IdentityDownloaderSlow.TEMPORARY_FAILURE_RETRY_DELAY_MS), mJob.mDelays);
 		
 		// An early run(), e.g. because a different download finished, does not retry them.
 		mSlow.run();
