@@ -18,6 +18,8 @@ import java.util.HashSet;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.db4o.query.Query;
+
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
@@ -25,6 +27,7 @@ import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.IdentityFileQueue;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent;
+import plugins.WebOfTrust.Persistent.InitializingObjectSet;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
@@ -34,6 +37,7 @@ import freenet.client.ClientMetadata;
 import freenet.client.FetchResult;
 import freenet.client.async.USKRetriever;
 import freenet.client.async.USKRetrieverCallback;
+import freenet.keys.FreenetURI;
 import freenet.keys.USK;
 import freenet.node.RequestClient;
 import freenet.support.io.ArrayBucket;
@@ -410,6 +414,64 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		mWebOfTrust.terminate();
 		assertTrue(mWebOfTrust.isTerminated());
 		mWebOfTrust = null;
+	}
+
+	/**
+	 * Tests {@link IdentityDownloaderFast#storePreRestoreOwnIdentityCommand(Identity)} and
+	 * {@link IdentityDownloaderFast#storePostRestoreOwnIdentityCommand(OwnIdentity)}:
+	 * - If no download is running the restored OwnIdentity is downloaded from the edition the
+	 *   user gave.
+	 * - A running download of the replaced non-own Identity is kept. The higher edition given by
+	 *   the user is passed on by IdentityDownloaderSlow as an {@link EditionHint}. */
+	@Test public void testRestoreOwnIdentity() throws MalformedURLException,
+			InvalidParameterException, UnknownIdentityException {
+		
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		
+		// Restore an OwnIdentity which didn't exist yet.
+		FreenetURI insertURI = getRandomInsertURI();
+		String restoredID = mWebOfTrust.restoreOwnIdentity(insertURI.setKeyType("USK")
+			.setDocName(WebOfTrust.WOT_NAME).setSuggestedEdition(10)).getID();
+		assertTrue(getShouldFetchState(restoredID));
+		runDownloadScheduler();
+		assertStatistics(0, 0, 4);
+		assertEquals(getIdentity(restoredID).getNextEditionToFetch(),
+			fake.getOriginalEdition(restoredID));
+		
+		// Restore an OwnIdentity which exists as a trusted non-own Identity whose download is
+		// running already.
+		FreenetURI trustedInsertURI = getRandomInsertURI();
+		String trustedID = mWebOfTrust.addIdentity(
+			trustedInsertURI.deriveRequestURIFromInsertURI().toString()).getID();
+		mWebOfTrust.setTrust(mOwn, trustedID, (byte)100, "");
+		runDownloadScheduler();
+		USKRetriever running = fake.mRunning.get(trustedID);
+		assertNotNull(running);
+		
+		mWebOfTrust.restoreOwnIdentity(trustedInsertURI.setKeyType("USK")
+			.setDocName(WebOfTrust.WOT_NAME).setSuggestedEdition(10));
+		assertTrue(getShouldFetchState(trustedID));
+		runDownloadScheduler();
+		assertStatistics(0, 0, 5);
+		assertSame(running, fake.mRunning.get(trustedID));
+		assertFalse(running.isCancelled());
+		
+		boolean hintFound = false;
+		synchronized(mWebOfTrust) {
+			Query q = mWebOfTrust.getDatabase().query();
+			q.constrain(EditionHint.class);
+			for(EditionHint h : new InitializingObjectSet<EditionHint>(mWebOfTrust, q)) {
+				if(h.getTargetIdentity().getID().equals(trustedID)
+						&& h.getEdition() == getIdentity(trustedID).getNextEditionToFetch())
+					hintFound = true;
+			}
+		}
+		assertTrue(hintFound);
+		
+		// Slow's EditionHints for OwnIdentitys fail the integrity test, see setUp().
+		mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderSlow()
+			.deleteAllCommands();
 	}
 
 	@Test public void testSetUSKSubscriberAfterDownloadsStarted() {
