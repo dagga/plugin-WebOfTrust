@@ -2552,12 +2552,37 @@ public final class WebOfTrust extends WebOfTrustInterface
 				mInserter.terminate();
 		}});
 		
+		// The identity files flow through the following pipe:
+		//     mFetcher -> mIdentityFileQueue -> mIdentityFileProcessor
+		// So we stop its parts sequentially in a single thread, beginning with the source:
+		// Otherwise download callbacks of mFetcher could still feed files into the stopped
+		// mIdentityFileQueue, see https://bugs.freenetproject.org/view.php?id=4948
+		// The mIdentityFileProcessor is stopped before the queue as it consumes the queue.
+		// The other subsystems are still stopped concurrently with this thread, so this only adds
+		// the time to stop mFetcher to the time to stop the mIdentityFileProcessor.
+		// Each part is stopped even if stopping the previous one threw.
 		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
-			if(mFetcher != null)
-				mFetcher.terminate();
-		}});
+			try {
+				// Blocks until the downloads are stopped, see IdentityDownloader.terminate().
+				if(mFetcher != null)
+					mFetcher.terminate();
+			} catch(RuntimeException | Error e) {
+				Logger.error(this, "Error during termination.", e);
+				success.set(false);
+			}
+			
+			try {
+				terminateIdentityFileProcessor();
+			} catch(RuntimeException | Error e) {
+				Logger.error(this, "Error during termination.", e);
+				success.set(false);
+			}
+			
+			if(mIdentityFileQueue != null)
+				mIdentityFileQueue.stop();
+		}
 		
-		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
+		void terminateIdentityFileProcessor() {
 			if(mIdentityFileProcessor != null) {
 				// TODO: Code quality: Make all subsystems support non-blocking terminate() and
 				// waitForTermination(). Then the ShutdownThread/CountDownLatch mechanism can be
@@ -2573,11 +2598,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 					success.set(false);
 				}
 			}
-		}});
-		
-		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
-			if(mIdentityFileQueue != null)
-				mIdentityFileQueue.stop();
 		}});
 		
 		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
