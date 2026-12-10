@@ -8,6 +8,7 @@ import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.IdentityFile;
 import plugins.WebOfTrust.IdentityFileProcessor;
 import plugins.WebOfTrust.IdentityFileQueue;
+import plugins.WebOfTrust.IdentityInserter;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent.NeedsTransaction;
 import plugins.WebOfTrust.Score;
@@ -501,15 +502,17 @@ public interface IdentityDownloader extends Daemon {
 	 * {@link Identity} from the {@link IdentityFileQueue} (which has been added to the queue by an
 	 * IdentityDownloader before).  
 	 * The edition can be obtained from {@link Identity#getLastFetchedEdition()}.
-	 * FIXME: The IdentityInserter should call this for an {@link OwnIdentity} after
-	 * OwnIdentity.onInserted() has marked the inserted edition as fetched: IdentityDownloaderFast
-	 * subscribes to the USKs of OwnIdentitys (for restoreOwnIdentity()) and thus downloads every
-	 * inserted edition, which the XMLTransformer then ignores as it is fetched already - that is
-	 * harmless. But {@link EditionHint}s about an OwnIdentity which were stored while it was being
-	 * restored are only deleted by this callback, so a hint for an edition which is inserted
-	 * later stays in the download queue of IdentityDownloaderSlow, which then downloads the
-	 * edition needlessly, and fails the assert() in IdentityDownloaderSlow.run() which checks
-	 * that hints are only stored for editions above the last fetched one.
+	 * 
+	 * Also called by the {@link IdentityInserter} for an {@link OwnIdentity} after
+	 * OwnIdentity.onInserted() has marked the inserted edition as fetched, possibly a second time
+	 * for the same edition: IdentityDownloaderFast subscribes to the USKs of OwnIdentitys (for
+	 * restoreOwnIdentity()) and thus may download and import an inserted edition before fred
+	 * reports the success of the insert. The IdentityInserter must call it because
+	 * {@link EditionHint}s about an OwnIdentity which were stored while it was being restored are
+	 * only deleted by this callback: Otherwise a hint for an edition which is inserted later stays
+	 * in the download queue of IdentityDownloaderSlow, which then downloads the edition
+	 * needlessly, and fails the assert() in IdentityDownloaderSlow.run() which checks that hints
+	 * are only stored for editions above the last fetched one.
 	 * 
 	 * The {@link IdentityDownloader} interface JavaDoc requires IdentityDownloader implementations
 	 * as a whole to be safe against loss of the output {@link IdentityFileQueue} upon restarts of

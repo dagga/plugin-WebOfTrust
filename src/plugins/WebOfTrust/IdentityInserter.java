@@ -12,6 +12,10 @@ import java.util.Collection;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
+import plugins.WebOfTrust.Identity.FetchState;
+import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.IdentityDownloader;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.TransferThread;
 
@@ -204,22 +208,7 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 		Logger.normal(this, "Successful insert of identity: " + uri);
 		
 		try {
-			synchronized(mWoT) {
-			synchronized(mSubscriptionManager) {
-			synchronized(Persistent.transactionLock(mDB)) {
-				OwnIdentity identity = mWoT.getOwnIdentityByURI(uri);
-				final OwnIdentity oldIdentity = identity.clone();
-				try {
-					identity.onInserted(uri.getEdition());
-					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
-					identity.storeAndCommit();
-				} catch(RuntimeException e) {
-					Persistent.checkedRollbackAndThrow(mDB, this, e);
-				}
-				
-			}
-			}
-			}
+			onInserted(uri);
 		}
 		catch(Exception e)
 		{
@@ -228,6 +217,51 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 		finally {
 			removeInsert(state);
 			Closer.close(((ClientPutter)state).getData());
+		}
+	}
+
+	/**
+	 * Called by {@link #onSuccess(BaseClientPutter)} with the URI of the inserted edition: Marks
+	 * it as fetched by {@link OwnIdentity#onInserted(long)} and notifies the
+	 * {@link SubscriptionManager} and the {@link IdentityDownloader}s, in one transaction which
+	 * it commits.
+	 * 
+	 * Package-private for unit tests, which cannot easily construct the BaseClientPutter of
+	 * onSuccess().
+	 * 
+	 * @throws UnknownIdentityException If the OwnIdentity was deleted meanwhile. */
+	void onInserted(FreenetURI uri) throws UnknownIdentityException {
+		IdentityDownloaderController downloaders = mWoT.getIdentityDownloaderController();
+		
+		synchronized(mWoT) {
+		synchronized(downloaders) {
+		synchronized(mSubscriptionManager) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			OwnIdentity identity = mWoT.getOwnIdentityByURI(uri);
+			final OwnIdentity oldIdentity = identity.clone();
+			try {
+				identity.onInserted(uri.getEdition());
+				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
+				// onInserted() has marked the edition as fetched, like the XMLTransformer does when
+				// it imports an edition, so the IdentityDownloaders must be told the same as for
+				// an import: The IdentityDownloaderSlow may hold EditionHints for the edition,
+				// which it would otherwise download needlessly. They were stored while the
+				// OwnIdentity was being restored, see IdentityDownloaderSlow
+				// .shouldStoreHintsAbout(), and are only deleted by this callback.
+				// If the IdentityDownloaderFast imported the edition before the insert finished
+				// then the XMLTransformer has called it already, calling it again is harmless.
+				// If onInserted() failed because the OwnIdentity was deleted and restored
+				// meanwhile then the edition of its URI is not fetched yet: Telling the
+				// downloaders that it was would delete the EditionHints of the restore.
+				if(identity.getCurrentEditionFetchState() != FetchState.NotFetched)
+					downloaders.onNewEditionImported(identity);
+				identity.storeAndCommit();
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(mDB, this, e);
+			}
+		}
+		}
+		}
 		}
 	}
 

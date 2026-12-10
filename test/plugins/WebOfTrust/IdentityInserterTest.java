@@ -1,0 +1,151 @@
+/* This code is part of WoT, a plugin for Freenet. It is distributed
+ * under the GNU General Public License, version 2 (or at your option
+ * any later version). See http://www.gnu.org/ for details of the GPL. */
+package plugins.WebOfTrust;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.tnr.ErrorLogRecorder;
+import plugins.WebOfTrust.tnr.IdentityXml;
+import plugins.WebOfTrust.tnr.Keys;
+import freenet.keys.FreenetURI;
+
+/**
+ * Tests the parts of {@link IdentityInserter} which do not need the network: What happens once
+ * an insert succeeded.
+ * The IdentityInserter can only be constructed with a Freenet node, so this runs one, but its
+ * threads are terminated: Nothing is inserted. */
+public final class IdentityInserterTest extends AbstractSingleNodeTest {
+
+	private IdentityInserter mInserter;
+
+	private final ErrorLogRecorder mErrors = new ErrorLogRecorder();
+
+	@Before public void setUpInserter() {
+		mErrors.install();
+		mInserter = mWebOfTrust.getIdentityInserter();
+	}
+
+	@After public void uninstallErrorLogRecorder() {
+		mErrors.uninstall();
+	}
+
+	@Override public String getDetailedLogLevel() {
+		return "freenet:NONE";
+	}
+
+	private OwnIdentity createOwnIdentity() throws Exception {
+		return mWebOfTrust.createOwnIdentity(new FreenetURI(Keys.INSERT_O), "O", true, null);
+	}
+
+	/** @return The OwnIdentity with the given ID as stored in the database, not a clone. */
+	private OwnIdentity get(OwnIdentity o) throws UnknownIdentityException {
+		return mWebOfTrust.getOwnIdentityByID(o.getID());
+	}
+
+	/** Pretends that fred reported the success of the insert of the given edition. */
+	private void inserted(OwnIdentity o, long edition) throws UnknownIdentityException {
+		mInserter.onInserted(o.getRequestURI().setSuggestedEdition(edition));
+	}
+
+	/** Errors logged by the classes of WoT which this test uses. */
+	private List<String> errors() {
+		List<String> result = new ArrayList<String>();
+		for(String e : mErrors.takeMessages()) {
+			// Mantis 6475 / GitHub issue #11, a bug of the Score computation.
+			if(e.contains("markForRefetch() should not be used upon OwnIdentity"))
+				continue;
+			for(String c : new String[] { "WebOfTrust: ", "OwnIdentity: ", "Identity: ",
+					"IdentityInserter: ", "XMLTransformer: ", "IdentityDownloader" }) {
+				if(e.startsWith(c)) {
+					result.add(e);
+					break;
+				}
+			}
+		}
+		return result;
+	}
+
+	/** @return The editions of the {@link EditionHint}s of the IdentityDownloaderSlow about the
+	 *  given Identity, sorted. */
+	private List<Long> hintsAbout(Identity target) {
+		IdentityDownloaderController c = mWebOfTrust.getIdentityDownloaderController();
+		List<Long> result = new ArrayList<Long>();
+		synchronized(mWebOfTrust) {
+		synchronized(c) {
+			for(EditionHint h : c.getIdentityDownloaderSlow().getQueue()) {
+				if(h.getTargetIdentityID().equals(target.getID()))
+					result.add(h.getEdition());
+			}
+		}}
+		Collections.sort(result);
+		return result;
+	}
+
+	/**
+	 * The IdentityDownloaderSlow stores {@link EditionHint}s about an OwnIdentity while it is
+	 * being restored. Once its edition is inserted they must be deleted like for an imported
+	 * edition: Otherwise the IdentityDownloaderSlow downloads the edition which we inserted
+	 * ourselves, and fails the assert() in its run() which checks that hints are only stored
+	 * for editions above the last fetched one. */
+	@Test public void testInsertDeletesEditionHintsOfRestore() throws Exception {
+		// O trusts S, so S can give hints.
+		OwnIdentity o = createOwnIdentity();
+		Identity s = mWebOfTrust.addIdentity(Keys.REQUEST_S);
+		mWebOfTrust.setTrust(o.getID(), s.getID(), (byte)100, "");
+
+		// R is restored from edition 2, and S announces edition 3 of it.
+		OwnIdentity r = mWebOfTrust.restoreOwnIdentity(
+			new FreenetURI(IdentityXml.uriWithEdition(Keys.INSERT_A, 2)));
+		new IdentityXml("S", true).trust(Keys.REQUEST_A, 3, 100, "").importAs(mWebOfTrust,
+			Keys.REQUEST_S, 1);
+		assertEquals(Arrays.asList(2L, 3L), hintsAbout(r));
+
+		// The restore downloads edition 2. The hint for 3 is kept: The user may have provided an
+		// outdated edition.
+		new IdentityXml("A", true).importAs(mWebOfTrust, Keys.REQUEST_A, 2);
+		synchronized(mWebOfTrust) {
+			assertFalse(get(r).isRestoreInProgress());
+			assertEquals(2, get(r).getLastFetchedEdition());
+		}
+		assertEquals(Arrays.asList(3L), hintsAbout(r));
+
+		// We insert edition 3 ourselves.
+		inserted(r, 3);
+		synchronized(mWebOfTrust) {
+			assertEquals(3, get(r).getLastFetchedEdition());
+			assertTrue(mWebOfTrust.getIdentityDownloaderController().selfTest(get(r)));
+		}
+		assertEquals(new ArrayList<Long>(), hintsAbout(r));
+
+		// The IdentityDownloaderFast imported the edition before fred reported the success of the
+		// insert: The XMLTransformer has already deleted the hints, recording the insert must not
+		// fail.
+		new IdentityXml("S", true).trust(Keys.REQUEST_A, 4, 100, "").importAs(mWebOfTrust,
+			Keys.REQUEST_S, 2);
+		// No hint is stored about an OwnIdentity which isn't being restored.
+		assertEquals(new ArrayList<Long>(), hintsAbout(r));
+		new IdentityXml("A", true).importAs(mWebOfTrust, Keys.REQUEST_A, 4);
+		inserted(r, 4);
+		synchronized(mWebOfTrust) {
+			assertEquals(4, get(r).getLastFetchedEdition());
+		}
+
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
+		assertEquals(new ArrayList<String>(), errors());
+	}
+}
