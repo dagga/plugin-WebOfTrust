@@ -20,7 +20,6 @@ import org.junit.Test;
 
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;
-import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
@@ -70,11 +69,9 @@ public final class ScoreOrderIndependenceTest extends AbstractJUnit4BaseTest {
 				for(Event e : randomEvents()) {
 					Identity truster = ids.get(e.truster);
 					Identity trustee = ids.get(e.trustee);
-					if(e.remove) {
-						if(isOwnDistrust(wot, truster, trustee))
-							TrustAccess.setTrust(wot, truster, trustee, (byte)1, "Avoid bug");
+					if(e.remove)
 						TrustAccess.removeTrust(wot, truster, trustee);
-					} else
+					else
 						TrustAccess.setTrust(wot, truster, trustee, e.value, "TNR " + e.value);
 				}
 				ids.createMissing();
@@ -233,14 +230,10 @@ public final class ScoreOrderIndependenceTest extends AbstractJUnit4BaseTest {
 		}
 
 		final List<Identity> obsolete = new ArrayList<Identity>();
-		final List<Identity> obsoleteOwnDistrust = new ArrayList<Identity>();
 		synchronized(wot) {
 			for(Trust t : wot.getGivenTrusts(truster)) {
-				if(!newTrustees.contains(t.getTrustee().getID())) {
+				if(!newTrustees.contains(t.getTrustee().getID()))
 					obsolete.add(t.getTrustee());
-					if(isOwnDistrust(wot, truster, t.getTrustee()))
-						obsoleteOwnDistrust.add(t.getTrustee());
-				}
 			}
 		}
 		Collections.shuffle(obsolete, mRandom);
@@ -248,8 +241,6 @@ public final class ScoreOrderIndependenceTest extends AbstractJUnit4BaseTest {
 
 		TrustAccess.importTrustList(wot, new TrustAccess.TrustListImport() {
 			@Override public void run(TrustAccess.Batch batch) throws Exception {
-				for(Identity trustee : obsoleteOwnDistrust)
-					batch.setTrust(truster, trustee, (byte)1, "Avoid bug");
 				if(removeFirst) {
 					for(Identity trustee : obsolete)
 						batch.removeTrust(truster, trustee);
@@ -262,22 +253,6 @@ public final class ScoreOrderIndependenceTest extends AbstractJUnit4BaseTest {
 				}
 			}
 		});
-	}
-
-	/**
-	 * CURRENT BEHAVIOUR, looks like a bug: Removing a trust <= 0 given by an OwnIdentity to an
-	 * identity which also receives positive trust from others gives that identity a rank, but its
-	 * trustees don't get Scores until the next full recomputation, see
-	 * {@link ScoreRemoveOwnDistrustTest}. With assertions enabled the removal throws an
-	 * AssertionError. To test the order independence of everything else, the tests first change
-	 * such a trust to 1, then remove it.
-	 * @return True if the truster is an OwnIdentity and gave a trust <= 0 to the trustee. */
-	static boolean isOwnDistrust(WebOfTrust wot, Identity truster, Identity trustee)
-			throws Exception {
-		synchronized(wot) {
-			return truster instanceof OwnIdentity
-			    && wot.getTrust(truster, trustee).getValue() <= 0;
-		}
 	}
 
 	static final class Event {
