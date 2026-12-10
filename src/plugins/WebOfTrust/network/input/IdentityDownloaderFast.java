@@ -17,6 +17,7 @@ import java.net.MalformedURLException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
@@ -95,8 +96,7 @@ import freenet.support.io.NativeThread;
  * TODO: Performance: Consider whether it might make sense to use that function in some special
  * cases, e.g. along with restoreOwnIdentity() where we have some confidence that the hint which
  * the user gave us is very likely valid.)
- * 
- * FIXME: Add logging to callbacks and {@link DownloadScheduler#run()} */
+ */
 public final class IdentityDownloaderFast implements
 		IdentityDownloader,
 		Daemon,
@@ -175,6 +175,14 @@ public final class IdentityDownloaderFast implements
 	private final RequestClient mRequestClient;
 
 	/**
+	 * Starts and stops our USK subscriptions.
+	 * Is a {@link FredUSKSubscriber} if we are connected to a Freenet node.
+	 * Is null in unit tests unless they use {@link #setUSKSubscriber(USKSubscriber)}.
+	 * 
+	 * Guarded by {@link #mLock}. */
+	private USKSubscriber mUSKSubscriber;
+
+	/**
 	 * Uses as lock to guard concurrent read/write access to {@link #mDownloads} and write access to
 	 * {@link #mDownloadSchedulerThread}.
 	 * Also uses as lock for the database table of our download scheduling queue, i.e. objects of
@@ -248,6 +256,25 @@ public final class IdentityDownloaderFast implements
 	 * {@link #onFound(USK, long, FetchResult)} to not have to wait for mLock. */
 	private final AtomicInteger mDownloadProcessingFailures = new AtomicInteger(0);
 
+	/**
+	 * fred may call {@link #onFound(USK, long, FetchResult)} after {@link #stop()} has cancelled
+	 * all USK subscriptions: Cancelling a {@link USKRetriever} does not cancel the download of an
+	 * edition which it has already found, and the callback is executed on a separate thread.
+	 * But once stop() has returned we must not pass anything to {@link #mOutputQueue} anymore, WoT
+	 * may be shutting it down (see https://bugs.freenetproject.org/view.php?id=4948).
+	 * 
+	 * Thus onFound() holds the read lock while it uses mOutputQueue, and stop() takes the write
+	 * lock to wait for running onFound() calls and to set {@link #mStopped} to make later ones
+	 * ignore their data.
+	 * A read/write lock instead of {@link #mLock} so concurrent onFound() calls don't block each
+	 * other. */
+	private final ReentrantReadWriteLock mOnFoundLock = new ReentrantReadWriteLock();
+
+	/**
+	 * True once {@link #stop()} has stopped all downloads. See {@link #mOnFoundLock}.
+	 * Guarded by mOnFoundLock. */
+	private boolean mStopped = false;
+
 	private static transient volatile boolean logDEBUG = false;
 
 	private static transient volatile boolean logMINOR = false;
@@ -275,6 +302,7 @@ public final class IdentityDownloaderFast implements
 		}
 		
 		mRequestClient = mWoT.getRequestClient();
+		mUSKSubscriber = (mUSKManager != null) ? new FredUSKSubscriber() : null;
 		mLock = controller;
 		mDB = mWoT.getDatabase();
 		mOutputQueue = mWoT.getIdentityFileQueue();
@@ -505,24 +533,35 @@ public final class IdentityDownloaderFast implements
 			USKRetriever[] retrievers
 				= mDownloads.values().toArray(new USKRetriever[mDownloads.size()]);
 			int counter = 0;
+			// mDownloads only contains the non-null return values of USKSubscriber.subscribe(),
+			// see startDownload(). In unit tests mUSKSubscriber is typically null, then
+			// startDownload() doesn't start any downloads so mDownloads is empty.
+			assert(retrievers.length == 0 || mUSKSubscriber != null);
 			for(USKRetriever r : retrievers) {
-				if(r == null) {
-					// fetch(USK) returns null in tests.
-					// FIXME: The above was the case for IdentityFetcher which inspired this
-					// function, IIRC for unit tests. It's not implemented for
-					// IdentityDownloaderFast yet I think. Determine whether it is needed for it.
-					// Remove the assert(false) if yes.
-					assert(false);
-					continue;
+				// Catch failures individually so they don't prevent us from stopping the other
+				// subscriptions: Each one which we don't stop would keep polling the network until
+				// the node is restarted.
+				try {
+					mUSKSubscriber.unsubscribe(r);
+					++counter;
+				} catch(RuntimeException | Error e) {
+					Logger.error(this, "stop(): Failed to stop USK subscription: "
+						+ r.getOriginalUSK(), e);
 				}
-				r.cancel(mClientContext);
-				mUSKManager.unsubscribeContent(r.getOriginalUSK(), r, true);
-				++counter;
 			}
 			mDownloads.clear();
 			
 			if(logMINOR)
 				Logger.minor(this, "stop(): Stopped " + counter + " USK subscriptions.");
+		}
+		
+		// Wait for onFound() calls which are still running and make later ones ignore their
+		// data, see mOnFoundLock.
+		mOnFoundLock.writeLock().lock();
+		try {
+			mStopped = true;
+		} finally {
+			mOnFoundLock.writeLock().unlock();
 		}
 		
 		Logger.normal(this, "stop() finished.");
@@ -585,6 +624,9 @@ public final class IdentityDownloaderFast implements
 	 * this class when an OwnIdentity starts trusting it.
 	 * See {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} which handles that case. */
 	@Override public void storeStartFetchCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeStartFetchCommandWithoutCommit(" + identity + ")");
+		
 		// While a call to this function as by the interface specification means that an OwnIdentity
 		// wants the Identity to be downloaded indeed we do *not* know whether that desire is due
 		// to a direct Trust value from an OwnIdentity (which is this class' sole target set of
@@ -644,6 +686,9 @@ public final class IdentityDownloaderFast implements
 	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
 	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
 	private void storeStartFetchCommandWithoutCommit_Checked(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeStartFetchCommandWithoutCommit_Checked(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -703,6 +748,9 @@ public final class IdentityDownloaderFast implements
 	 * downloader is not responsible for fetching this Identity anymore!
 	 * {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} handles that case. */
 	@Override public void storeAbortFetchCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeAbortFetchCommandWithoutCommit(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -773,6 +821,9 @@ public final class IdentityDownloaderFast implements
 	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
 	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
 	private void storeAbortFetchCommandWithoutCommit_Checked(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeAbortFetchCommandWithoutCommit_Checked(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -825,6 +876,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreDeleteOwnIdentityCommand(OwnIdentity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreDeleteOwnIdentityCommand(" + oldIdentity + ")");
+		
 		for(Trust t : mWoT.getGivenTrusts(oldIdentity)) {
 			if(t.getValue() >= 0) {
 				// The trustee could possibly have been eligible for download solely due to having
@@ -865,6 +919,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePostDeleteOwnIdentityCommand(Identity newIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePostDeleteOwnIdentityCommand(" + newIdentity + ")");
+		
 		// The replacement Identity may still be eligible for download if another OwnIdentity trusts
 		// it.
 		if(shouldDownload(newIdentity))
@@ -872,6 +929,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreDeleteIdentityCommand(Identity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreDeleteIdentityCommand(" + oldIdentity + ")");
+		
 		if(oldIdentity instanceof OwnIdentity)
 			storePreDeleteOwnIdentityCommand((OwnIdentity)oldIdentity);
 		else {
@@ -881,6 +941,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreRestoreOwnIdentityCommand(Identity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreRestoreOwnIdentityCommand(" + oldIdentity + ")");
+		
 		// The fact that the ID is equal for both the oldIdentity and the upcoming replacement
 		// OwnIdentity means pre-existing DownloadSchedulerCommands will continue to affect the
 		// replacement.
@@ -910,6 +973,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePostRestoreOwnIdentityCommand(OwnIdentity newIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePostRestoreOwnIdentityCommand(" + newIdentity + ")");
+		
 		// Keep a potentially running download as is so we don't lose fred's progress on polling the
 		// USK.
 		// Notice: When entering the USK for restoring the user may have supplied a higher edition
@@ -917,7 +983,7 @@ public final class IdentityDownloaderFast implements
 		// make the USK code aware of that. There is no need to do so in this class:
 		// The IdentityDownloaderSlow by contract of the interface will have to store an EditionHint
 		// for the edition of the newIdentity in its implementation of this callback.
-		// FIXME: Ensure it really does that.
+		// It does so, see IdentityDownloaderFastTest.testRestoreOwnIdentity().
 		if(!mDownloads.containsKey(newIdentity.getID())) {
 			new StartDownloadCommand(mWoT, newIdentity).storeWithoutCommit();
 			mDownloadSchedulerThread.triggerExecution();
@@ -947,6 +1013,11 @@ public final class IdentityDownloaderFast implements
 	 *   This callback must hence stop the download by observing Trust removal of OwnIdentitys.
 	 *   (Notice that this is sort of the inverse of the above case.) */
 	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
+		if(logMINOR) {
+			Logger.minor(this,
+				"storeTrustChangedCommandWithoutCommit(" + oldTrust + ", " + newTrust + ")");
+		}
+		
 		// Check whether the Trust change could cause our "download the trustee?" decision to
 		// change, if not return. This is only "maybe" because there may be other Trusts to the
 		// trustee.
@@ -1123,11 +1194,17 @@ public final class IdentityDownloaderFast implements
 		 *  TODO: Code quality: Call it here right away, remove all calls of it next to calls
 		 *  of this function. */
 		@Override protected void storeWithoutCommit() {
+			if(logMINOR)
+				Logger.minor(this, "Storing: " + this);
+			
 			super.storeWithoutCommit();
 		}
 
-		/** Overriden for visibility only. */
+		/** Overriden for visibility and logging. */
 		@Override protected void deleteWithoutCommit() {
+			if(logMINOR)
+				Logger.minor(this, "Deleting: " + this);
+			
 			super.deleteWithoutCommit();
 		}
 	}
@@ -1198,6 +1275,10 @@ public final class IdentityDownloaderFast implements
 					if(logMINOR)
 						Logger.minor(this, "Processing DownloadSchedulerCommands ...");
 					
+					int stopped = 0;
+					int started = 0;
+					int failed = 0;
+					
 					for(StopDownloadCommand c : getQueuedCommands(StopDownloadCommand.class)) {
 						// Have a try/catch block for each individual download to ensure potential
 						// bugs cannot break all processing. (The outer try/catch is still required
@@ -1205,7 +1286,9 @@ public final class IdentityDownloaderFast implements
 						try {
 							stopDownload(c.getID());
 							c.deleteWithoutCommit();
+							++stopped;
 						} catch(RuntimeException | Error e) {
+							++failed;
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
@@ -1223,7 +1306,9 @@ public final class IdentityDownloaderFast implements
 						try {
 							startDownload(c.getIdentity());
 							c.deleteWithoutCommit();
+							++started;
 						} catch(RuntimeException | Error e) {
+							++failed;
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
@@ -1243,6 +1328,12 @@ public final class IdentityDownloaderFast implements
 						assert(testSelf()); // Would fail if interrupted due to unprocessed commands
 					
 					Persistent.checkedCommit(mDB, this);
+					
+					if(stopped != 0 || started != 0 || failed != 0) {
+						Logger.normal(this, "Processed DownloadSchedulerCommands: Stopped " + stopped
+							+ " downloads, started " + started + ", failed " + failed
+							+ ". Running downloads: " + mDownloads.size());
+					}
 				} catch(RuntimeException | Error e) {
 					Persistent.checkedRollback(mDB, this, e);
 					
@@ -1324,16 +1415,23 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "startDownload() called for: " + i);
 		assert(mWoT.shouldFetchIdentity(i));
 		
-		if(mUSKManager == null) {
+		if(mUSKSubscriber == null) {
 			Logger.warning(this,
-				"startDownload(): mUSKManager == null, not downloading anything! Valid in tests.");
+				"startDownload(): mUSKSubscriber == null, not downloading anything! Valid in tests.");
 			return;
 		}
 		
 		USKRetriever existingDownload = mDownloads.get(i.getID());
 		
 		// Check whether we were called due to Identity.markForRefetch().
-		// FIXME: The way we detect this is rather fragile guesswork -> write unit tests for it.
+		// The way we detect this is guesswork, see the tests for it at
+		// IdentityDownloaderFastTest.testMarkForRefetch*().
+		// It also restarts the download of an Identity which was never fetched if a second
+		// StartDownloadCommand was stored for another reason, see
+		// IdentityDownloaderFastTest.testDistrustAndRetrustBeforeSchedulerRuns(). That is
+		// harmless, the download is restarted at the same edition.
+		// TODO: Code quality: Introduce a separate IdentityDownloader callback for
+		// markForRefetch(), IdentityDownloaderSlow needs one as well.
 		if(existingDownload != null) {
 			if(i.getCurrentEditionFetchState() == FetchState.NotFetched) {
 				// markForRefetch() was called to request that an edition of the Identity which we
@@ -1382,33 +1480,95 @@ public final class IdentityDownloaderFast implements
 			throw new RuntimeException(e); // Should not happen: getRequestURI() returns an USK.
 		}
 
-		FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
-		// Because archives can become huge and WoT does not use them, we should disallow them.
-		fetchContext.maxArchiveLevels = 0;
-		fetchContext.maxSplitfileBlockRetries = -1; // retry forever
-		fetchContext.maxNonSplitfileRetries = -1; // retry forever
-		fetchContext.maxOutputLength = XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
-		assert(fetchContext.ignoreUSKDatehints == false); // FIXME: Remove if it doesn't fail.
-
-		// FIXME: IdentityFetcher has always been setting this priority to the polling priority.
-		// Toad likely instructed me to do so and/or saw it due to review of the code.
-		// But now that I had a look at the JavaDoc of subscribeCotent() below it looks like it
-		// could also be the PROGRESS priority, i.e. the priority for retrieving the data once
-		// we're sure an edition exists. Which one is it?!
-		// Bonus TODO: Why does subscribePriority() require specifying a priority, considering
-		// that the USKRetrieverCallback callback interface implementation we're supposed to
-		// pass to it has to implement getPollingPriorityNormal() and
-		// getPollingPriorityProgress() which it could use to obtain the priority?
-		short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
-
 		Logger.normal(this, "startDownload(): Downloading by USK subscription: " + i
 		                  + "; Using URI: " + usk);
 
-		USKRetriever download = mUSKManager.subscribeContent(
-			usk, this, true, fetchContext, fetchPriority, mRequestClient);
+		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, this));
 
 		existingDownload = mDownloads.put(i.getID(), download);
 		assert(existingDownload == null);
+	}
+
+	/**
+	 * Starts and stops USK subscriptions on behalf of {@link IdentityDownloaderFast}.
+	 * 
+	 * Exists to allow unit tests to replace fred's {@link USKManager} with a fake, see
+	 * {@link IdentityDownloaderFast#setUSKSubscriber(USKSubscriber)}.
+	 * The implementation for a real Freenet node is {@link FredUSKSubscriber}. */
+	interface USKSubscriber {
+		/**
+		 * Subscribes to the given USK, starting at its {@link USK#suggestedEdition}, and calls
+		 * {@link USKRetrieverCallback#onFound(USK, long, FetchResult)} upon the given callback for
+		 * every new edition which is found.
+		 * @return The subscription, never null. */
+		USKRetriever subscribe(USK usk, USKRetrieverCallback callback);
+
+		/** Cancels and unsubscribes a subscription which was returned by
+		 *  {@link #subscribe(USK, USKRetrieverCallback)}. */
+		void unsubscribe(USKRetriever retriever);
+	}
+
+	/** {@link USKSubscriber} which uses fred's {@link USKManager}. */
+	private final class FredUSKSubscriber implements USKSubscriber {
+		@Override public USKRetriever subscribe(USK usk, USKRetrieverCallback callback) {
+			FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
+			// Because archives can become huge and WoT does not use them, we should disallow them.
+			fetchContext.maxArchiveLevels = 0;
+			fetchContext.maxSplitfileBlockRetries = -1; // retry forever
+			fetchContext.maxNonSplitfileRetries = -1; // retry forever
+			fetchContext.maxOutputLength = XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
+			assert(fetchContext.ignoreUSKDatehints == false); // FIXME: Remove if it doesn't fail.
+
+			// IdentityFetcher has always been setting this priority to the polling priority.
+			// Toad likely instructed me to do so and/or saw it due to review of the code.
+			// But the JavaDoc of subscribeContent() says "@param prio Priority for fetching the
+			// content", and fred's USKRetriever indeed only uses it for fetching the data of
+			// editions which the USK polling has found, the polling itself uses
+			// getPollingPriorityNormal() and getPollingPriorityProgress().
+			// So by its meaning it is the PROGRESS priority, i.e. the priority for retrieving the
+			// data once we're sure an edition exists.
+			// TODO: Performance: Consider using DOWNLOAD_PRIORITY_PROGRESS. We keep the priority
+			// of IdentityFetcher for now to not change the network behavior compared to it until
+			// the rewrite has been benchmarked against it, see
+			// https://bugs.freenetproject.org/view.php?id=6961
+			// Bonus TODO: Why does subscribeContent() require specifying a priority, considering
+			// that the USKRetrieverCallback callback interface implementation we're supposed to
+			// pass to it has to implement getPollingPriorityNormal() and
+			// getPollingPriorityProgress() which it could use to obtain the priority?
+			short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
+
+			return mUSKManager.subscribeContent(
+				usk, callback, true, fetchContext, fetchPriority, mRequestClient);
+		}
+
+		@Override public void unsubscribe(USKRetriever retriever) {
+			retriever.cancel(mClientContext);
+			mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
+		}
+	}
+
+	/**
+	 * ATTENTION: For unit test purposes only!
+	 * 
+	 * Makes this downloader use the given {@link USKSubscriber} instead of fred's
+	 * {@link USKManager}, which is not available in unit tests.
+	 * Must be called before any download has been started. */
+	void setUSKSubscriber(USKSubscriber subscriber) {
+		synchronized(mLock) {
+			if(!mDownloads.isEmpty())
+				throw new IllegalStateException("Downloads were started already!");
+			
+			mUSKSubscriber = subscriber;
+		}
+	}
+
+	/**
+	 * ATTENTION: For unit test purposes only!
+	 * 
+	 * Returns the {@link DownloadScheduler}: As explained at {@link #start()} it is not run
+	 * automatically if there is no Freenet node, so unit tests have to call its run() manually. */
+	Runnable getDownloadScheduler() {
+		return mDownloadScheduler;
 	}
 
 	@Override public short getPollingPriorityNormal() {
@@ -1440,8 +1600,7 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "stopDownload(): URI with edition with which the request was started: "
 			+ retriever.getOriginalUSK());
 		
-		retriever.cancel(mClientContext);
-		mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
+		mUSKSubscriber.unsubscribe(retriever);
 		
 		// We didn't remove() it right at the beginning instead of get() to ensure we can attempt to
 		// stop the download multiple times if something throws at the first attempt.
@@ -1454,8 +1613,17 @@ public final class IdentityDownloaderFast implements
 		Bucket bucket = null;
 		InputStream inputStream = null;
 		
+		mOnFoundLock.readLock().lock();
 		try {
+			// Obtain the Bucket before checking mStopped so the finally{} block frees it.
 			bucket = data.asBucket();
+			
+			if(mStopped) {
+				Logger.normal(this, "onFound(): Called after stop(), ignoring edition " + edition
+					+ " of " + origUSK);
+				return;
+			}
+			
 			inputStream = bucket.getInputStream();
 			
 			FreenetURI realURI = origUSK.getURI().setSuggestedEdition(edition);
@@ -1500,6 +1668,7 @@ public final class IdentityDownloaderFast implements
 		} finally {
 			Closer.close(inputStream);
 			Closer.close(bucket);
+			mOnFoundLock.readLock().unlock();
 		}
 	}
 
