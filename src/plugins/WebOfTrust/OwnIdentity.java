@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.util.concurrent.TimeUnit.HOURS;
+
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -319,6 +321,26 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 	public final Date getLastInsertDate() {
 		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
 		return (Date)mLastInsertDate.clone();	// Clone it because date is mutable
+	}
+
+	/**
+	 * ATTENTION: For unit tests only, see
+	 * {@link IdentityInserter#insertNowForUnitTests(String)}.
+	 * 
+	 * Pretends that the last insert happened longer than
+	 * {@link IdentityInserter#MAX_UNCHANGED_TIME_BEFORE_REINSERT} ago, which makes
+	 * {@link #needsInsert()} true and the delays of the IdentityInserter expired.
+	 * 
+	 * @throws IllegalStateException If this was not inserted yet: Then the first insert is not
+	 *     delayed anyway, and pretending it happened would make {@link #getNextEditionToInsert()}
+	 *     skip the first edition. */
+	final void makeInsertDueForUnitTests() {
+		if(!getLastInsertDate().after(new Date(0)))
+			throw new IllegalStateException("Not inserted yet: " + this);
+		
+		// checkedDelete(mLastInsertDate); /* Not stored because db4o considers it as a primitive */
+		mLastInsertDate = new Date(CurrentTimeUTC.getInMillis()
+			- IdentityInserter.MAX_UNCHANGED_TIME_BEFORE_REINSERT - HOURS.toMillis(1));
 	}
 
 	/**

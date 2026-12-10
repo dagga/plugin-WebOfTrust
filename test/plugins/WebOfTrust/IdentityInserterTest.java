@@ -6,10 +6,12 @@ package plugins.WebOfTrust;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 import org.junit.After;
@@ -25,8 +27,8 @@ import plugins.WebOfTrust.tnr.Keys;
 import freenet.keys.FreenetURI;
 
 /**
- * Tests the parts of {@link IdentityInserter} which do not need the network: What happens once
- * an insert succeeded.
+ * Tests the parts of {@link IdentityInserter} which do not need the network: The decision
+ * whether to insert, its knob for unit tests, and what happens once an insert succeeded.
  * The IdentityInserter can only be constructed with a Freenet node, so this runs one, but its
  * threads are terminated: Nothing is inserted. */
 public final class IdentityInserterTest extends AbstractSingleNodeTest {
@@ -78,6 +80,80 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 			}
 		}
 		return result;
+	}
+
+	/** A new OwnIdentity is inserted at once, then only once it changed and the change is old
+	 *  enough. */
+	@Test public void testInsertDelays() throws Exception {
+		OwnIdentity o = createOwnIdentity();
+		synchronized(mWebOfTrust) {
+			assertTrue(get(o).needsInsert());
+			assertTrue(IdentityInserter.isInsertDelayExpired(get(o)));
+			assertEquals(0, get(o).getNextEditionToInsert());
+		}
+
+		inserted(o, 0);
+		synchronized(mWebOfTrust) {
+			assertFalse(get(o).needsInsert());
+			assertTrue(get(o).getLastInsertDate().after(new Date(0)));
+		}
+
+		// A change makes it need an insert, which is delayed as the change is recent.
+		Identity trustee = mWebOfTrust.addIdentity(Keys.REQUEST_B);
+		mWebOfTrust.setTrust(o.getID(), trustee.getID(), (byte)50, "Change");
+		synchronized(mWebOfTrust) {
+			assertTrue(get(o).needsInsert());
+			assertFalse(IdentityInserter.isInsertDelayExpired(get(o)));
+			assertEquals(1, get(o).getNextEditionToInsert());
+		}
+		assertEquals(new ArrayList<String>(), errors());
+	}
+
+	/** {@link IdentityInserter#insertNowForUnitTests(String)} makes an unchanged OwnIdentity due
+	 *  for its next edition without delay. */
+	@Test public void testInsertNowForUnitTests() throws Exception {
+		OwnIdentity o = createOwnIdentity();
+		inserted(o, 0);
+		synchronized(mWebOfTrust) {
+			assertFalse(get(o).needsInsert());
+		}
+
+		mInserter.insertNowForUnitTests(o.getID());
+		synchronized(mWebOfTrust) {
+			OwnIdentity stored = get(o);
+			assertTrue(stored.needsInsert());
+			assertTrue(IdentityInserter.isInsertDelayExpired(stored));
+			assertEquals(1, stored.getNextEditionToInsert());
+			// Only the date of the last insert is changed.
+			assertEquals(0, stored.getLastFetchedEdition());
+		}
+
+		// Recording the insert makes it not due anymore.
+		inserted(o, 1);
+		synchronized(mWebOfTrust) {
+			assertFalse(get(o).needsInsert());
+			assertEquals(1, get(o).getLastFetchedEdition());
+		}
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
+		assertEquals(new ArrayList<String>(), errors());
+	}
+
+	/** Pretending that the first insert happened would make the first edition be skipped. */
+	@Test public void testInsertNowForUnitTestsBeforeFirstInsert() throws Exception {
+		OwnIdentity o = createOwnIdentity();
+		try {
+			mInserter.insertNowForUnitTests(o.getID());
+			fail("Should throw");
+		} catch(IllegalStateException e) {}
+		synchronized(mWebOfTrust) {
+			assertEquals(new Date(0), get(o).getLastInsertDate());
+			assertEquals(0, get(o).getNextEditionToInsert());
+		}
+
+		try {
+			mInserter.insertNowForUnitTests(Keys.REQUEST_B);
+			fail("Should throw");
+		} catch(UnknownIdentityException e) {}
 	}
 
 	/** @return The editions of the {@link EditionHint}s of the IdentityDownloaderSlow about the

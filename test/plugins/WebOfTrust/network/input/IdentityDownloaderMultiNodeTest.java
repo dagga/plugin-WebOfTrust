@@ -12,7 +12,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -71,10 +70,10 @@ import freenet.node.Node;
  * is the last edition of the trustee which its WoT has fetched at the time of the insert
  * (see XMLTransformer.exportOwnIdentity()). Fetching a trustee does not cause the truster to be
  * re-inserted, and the {@link IdentityInserter} re-inserts a changed OwnIdentity only after a
- * delay of 1 hour (3 days if it did not change). There is no configuration knob for these delays.
+ * delay of 1 hour (3 days if it did not change). Users cannot configure these delays.
  * So for each hop of the chain this test forces the re-insert of the truster once its WoT has
- * fetched the new edition of the trustee: {@link #forceReinsert(int)} pretends the last insert
- * happened 4 hours ago and wakes up the IdentityInserter. Without that, a new edition of D would
+ * fetched the new edition of the trustee: {@link #forceReinsert(int)} uses
+ * {@link IdentityInserter#insertNowForUnitTests(String)}. Without that, a new edition of D would
  * reach A only after up to 3 days per hop.
  *
  * Last, the test checks that inserts are recorded without error although the
@@ -325,11 +324,10 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	 * {@link OwnIdentity} now, and waits until it is inserted.
 	 *
 	 * The IdentityInserter re-inserts an OwnIdentity only if it changed and the change is 1 hour
-	 * old, or the last insert is 3 hours old (see IdentityInserter.iterate() and
+	 * old, or the last insert is 3 days old (see IdentityInserter.iterate() and
 	 * {@link OwnIdentity#needsInsert()}), and fetching a trustee does not count as a change.
-	 * There is no configuration for these delays, so we pretend that the last insert happened 4
-	 * hours ago by setting the private field OwnIdentity.mLastInsertDate, which makes needsInsert()
-	 * true and the delay expired. Then we wake up the IdentityInserter.
+	 * {@link IdentityInserter#insertNowForUnitTests(String)} pretends that the last insert
+	 * happened long enough ago and wakes up the IdentityInserter.
 	 * The XML of the insert is exported at the time of the insert, so it contains the edition
 	 * hints of all trustees which the WoT has fetched by then.
 	 *
@@ -343,24 +341,14 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		long newEdition;
 
 		synchronized(wot) {
-		synchronized(Persistent.transactionLock(wot.getDatabase())) {
 			OwnIdentity o = wot.getOwnIdentityByID(id);
-			// Also activates the object so we can modify the field.
 			assertTrue("The OwnIdentity must have been inserted already",
 				o.getLastInsertDate().after(new Date(0)));
 			newEdition = o.getLastFetchedEdition() + 1;
-
-			Field f = OwnIdentity.class.getDeclaredField("mLastInsertDate");
-			f.setAccessible(true);
-			f.set(o, new Date(CurrentTimeUTC.getInMillis() - HOURS.toMillis(4)));
-			XmlSupport.storeAndCommit(wot, o);
-
-			assertTrue(o.needsInsert());
-			assertEquals(newEdition, o.getNextEditionToInsert());
-		}}
+		}
 
 		System.out.println(LOG + "Forcing re-insert of " + LABELS[wotIndex] + "@" + newEdition);
-		wot.getIdentityInserter().nextIteration();
+		wot.getIdentityInserter().insertNowForUnitTests(id);
 		waitForInsert(wotIndex, newEdition);
 		return newEdition;
 	}
