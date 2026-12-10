@@ -23,6 +23,7 @@ import java.util.Iterator;
 import java.util.Map.Entry;
 
 import plugins.WebOfTrust.Identity;
+import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.IdentityFile;
@@ -956,6 +957,29 @@ public final class IdentityDownloaderSlow implements
 		return mWoT.shouldFetchIdentity(i);
 	}
 
+	/** True if a new {@link EditionHint} which has the given Identity as
+	 *  {@link EditionHint#getTargetIdentity()} shall be stored into our download queue.
+	 *  
+	 *  Same as {@link #shouldDownload(Identity)} except for {@link OwnIdentity}s:
+	 *  We are the authority about the editions of an OwnIdentity, we insert them, so hints about
+	 *  it from remote trust lists are not stored. Such a hint is only useful while the
+	 *  OwnIdentity is being restored by {@link WebOfTrust#restoreOwnIdentity(FreenetURI)}, i.e.
+	 *  until the edition it was restored with has been downloaded: Then its
+	 *  {@link Identity#getCurrentEditionFetchState()} is {@link FetchState#NotFetched}.
+	 *  (A created OwnIdentity is {@link FetchState#Fetched}, the edition of its URI is the one
+	 *  we will insert.)
+	 *  Hints which were stored while the OwnIdentity was being restored are not deleted once it
+	 *  is restored: Hints for newer editions than the one it was restored with may still be
+	 *  useful, as the user may have provided an outdated edition.
+	 *  
+	 *  Must be called while synchronized on {@link #mWoT}. */
+	private boolean shouldStoreHintsAbout(Identity i) {
+		if(i instanceof OwnIdentity && i.getCurrentEditionFetchState() != FetchState.NotFetched)
+			return false;
+		
+		return shouldDownload(i);
+	}
+
 	/**
 	 * Must be called while synchronized on {@link #mLock}.
 	 * Must not be called if {@link #isDownloadInProgress(EditionHint)} == true.*/
@@ -1201,6 +1225,9 @@ public final class IdentityDownloaderSlow implements
 				dequeueNotDownloadableEdition(uri, e);
 				
 				// FIXME: Punish the publisher of the bogus hint
+				// NOTICE: Hints for edition 0 must not be punished: Old WoT versions (build0020,
+				// build0021 and branch "next") publish edition 0 for trustees which they never
+				// downloaded.
 			} else if(e.getMode() == FetchExceptionMode.CANCELLED) {
 				if(logMINOR)
 					Logger.minor(this, "Download cancelled: " + uri);
@@ -1505,7 +1532,7 @@ public final class IdentityDownloaderSlow implements
 	 * {@link Trust} gives about its {@link Trust#getTrustee()} by {@link Trust#getTrusteeEdition()}
 	 * if the hint is eligible for our download queue:
 	 * - The edition is > {@link Identity#getLastFetchedEdition()} of the trustee.
-	 * - The trustee is eligible for download, see {@link #shouldDownload(Identity)}.
+	 * - The trustee is eligible for download, see {@link #shouldStoreHintsAbout(Identity)}.
 	 * - The truster is allowed to give hints, see {@link #shouldAcceptHintsOf(Identity)}.
 	 * 
 	 * Idempotent: An existing hint of the truster about the trustee is kept if its edition is
@@ -1523,7 +1550,7 @@ public final class IdentityDownloaderSlow implements
 		if(edition < 0 || edition <= trustee.getLastFetchedEdition())
 			return false;
 		
-		if(!shouldDownload(trustee) || !shouldAcceptHintsOf(truster))
+		if(!shouldStoreHintsAbout(trustee) || !shouldAcceptHintsOf(truster))
 			return false;
 		
 		try {
@@ -1871,9 +1898,11 @@ public final class IdentityDownloaderSlow implements
 		// the input isn't its job, and deciding whether to download the target is
 		// interpretation.)
 		assert(shouldAcceptHintsOf(newHint.getSourceIdentity()));
-		if(!shouldDownload(target)) {
-			if(logMINOR)
-				Logger.minor(this, "EditionHint has non-trusted target, ignoring: " + newHint);
+		if(!shouldStoreHintsAbout(target)) {
+			if(logMINOR) {
+				Logger.minor(this, "EditionHint has non-trusted target or is about an "
+					+ "OwnIdentity which isn't being restored, ignoring: " + newHint);
+			}
 			return;
 		}
 		
@@ -1887,6 +1916,8 @@ public final class IdentityDownloaderSlow implements
 			
 			if(newEdition < oldEdition) {
 				// FIXME: Track this in a counter and punish hint publishers if they do it too often
+				// NOTICE: Don't punish hints for edition 0: Old WoT versions (build0020, build0021
+				// and branch "next") publish edition 0 for trustees which they never downloaded.
 				// EDIT: It probably can happen due to Identity.markForRefetch() having been called
 				// multiple times at our remote peers.
 				Logger.warning(this, "Received EditionHint older than current hint, ignoring:");
