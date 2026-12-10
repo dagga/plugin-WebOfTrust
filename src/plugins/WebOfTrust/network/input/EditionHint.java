@@ -6,7 +6,7 @@ package plugins.WebOfTrust.network.input;
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static plugins.WebOfTrust.util.AssertUtil.assertDidNotThrow;
-import static plugins.WebOfTrust.util.DateUtil.roundToNearestDay;
+import static plugins.WebOfTrust.util.DateUtil.roundDownToDay;
 import static plugins.WebOfTrust.util.DateUtil.toStringYYYYMMDD;
 
 import java.io.Serializable;
@@ -98,11 +98,16 @@ public final class EditionHint extends Persistent implements Comparable<EditionH
 	 * sorting upon this first should ensure we attempt to download the best hints first. 
 	 * 
 	 * Since the precision of Dates being milliseconds is rather high, and thus the probability of
-	 * two Date being equal is very low, this is rounded to the nearest day to:
+	 * two Date being equal is very low, this is rounded down to the day (UTC) to:
 	 * - ensure that the fallback sorting actually has a chance to happen. 
 	 * - by the above also avoid malicious identities from inserting very many hints to always win
 	 *   in the sorting.
+	 * It is rounded down, not to the nearest day, because the Date must not be in the future:
+	 * {@link #constructSecure(WebOfTrust, Identity, Identity, Date, int, int, long)} refuses such
+	 * Dates, and {@link #startupDatabaseIntegrityTest()} passes this stored Date to it. Rounding
+	 * to the nearest day would round Dates at or after 12:00 UTC to the next day.
 	 * 
+	 * @see plugins.WebOfTrust.util.DateUtil#roundDownToDay(Date)
 	 * @see #compareTo_ReferenceImplementation(EditionHint) */
 	private final Date mDate;
 
@@ -264,7 +269,7 @@ public final class EditionHint extends Persistent implements Comparable<EditionH
 		initializeTransient(wot);
 		mSourceIdentity = sourceIdentity;
 		mTargetIdentity = targetIdentity;
-		mDate = roundToNearestDay(date);
+		mDate = roundDownToDay(date);
 		mSourceCapacity = (byte)sourceCapacity;
 		mSourceScore = sourceScore >= 0 ? (byte)1 : (byte)-1;
 		mEdition = edition;
@@ -325,7 +330,7 @@ public final class EditionHint extends Persistent implements Comparable<EditionH
 		// compareTo_ReferenceImplementation(), and we should point to that function for
 		// documentation instead. Also see the related TODO there.
 		
-		assert(roundedDate.equals(roundToNearestDay(roundedDate)));
+		assert(roundedDate.equals(roundDownToDay(roundedDate)));
 		assert(capacity >= MIN_CAPACITY && capacity <= 100);
 		assert(roundedScore == -1 || roundedScore == 1);
 		assert(edition >= 0);
@@ -556,7 +561,7 @@ public final class EditionHint extends Persistent implements Comparable<EditionH
 		// calling that cannot check whether they've also been rounded as they should as it does
 		// expect unrounded input. So we need to check the rounding:
 		
-		if(!mDate.equals(roundToNearestDay(mDate)))
+		if(!mDate.equals(roundDownToDay(mDate)))
 			throw new IllegalStateException("mDate is not rounded: " + this);
 		
 		// No need to check capacity for proper rounding: It is not supposed to be rounded as there
