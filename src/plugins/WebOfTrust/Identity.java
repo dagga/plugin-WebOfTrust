@@ -1335,6 +1335,33 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
     }
 
 	/**
+	 * Used by WebOfTrust.upgradeDatabaseFormatVersion7():
+	 * Before format version 8, {@link OwnIdentity}s were marked as {@link FetchState#Fetched}
+	 * without a {@link #getLastFetchedDate()}, i.e. it stayed at <code>new Date(0)</code>, at
+	 * their creation and when they were inserted. Identitys converted by
+	 * {@link WebOfTrust#deleteOwnIdentity(String)} copied that.
+	 * The code of format 8 relies on the date of a fetched edition being set: E.g.
+	 * {@link WebOfTrust#deleteOwnIdentity(String)} now copies it to the date of last change of the
+	 * converted Identity, which would then be before its creation date and thus fail
+	 * {@link #startupDatabaseIntegrityTest()}.
+	 * So set it to the creation date, as the constructor of {@link OwnIdentity} now does. The
+	 * creation date is always before or at the date of last change, as the integrity test demands.
+	 *
+	 * Does not store the Identity.
+	 * @return True if the Identity was changed. */
+	final boolean upgradeDatabaseFormatVersion7WithoutCommit() {
+		checkedActivate(1); // Date and enum are db4o primitive types so 1 is enough
+
+		if(mCurrentEditionFetchState == FetchState.NotFetched
+				|| !mLastFetchedDate.equals(new Date(0))) {
+			return false;
+		}
+
+		mLastFetchedDate = getCreationDate();
+		return true;
+	}
+
+	/**
 	 * Locks the WoT and the database and stores the identity.
 	 */
 	protected final void storeAndCommit() {
