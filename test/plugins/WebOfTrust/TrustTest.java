@@ -99,6 +99,42 @@ public class TrustTest extends AbstractJUnit3BaseTest {
 		assertEquals(original.getTrustee(), deserialized.getTrustee());	// Trust.equals() only checks the ID
 	}
 
+	/**
+	 * Deserializing the old version of a {@link Trust} which {@link WebOfTrust#setTrustWithoutCommit(
+	 * Identity, Identity, long, byte, String)} stores in a {@link SubscriptionManager.Notification}
+	 * during the import of a new edition of the truster's trust list:
+	 * {@link XMLTransformer#importIdentity(freenet.keys.FreenetURI, java.io.InputStream)} marks
+	 * the new edition of the truster as fetched before it updates the Trusts, so the snapshot of
+	 * the old Trust has the previous {@link Trust#getTrusterEdition()} but references a clone of
+	 * the truster which is fetched at the new edition.
+	 * The snapshot isn't a state of the database, so {@link Persistent#deserialize(
+	 * WebOfTrustInterface, byte[])} must not fail on the mismatch of the editions, which
+	 * {@link Trust#startupDatabaseIntegrityTest()} checks for Trusts in the database. */
+	public void testSerializeDeserialize_OldVersionDuringTrustListImport()
+			throws DuplicateTrustException, NotTrustedException {
+		
+		final Trust trust = mWoT.getTrust(a, b);
+		trust.getTruster().onFetchedAndParsedSuccessfully(3);
+		trust.getTruster().storeWithoutCommit();
+		trust.trusterEditionUpdated();
+		trust.storeWithoutCommit();
+		Persistent.checkedCommit(mWoT.getDatabase(), this);
+		assertEquals(3, trust.getTrusterEdition());
+		assertTrue(trust.startupDatabaseIntegrityTestBoolean());
+		
+		// What setTrustWithoutCommit() does to store the old version of the Trust: clone() clones
+		// the truster as well.
+		final Trust oldVersion = trust.clone();
+		// What importIdentity() of edition 4 did before. We do it on the clone of the truster
+		// to not modify the database.
+		oldVersion.getTruster().onFetchedAndParsedSuccessfully(4);
+		
+		final Trust deserialized = (Trust)Persistent.deserialize(mWoT, oldVersion.serialize());
+		assertEquals(oldVersion, deserialized);
+		assertEquals(3, deserialized.getTrusterEdition());
+		assertEquals(4, deserialized.getTruster().getLastFetchedEdition());
+	}
+
 	public void testTrust() throws DuplicateTrustException, NotTrustedException {
 
 		Trust trust = mWoT.getTrust(a, b); 
