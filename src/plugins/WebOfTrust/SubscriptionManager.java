@@ -281,7 +281,9 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 							    // catch(FCPCallFailedException | IOException | RuntimeException e)
 							    // but was changed to catch(Throwable) because we need to be Java 6
 							    // compatible until the next build. Change it back to the
-							    // Java7-style catch(). 
+							    // Java7-style catch().
+							    // It must then also catch Error, to roll back and count the
+							    // failure if an assert() fails while deploying a Notification.
 							    
 								Persistent.checkedRollback(mDB, this, e, LogLevel.WARNING);
 								
@@ -302,7 +304,10 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 								            + " the client indicated failure at its side."
 								            + " Failure count: " + failureCount, e);
 								    } else {
-								        assert(e instanceof RuntimeException);
+								        // A RuntimeException, or an Error, e.g. the AssertionError
+								        // of an assert() in the code which deploys the
+								        // Notification such as Persistent.deserialize().
+								        // Both are bugs, not failures of the client.
                                         Logger.error(manager, "Bug in sendNotifications()!", e);
 								    }
 									if(failureCount >= DISCONNECT_CLIENT_AFTER_FAILURE_COUNT) 
