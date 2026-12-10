@@ -278,20 +278,27 @@ public final class XMLTransformer {
 					Element trustElement = xmlDoc.createElement("Trust");
 					
 					Identity trustee = trust.getTrustee();
-					// FIXME: The previous version of this code did NOT use
+					// The edition we publish is the hint other nodes will use to download the
+					// trustee. It is -1 if we have not fetched the trustee yet, which tells them
+					// that we don't know any edition of it.
+					// Compatibility: The previous version of this code did NOT use
 					// getLastFetchedMaybeValidEdition(), but just getRawEdition() (by using
 					// getRequestURI().toString() for obtaining the URI including the hint).
-					// As a consequence, old hints on the network are always > 0, whether the new
-					// hints can be -1 to indicate that we weren't able to fetch the identity yet.
-					// Thus the upcoming code for punishing identitites for publishing wrong hints
-					// could cause bogus punishing in the case of old hints of the edition 0 if
-					// the identity subject to the hint actually wasn't inserted by its creator yet
-					// (which is possible, nothing blocks you from uploading a captcha solution
-					// which links an unfetchable USK).
-					// The most correct, academic fix for this would be to introduce a new XML
-					// format version so we can detect the old hints and be more lax with punishment
-					// for them. This may be a significant piece of work though. Perhaps just
-					// instead have the punishment code ignore edition 0 for a year?
+					// - Old nodes (build0021 and before) importing -1: FreenetURI accepts a
+					//   negative edition, a new Identity is created with the hint
+					//   max(edition, 0) and Identity.setNewEditionHint() only accepts higher
+					//   hints. So -1 has the same effect as 0 had there, it is harmless.
+					//   XmlCrossVersionCompatTest pins this on branch "next".
+					// - Our importIdentity() ignores negative hints, whereas a 0 would make the
+					//   IdentityDownloaderSlow try to download an edition which may not exist.
+					//   So we do NOT publish max(edition, 0).
+					// - Old nodes publish the raw edition, which is >= 0 and is 0 for identities
+					//   they have never fetched, even if no edition exists yet (nothing blocks
+					//   you from uploading a captcha solution which links an unfetchable USK).
+					//   Hence future code for punishing identities for publishing wrong hints
+					//   must ignore hints of edition 0: They are not a claim that edition 0
+					//   exists. (The academic alternative would be a new XML format version to
+					//   tell old hints apart, which is not worth the effort.)
 					long editionHint = trustee.getLastFetchedMaybeValidEdition();
 					FreenetURI uri = trustee.getRequestURI().setSuggestedEdition(editionHint);
 
