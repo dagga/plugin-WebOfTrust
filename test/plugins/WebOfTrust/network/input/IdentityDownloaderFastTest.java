@@ -219,7 +219,7 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 	/**
 	 * Simulates what WoT's Score computation does when an Identity's trust list becomes eligible
 	 * for import: Identity.markForRefetch() followed by the callback
-	 * {@link IdentityDownloader#storeStartFetchCommandWithoutCommit(Identity)}.
+	 * {@link IdentityDownloader#storeRefetchCommandWithoutCommit(Identity)}.
 	 * Only for Identitys with {@link FetchState#Fetched}, see Identity.markForRefetch(). */
 	private void markForRefetch(String identityID) throws UnknownIdentityException {
 		synchronized(mWebOfTrust) {
@@ -229,7 +229,7 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 			assertEquals(FetchState.Fetched, i.getCurrentEditionFetchState());
 			i.forceSetCurrentEditionFetchState(FetchState.NotFetched);
 			mWebOfTrust.getDatabase().store(i);
-			mDownloader.storeStartFetchCommandWithoutCommit(i);
+			mDownloader.storeRefetchCommandWithoutCommit(i);
 			Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
 		}}}
 	}
@@ -290,9 +290,9 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 	}
 
 	/**
-	 * Distrusting and then trusting again before the scheduler has run.
-	 * Pins the current behavior: As the Identity was never fetched startDownload() suspects
-	 * Identity.markForRefetch() and restarts the subscription at the same edition. */
+	 * Distrusting and then trusting again before the scheduler has run keeps the running
+	 * download. (It used to restart it at the same edition: The second StartDownloadCommand was
+	 * mistaken for Identity.markForRefetch(), which used the same callback.) */
 	@Test public void testDistrustAndRetrustBeforeSchedulerRuns() throws UnknownIdentityException,
 			InvalidParameterException {
 		
@@ -303,21 +303,52 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		mWebOfTrust.setTrust(mOwn, mTrusted, (byte)-1, "");
 		assertStatistics(0, 1, 3);
 		mWebOfTrust.setTrust(mOwn, mTrusted, (byte)100, "");
-		assertStatistics(1, 0, 3);
+		assertStatistics(0, 0, 3);
 		assertShouldFetchStates(true, true, true, false, false);
 		
 		runDownloadScheduler();
 		assertStatistics(0, 0, 3);
-		assertTrue(original.isCancelled());
-		USKRetriever restarted = fake.mRunning.get(mTrusted);
-		assertNotSame(original, restarted);
-		assertEquals(original.getOriginalUSK(), restarted.getOriginalUSK());
-		assertEquals(4, fake.mSubscribeCalls);
-		assertEquals(1, fake.mUnsubscribeCalls);
+		assertFalse(original.isCancelled());
+		assertSame(original, fake.mRunning.get(mTrusted));
+		assertEquals(3, fake.mSubscribeCalls);
+		assertEquals(0, fake.mUnsubscribeCalls);
 	}
 
 	/**
-	 * Tests the detection of Identity.markForRefetch() in startDownload(): The subscription must
+	 * If the capacity of an Identity changes from 0 to > 0 WoT's Score computation calls
+	 * Identity.markForRefetch() and {@link IdentityDownloader#storeRefetchCommandWithoutCommit(
+	 * Identity)}: The running subscription must be restarted at the edition which shall be
+	 * downloaded again. */
+	@Test public void testRefetchDueToCapacityChange() throws UnknownIdentityException,
+			InvalidParameterException {
+		
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		USKRetriever original = fake.mRunning.get(mZeroTrusted);
+		assertEquals(0, fake.getOriginalEdition(mZeroTrusted));
+		setFetched(mZeroTrusted, 5, FetchState.Fetched);
+		
+		// Trust 0 gives capacity 0, trust 100 gives capacity > 0.
+		mWebOfTrust.setTrust(mOwn, mZeroTrusted, (byte)100, "");
+		assertEquals(FetchState.NotFetched, getIdentity(mZeroTrusted).getCurrentEditionFetchState());
+		assertEquals(5, getIdentity(mZeroTrusted).getNextEditionToFetch());
+		assertStatistics(1, 0, 3);
+		
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertTrue(original.isCancelled());
+		assertEquals(5, fake.getOriginalEdition(mZeroTrusted));
+		assertEquals(4, fake.mSubscribeCalls);
+		assertEquals(1, fake.mUnsubscribeCalls);
+		
+		// Increasing the capacity further doesn't refetch.
+		mWebOfTrust.setTrust(mOwn, mZeroTrusted, (byte)50, "");
+		mWebOfTrust.setTrust(mOwn, mZeroTrusted, (byte)100, "");
+		assertStatistics(0, 0, 3);
+	}
+
+	/**
+	 * Tests the handling of Identity.markForRefetch() in startDownload(): The subscription must
 	 * be restarted at the edition which shall be downloaded again because the running one has
 	 * already passed that edition. */
 	@Test public void testMarkForRefetch() throws UnknownIdentityException {

@@ -310,7 +310,23 @@ public final class IdentityFetcher implements
 		return new Persistent.InitializingObjectSet<IdentityFetcher.IdentityFetcherCommand>(mWoT, q);
 	}
 
-	@Override public final boolean getShouldFetchState(final Identity identity) {
+	/**
+	 * Tests whether we will fetch the given Identity once the queued commands have been processed
+	 * if and only if {@link WebOfTrust#shouldFetchIdentity(Identity)} is true: This class fetches
+	 * every Identity which is eligible for fetching. */
+	@Override public final boolean selfTest(final Identity identity) {
+		boolean shouldFetch = mWoT.shouldFetchIdentity(identity);
+		if(getShouldFetchState(identity) != shouldFetch) {
+			Logger.error(this, "selfTest(): Fetch state should be " + shouldFetch + ": "
+				+ identity);
+			return false;
+		}
+		return true;
+	}
+
+	/** Returns whether we will fetch the given Identity once the queued commands have been
+	 *  processed. */
+	private boolean getShouldFetchState(final Identity identity) {
 		boolean abortFetchScheduled = false;
 		try {
 			getCommand(AbortFetchCommand.class, identity.getID());
@@ -475,6 +491,8 @@ public final class IdentityFetcher implements
 			// Overall we should probably invent a more explicit mechanism of signalling
 			// markForRefetch() to the fetcher, e.g. having a separate callback
 			// "storeMarkForRefetchCommand...()".
+			// EDIT: That callback exists now, storeRefetchCommandWithoutCommit(), but this class
+			// implements it by storing a StartFetchCommand, so the above still applies.
 			/*
 			assert(mRequests.get(identity.getID()) == null)
 			    : "We have not yet processed the StartFetchCommand for the identity, so there "
@@ -576,6 +594,19 @@ public final class IdentityFetcher implements
 
 	/** This callback is not used by this class. */
 	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
+	}
+
+	/**
+	 * A StartFetchCommand restarts a running fetch at the {@link Identity#getNextEditionToFetch()}
+	 * which {@link Identity#markForRefetch()} has decreased. */
+	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
+		storeStartFetchCommandWithoutCommit(identity);
+	}
+
+	/** This callback is not used by this class: We fetch every Identity for which
+	 *  {@link WebOfTrust#shouldFetchIdentity(Identity)} is true, the start / abort callbacks tell
+	 *  us about its changes. */
+	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
 	}
 
     /**

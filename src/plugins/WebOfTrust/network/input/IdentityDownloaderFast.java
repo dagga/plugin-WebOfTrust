@@ -8,14 +8,12 @@ import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
-import static plugins.WebOfTrust.XMLTransformer.MAX_IDENTITY_XML_TRUSTEE_AMOUNT;
 import static plugins.WebOfTrust.util.AssertUtil.assertDidNotThrow;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -36,7 +34,6 @@ import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
-import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
@@ -75,7 +72,11 @@ import freenet.support.io.NativeThread;
  * Uses {@link USKManager} to subscribe to the USK of all "directly trusted" {@link Identity}s.
  * 
  * Directly trusted hereby means: At least one {@link OwnIdentity} has assigned a
- * {@link Trust#getValue()} of >= 0.
+ * {@link Trust#getValue()} of >= 0, and the trust tree of that OwnIdentity gives a {@link Score}
+ * to the Identity accordingly (it doesn't if the OwnIdentity has no Score for itself, i.e. if
+ * WebOfTrust.initTrustTreeWithoutCommit() wasn't called for it). The decision is made upon the
+ * Scores, not the Trusts, so what we download is always a subset of what
+ * {@link WebOfTrust#shouldFetchIdentity(Identity)} allows.
  * Further, for the purpose of {@link WebOfTrust#restoreOwnIdentity(freenet.keys.FreenetURI)},
  * all {@link OwnIdentity}s are also considered as directly trusted (as long as
  * {@link WebOfTrust#shouldFetchIdentity(Identity)} returns true for them, which it currently
@@ -357,45 +358,12 @@ public final class IdentityDownloaderFast implements
 				// Now we'll store a StartDownloadCommand for all Identitys which are eligible for
 				// download. Not starting the downloads here but scheduling them to be started by
 				// the mDownloadSchedulerThread speeds up startup.
-				// We'll create a set of the IDs of all Identitys for which we already stored a
-				// StartDownloadCommand to avoid issuing multiple commands for the same Identity.
-				// If this some day grows too large to fit into memory you can instead query the
-				// database for whether a command already exists. See what e.g.
-				// storeStartFetchCommandWithoutCommit_Checked() does.
-				// Since WoT currently is intended to be used by a single user this will typically
-				// at most contain the number of trustees an OwnIdentity has on average so for now
-				// this will fit into memory just fine and we can avoid the database queries to
-				// speed up startup.
-				// TODO: Code quality: Replace initial size with AVERAGE_IDENTITY_TRUSTEE_AMOUNT * 2
-				// or MAX_OWNIDENTITY_TRUSTEE_AMOUNT * 2 once such a constant exists.
-				HashSet<String> alreadyStarted = new HashSet<>(MAX_IDENTITY_XML_TRUSTEE_AMOUNT * 2);
 				Logger.normal(this, "start(): Scheduling downloads of rank=1 Identitys...");
-				for(OwnIdentity truster : mWoT.getAllOwnIdentities()) {
-					if(!alreadyStarted.contains(truster.getID())
-							&& mWoT.shouldFetchIdentity(truster)) {
-						
-						// For the purpose of WebOfTrust.restoreOwnIdentity()
-						new StartDownloadCommand(mWoT, truster).storeWithoutCommit();
-						alreadyStarted.add(truster.getID());
-					}
+				for(Identity toDownload : getIdentitiesToDownload()) {
+					if(logMINOR)
+						Logger.minor(this, "start(): Scheduling download of " + toDownload);
 					
-					for(Trust trust : mWoT.getGivenTrusts(truster, 1)) {
-						assert(trust.getValue() >= 0);
-						
-						Identity toDownload = trust.getTrustee();
-						if(!alreadyStarted.contains(toDownload.getID())) {
-							if(logMINOR)
-								Logger.minor(this, "start(): Scheduling download of " + toDownload);
-							
-							new StartDownloadCommand(mWoT, toDownload).storeWithoutCommit();
-							alreadyStarted.add(toDownload.getID());
-						} else {
-							if(logMINOR) {
-								Logger.minor(this, "start(): Already scheduled download, ignoring: "
-									+ toDownload);
-							}
-						}
-					}
+					new StartDownloadCommand(mWoT, toDownload).storeWithoutCommit();
 				}
 				Logger.normal(this, "start(): Finished scheduling downloads.");
 				
@@ -619,10 +587,37 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/**
+	 * Returns all {@link Identity}s which {@link #shouldDownload(Identity)} returns true for.
+	 * Those can only be {@link OwnIdentity}s and the trustees of their {@link Trust}s with a
+	 * value of >= 0, so only those are checked.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT}. */
+	private IdentifierHashSet<Identity> getIdentitiesToDownload() {
+		// TODO: Performance: Use an initial size of MAX_OWNIDENTITY_TRUSTEE_AMOUNT * 2 once such a
+		// constant exists. Since WoT currently is intended to be used by a single user this will
+		// typically contain the number of trustees of an OwnIdentity, so this fits into memory.
+		IdentifierHashSet<Identity> result = new IdentifierHashSet<>();
+		// Avoids checking an Identity twice, e.g. if multiple OwnIdentitys trust it.
+		IdentifierHashSet<Identity> checked = new IdentifierHashSet<>();
+		for(OwnIdentity owner : mWoT.getAllOwnIdentities()) {
+			if(checked.add(owner) && shouldDownload(owner))
+				result.add(owner);
+			
+			for(Trust t : mWoT.getGivenTrusts(owner, 1)) {
+				assert(t.getValue() >= 0);
+				Identity trustee = t.getTrustee();
+				if(checked.add(trustee) && shouldDownload(trustee))
+					result.add(trustee);
+			}
+		}
+		return result;
+	}
+
+	/**
 	 * NOTICE: If an Identity was already eligible for download in general previously but not by
 	 * this class then this won't be called again by {@link WebOfTrust} if it becomes of interest to
 	 * this class when an OwnIdentity starts trusting it.
-	 * See {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} which handles that case. */
+	 * See {@link #storeScoresChangedCommandWithoutCommit(Identity)} which handles that case. */
 	@Override public void storeStartFetchCommandWithoutCommit(Identity identity) {
 		if(logMINOR)
 			Logger.minor(this, "storeStartFetchCommandWithoutCommit(" + identity + ")");
@@ -633,44 +628,25 @@ public final class IdentityDownloaderFast implements
 		// Identitys):
 		// The interface only demands that WoT should want to download the Identity in general, it
 		// may be due to a non-own Identity's Trust. Thus we need to check with shouldDownload().
-		if(shouldDownload(identity)) {
-			DownloadSchedulerCommand c = getQueuedCommand(identity);
-			
-			if(c != null) {
-				if(c instanceof StartDownloadCommand) {
-					// Two or more calls to this function in a row are valid for the purpose of
-					// Identity.markForRefetch()
-					// - so we can already have a StartDownloadCommand command stored when we're
-					// called again.
-					// Hence this code is commented out.
-					/*
-					Logger.warning(this, "storeStartFetchCommandWithoutCommit(): Called more than "
-						+ "once for: " + identity,
-						new RuntimeException("Exception not thrown, for logging trace only!"));
-					*/
-					
-					return;
-				} else {
-					assert(c instanceof StopDownloadCommand);
-					
-					c.deleteWithoutCommit();
-					// At first glance we'd put a "return;" here since the StopDownloadCommand
-					// wasn't processed yet and thus there'd be no need to store a
-					// StartDownloadCommand to start the download as it is still running.
-					// But a second StartDownloadCommand is also used for the purpose of handling
-					// Identity.markForRefetch() when a download is already running so we do need
-					// to store one and cannot return.
-					// Further commands are only deleted after processing if nothing threw during
-					// processing - so it is possible we did stop the download already even if the
-					// command wasn't deleted.
-				}
-			}
-			
-			c = new StartDownloadCommand(mWoT, identity);
-			c.storeWithoutCommit();
-			
-			mDownloadSchedulerThread.triggerExecution();
-		}
+		// Identity.markForRefetch() is handled by storeRefetchCommandWithoutCommit(), so if we
+		// download the Identity already there is nothing to do: The interface allows this to be
+		// called for a higher Identity.getNextEditionToFetch(), which our running USK subscription
+		// will find on its own.
+		storeStartOrAbortFetchCommandWithoutCommit(identity);
+	}
+
+	/**
+	 * Stores a command to start or to stop the download of the given {@link Identity} depending
+	 * on {@link #shouldDownload(Identity)}, unless it is downloaded / not downloaded already or a
+	 * command for that is queued already.
+	 * Thus can be used whenever anything changed which might change the decision.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	private void storeStartOrAbortFetchCommandWithoutCommit(Identity identity) {
+		if(shouldDownload(identity))
+			storeStartFetchCommandWithoutCommit_Checked(identity);
+		else
+			storeAbortFetchCommandWithoutCommit_Checked(identity);
 	}
 
 	/**
@@ -681,10 +657,11 @@ public final class IdentityDownloaderFast implements
 	 *   class to download, not just when it becomes of interest for the whole of WoT to download.
 	 *   However callers still don't need to ensure that no download for it is running yet / no
 	 *   command is already queued to start one.
-	 * - This function is not to be used for handling {@link Identity#markForRefetch()}.
+	 * - This function is not to be used for handling {@link Identity#markForRefetch()}, see
+	 *   {@link #storeRefetchCommandWithoutCommit(Identity)}.
 	 * - This is a private function, not a public callback. Intended to be used by
-	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
-	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
+	 *   {@link #storeStartOrAbortFetchCommandWithoutCommit(Identity)} and
+	 *   {@link #storePostDeleteOwnIdentityCommand(Identity)}. */
 	private void storeStartFetchCommandWithoutCommit_Checked(Identity identity) {
 		if(logMINOR)
 			Logger.minor(this, "storeStartFetchCommandWithoutCommit_Checked(" + identity + ")");
@@ -693,11 +670,9 @@ public final class IdentityDownloaderFast implements
 		
 		if(c != null) {
 			if(c instanceof StartDownloadCommand) {
-				// From the perspective of our caller storeTrustChangedCommandWithoutCommit() it is
-				// not an error to already have a command stored:
-				// We don't know for sure whether we didn't want to download the Identity before
-				// the Trust changed: It may have been eligible for download due to a different
-				// Trust.
+				// From the perspective of our callers it is not an error to already have a command
+				// stored: They are called whenever the decision *might* have changed, e.g. for
+				// any change of the Scores of the Identity.
 				return;
 			} else {
 				assert(c instanceof StopDownloadCommand);
@@ -724,11 +699,9 @@ public final class IdentityDownloaderFast implements
 			}
 		}
 		
-		// Again: This function can be called if the download is already running (for purposes of
-		// storeTrustChangedCommandWithoutCommit()) so we must return if it is (- not only for
-		// performance reasons but also to not wrongly signal Identity.markForRefetch() if the
-		// download is already running, not returning and thus storing a secondary
-		// StartDownloadCommand would do that!)
+		// Again: This function can be called if the download is already running, so we must
+		// return if it is - not only for performance reasons but also to not restart the download
+		// needlessly.
 		// In other words: The pre-existing StartDownloadCommand we checked for above may have
 		// already been processed and caused a download to be in mDownloads.
 		// (mDownloads is valid to use from a concurrency perspective, is guarded by mLock which
@@ -746,67 +719,69 @@ public final class IdentityDownloaderFast implements
 	 * NOTICE: This is NOT called if the sole direct Trust from an OwnIdenity to the given Identity
 	 * is deleted but the Identity is still trusted due to indirect trusts - but in that case this
 	 * downloader is not responsible for fetching this Identity anymore!
-	 * {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} handles that case. */
+	 * {@link #storeScoresChangedCommandWithoutCommit(Identity)} handles that case. */
 	@Override public void storeAbortFetchCommandWithoutCommit(Identity identity) {
 		if(logMINOR)
 			Logger.minor(this, "storeAbortFetchCommandWithoutCommit(" + identity + ")");
-		
-		DownloadSchedulerCommand c = getQueuedCommand(identity);
-		
-		if(c != null) {
-			if(c instanceof StopDownloadCommand) {
-				// Score computation should only call this when the "should fetch?" state changes
-				// from true to false, but it can only do so once, not twice in a row, so it
-				// shouldn't call us twice and we shouldn't observe a StopDownloadCommand already
-				// existing here.
-				// I'm however not sure whether this is an error - I think it may be possible that
-				// the current implementation of Score computation is written in a way which can
-				// cause this to happen for valid reasons.
-				// Thus not doing an assert(false) here, only logging a warning.
-				// TODO: Investigate whether that is the case, and if not change to an assert().
-				Logger.warning(this, "storeAbortFetchCommandWithoutCommit(): Called more than "
-					+ "once for: " + identity,
-					new RuntimeException("Exception not thrown, for logging trace only!"));
-				return;
-			} else {
-				assert(c instanceof StartDownloadCommand);
-				
-				c.deleteWithoutCommit();
-				// At first glance we'd put a "return;" here since the StartDownloadCommand
-				// wasn't processed yet and thus there seems to be no need to store a
-				// StopDownloadCommand to stop the download as it not seems to be running yet.
-				// But a second StartDownloadCommand is also used for the purpose of handling
-				// Identity.markForRefetch() when a download is already running so one could be
-				// running already indeed and thus we do need to store a StopDownloadCommand and
-				// cannot return.
-				// Further commands are only deleted after processing if nothing threw during
-				// processing - so it is possible we did start a download already even if the
-				// command wasn't deleted.
-			}
-		}
 		
 		// While a call to this function means that no OwnIdentity wants it to be downloaded
 		// we do *not* know whether the previous desire to download it was due to a direct trust
 		// value from any OwnIdentity, i.e. we don't know whether we were actually responsible
 		// for downloading it and thus whether there even could be a download to cancel.
-		// Also as we did not return if a pre-existing StartDownloadCommand wasn't processed yet
-		// a download may not have been started yet.
-		// Thus we should check with mDownloads before uselessly invoking the DownloadScheduler
-		// for Identitys which weren't interesting to us anyway.
-		// (mDownloads is valid to use from a concurrency perspective, is guarded by mLock which
-		// callers are required to hold.)
-		if(mDownloads.containsKey(identity.getID())) {
-			// We cannot just cancel the running download here:
-			// This function is being called as part of an unfinished transaction which may still be
-			// rolled back after we return, and that would mean that the download needs to continue.
-			// Thus we need to cancel the download in a separate transaction, which is what the
-			// DownloadScheduler does.
-			
-			new StopDownloadCommand(mWoT, identity.getID())
-				.storeWithoutCommit();
-			
-			mDownloadSchedulerThread.triggerExecution();
+		// storeAbortFetchCommandWithoutCommit_Checked() deals with that.
+		// We nevertheless don't call it directly but check shouldDownload() to be safe against
+		// being called in an inconsistent state, e.g. by the repair code of
+		// WebOfTrust.computeAllScoresWithoutCommit(). By the interface specification it is false.
+		storeStartOrAbortFetchCommandWithoutCommit(identity);
+	}
+
+	/**
+	 * Stores a {@link StartDownloadCommand} which tells the {@link DownloadScheduler} to restart a
+	 * running download at the {@link Identity#getNextEditionToFetch()} which
+	 * {@link Identity#markForRefetch()} has decreased, see {@link #startDownload(Identity,
+	 * boolean)}. */
+	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeRefetchCommandWithoutCommit(" + identity + ")");
+		
+		if(!shouldDownload(identity)) {
+			// Not our business. Nevertheless check whether we are downloading it, which would
+			// be an inconsistency, see storeAbortFetchCommandWithoutCommit().
+			storeAbortFetchCommandWithoutCommit_Checked(identity);
+			return;
 		}
+		
+		// If the download isn't running yet a regular StartDownloadCommand starts it at the
+		// current getNextEditionToFetch() anyway.
+		if(!mDownloads.containsKey(identity.getID())) {
+			storeStartFetchCommandWithoutCommit_Checked(identity);
+			return;
+		}
+		
+		DownloadSchedulerCommand c = getQueuedCommand(identity);
+		if(c != null) {
+			if(c instanceof StartDownloadCommand && ((StartDownloadCommand)c).isRefetch())
+				return;
+			
+			// A StopDownloadCommand is obsolete as shouldDownload() is true, a regular
+			// StartDownloadCommand would not restart the running download.
+			c.deleteWithoutCommit();
+		}
+		
+		new StartDownloadCommand(mWoT, identity, true).storeWithoutCommit();
+		mDownloadSchedulerThread.triggerExecution();
+	}
+
+	/**
+	 * Starts or stops the download of the given {@link Identity} if {@link #shouldDownload(
+	 * Identity)} changed, e.g. because its rank changed from or to 1 due to an
+	 * {@link OwnIdentity} having started or stopped to trust it, while
+	 * {@link WebOfTrust#shouldFetchIdentity(Identity)} did not change. */
+	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeScoresChangedCommandWithoutCommit(" + identity + ")");
+		
+		storeStartOrAbortFetchCommandWithoutCommit(identity);
 	}
 
 	/**
@@ -818,8 +793,8 @@ public final class IdentityDownloaderFast implements
 	 *   However callers still don't need to ensure that the download wasn't already aborted yet /
 	 *   no command is already queued to abort it.
 	 * - This is a private function, not a public callback. Intended to be used by
-	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
-	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
+	 *   {@link #storeStartOrAbortFetchCommandWithoutCommit(Identity)} and
+	 *   {@link #storePreDeleteOwnIdentityCommand(OwnIdentity)}. */
 	private void storeAbortFetchCommandWithoutCommit_Checked(Identity identity) {
 		if(logMINOR)
 			Logger.minor(this, "storeAbortFetchCommandWithoutCommit_Checked(" + identity + ")");
@@ -828,15 +803,10 @@ public final class IdentityDownloaderFast implements
 		
 		if(c != null) {
 			if(c instanceof StopDownloadCommand) {
-				// This function should only be called when the "should fetch?" state changes from
-				// true to false, but it can only do so once, not twice in a row, so we shouldn't
-				// be called twice and we shouldn't observe a StopDownloadCommand already existing
-				// here.
-				// However we're called by storeTrustChangedCommandWithoutCommit(), which is called
-				// *after* Score computation is finished, so we may already have received a
-				// StopDownloadCommand by storeAbortFetchCommandWithoutCommit() which was called
-				// by Score computation before storeTrustChangedCommandWithoutCommit().
-				// Thus this is not an error.
+				// Not an error: Our callers are called whenever the decision *might* have changed,
+				// e.g. both storeAbortFetchCommandWithoutCommit() and
+				// storeScoresChangedCommandWithoutCommit() are called if an Identity isn't
+				// eligible for download anymore.
 				return;
 			} else {
 				assert(c instanceof StartDownloadCommand);
@@ -845,10 +815,10 @@ public final class IdentityDownloaderFast implements
 				// At first glance we'd put a "return;" here since the StartDownloadCommand
 				// wasn't processed yet and thus there seems to be no need to store a
 				// StopDownloadCommand to stop the download as it not seems to be running yet.
-				// But a second StartDownloadCommand is also used for the purpose of handling
-				// Identity.markForRefetch() when a download is already running so one could be
-				// running already indeed and thus we do need to store a StopDownloadCommand and
-				// cannot return.
+				// But a StartDownloadCommand is also used for the purpose of handling
+				// Identity.markForRefetch() when a download is already running, see
+				// storeRefetchCommandWithoutCommit(), so one could be running already indeed and
+				// thus we do need to store a StopDownloadCommand and cannot return.
 				// Further commands are only deleted after processing if nothing threw during
 				// processing - so it is possible we did start a download already even if the
 				// command wasn't deleted.
@@ -991,133 +961,18 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/**
-	 * By implementing this callback we're processing the following events to adjust our decision
-	 * of whether we download the {@link Trust#getTrustee()} of the changed {@link Trust}:
-	 * - {@link #storeStartFetchCommandWithoutCommit()} was already called for the {@link Identity}
-	 *   because a non-own Identity's {@link Trust} caused it to be trusted enough for being
-	 *   downloaded by WoT in general BUT as it was a non-own Trust this class wasn't interested in
-	 *   downloading it and thus its storeStartFetchCommandWithoutCommit() didn't start the
-	 *   download.
-	 *   If an {@link OwnIdentity} starts trusting the Identity now and it thus becomes eligible
-	 *   for download by this class then storeStartFetchCommandWithoutCommit() won't be called again
-	 *   by the WebOfTrust as the Identity was already eligible for download in general - just not
-	 *   by this class, which the WebOfTrust doesn't care about when deciding whether to deploy
-	 *   the callback.
-	 *   So to be able to notice such changes we must process Trust changes as well which is
-	 *   what this callback deals with.
-	 * - An Identity was eligible for download by this class due to being directly trusted by an
-	 *   OwnIdentity. Now the Trust of the OwnIdentity is removed and it thus isn't eligible anymore
-	 *   for download by this class but {@link #storeAbortFetchCommandWithoutCommit(Identity)} is
-	 *   not called by the WebOfTrust because the Identity is still eligible to be downloaded in
-	 *   general due to indirect Trusts, i.e. Trusts of non-own Identitys.
-	 *   This callback must hence stop the download by observing Trust removal of OwnIdentitys.
-	 *   (Notice that this is sort of the inverse of the above case.) */
+	 * This callback is not used by this class.
+	 * 
+	 * It used to be used to notice when an {@link OwnIdentity} starts or stops trusting an
+	 * Identity which stays eligible for download in general, i.e. without
+	 * {@link #storeStartFetchCommandWithoutCommit(Identity)} or
+	 * {@link #storeAbortFetchCommandWithoutCommit(Identity)} being called. That decided on the
+	 * Trust alone, which was wrong for OwnIdentitys without a self-assigned Score, and the Scores
+	 * cannot be used here as they may not have been computed yet, see the JavaDoc of the parent
+	 * interface. {@link #storeScoresChangedCommandWithoutCommit(Identity)} handles that case now:
+	 * A change of a Trust of an OwnIdentity always changes the Score which its trust tree gives
+	 * to the trustee. */
 	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
-		if(logMINOR) {
-			Logger.minor(this,
-				"storeTrustChangedCommandWithoutCommit(" + oldTrust + ", " + newTrust + ")");
-		}
-		
-		// Check whether the Trust change could cause our "download the trustee?" decision to
-		// change, if not return. This is only "maybe" because there may be other Trusts to the
-		// trustee.
-		
-		boolean maybeWouldDownloadBefore =
-		    (oldTrust != null && oldTrust.getTruster() instanceof OwnIdentity
-		  && oldTrust.getValue() >= 0);
-		
-		boolean maybeWouldDownloadNow =
-		    (newTrust != null && newTrust.getTruster() instanceof OwnIdentity
-		  && newTrust.getValue() >= 0);
-		
-		if(maybeWouldDownloadNow == maybeWouldDownloadBefore)
-			return;
-		
-		Identity identity = newTrust != null ? newTrust.getTrustee() : oldTrust.getTrustee();
-
-		// Starting and stopping the download of OwnIdentitys is not decided by Trust values
-		// as they're eligible for download merely if the user wants to restore them from the
-		// network, even if nobody trusts them, so we need not to do anything and let
-		// storePostRestoreOwnIdentityCommand() handle it instead.
-		// We also *must* not do anything because in the future it shall be possible to disable
-		// the download of OwnIdentitys once restoring is finished, see
-		// https://bugs.freenetproject.org/view.php?id=7129, so if we did not return here then
-		// this function might wrongly start the download if they've received a Trust from another
-		// OwnIdentity.
-		if(identity instanceof OwnIdentity)
-			return;
-		
-		if(newTrust == null) {
-			// The identity was taken from oldTrust which is a clone() - so the identity also is
-			// a clone().
-			// Our callees will store a reference to the Identity object in the database so to avoid
-			// its duplication we must re-query the original object from the database by ID.
-			try {
-				identity = mWoT.getIdentityByID(identity.getID());
-			} catch(UnknownIdentityException e) {
-				throw new RuntimeException("Called with a Trust to an inexistent identity!", e);
-			}
-		}
-		
-		// As an optimization the value of maybeWouldDownloadNow was for now computed only
-		// considering the single Trust we are looking at here. So even if doesn't justify
-		// downloading the Identity a Trust of another OwnIdentity may justify downloading it, so to
-		// validate the imprecise preliminary value we must now using the more expensive
-		// shouldDownload() to check all Trusts.
-		// ATTENTION: For performance reasons shouldDownload() uses not only the Trust but also the
-		// Score database, so this function must only be called when the Score database has already
-		// been updated to reflect the changes due to the changed Trust.
-		//
-		// TODO: It may be possible that the Score database is actually irrelevant:
-		// shouldDownload() is only used if the "download it?" decision changed from true to false
-		// (due to opportunistic one-sided evaluation of "||") - which can only be due to a Trust
-		// removal or distrust. But one OwnIdentity removing a trust or distrusting an Identity
-		// cannot cause another OwnIdentity's direct trusts to change.
-		//   EDIT: The above isn't true for our below call to storeStartFetchCommandWithoutCommit(),
-		//   it does always call shouldDownload() - but that's redundant as we already checked
-		//   this here, so we could remove the shouldDownload() call by duplicating the function.
-		// So the idea to require the Score database to be up-to-date is merely from a theoretical
-		// point of view of code-cleanness: Treating shouldDownload() as a black box only determines
-		// it uses the Score database, not how.
-		// Making this function not require the Score database to be fully correct could be of great
-		// benefit when we split the trust list import transaction from Score processing as
-		// will likely be a result of implementing https://bugs.freenetproject.org/view.php?id=6848
-		// When you change the above comment to not require the Score database to be up to date
-		// ensure to also update the JavaDoc of this function which is the main point where it is
-		// demanded. Further amend the JavaDoc to state that this callback is suitable to have
-		// its calling mechanism changed to be empowered by SubscriptionManager, as that has also
-		// a "Trust has changed!" callback which is called when the Scores are not yet updated.
-		boolean reallyWouldDownloadNow = maybeWouldDownloadNow || shouldDownload(identity);
-		
-		if(reallyWouldDownloadNow == maybeWouldDownloadBefore)
-			return;
-		
-		// What we know now:
-		// - reallyWouldDownloadNow for sure is equal to whether we should download the Identity.
-		// - If reallyWouldDownloadNow is true, then maybeWouldDownloadBefore must have been
-		//   false, otherwise we would have returned. Thus the new Trust is a positive one which
-		//   might have been the first to request downloading the Identity. However there may also
-		//   have already been another Trust which triggered downloading it before. In other words:
-		//   If reallyWouldDownloadNow is true we should try starting a download but expect that
-		//   the download may already been running / a command for starting it may already be
-		//   scheduled.
-		//   This is obeyed by storeStartFetchCommandWithoutCommit_Checked().
-		// - If reallyWouldDownloadNow is false, then maybeWouldDownloadBefore must have been true.
-		//   In that case we did check shouldDownload() and it returned false to indicate no other
-		//   Trust justifies downloading the Identity, so we know that the removed Trust was the
-		//   only reason for wanting to download the Identity. In other words:
-		//   If reallyWouldDownloadNow is false, then we must abort the download and not expect it
-		//   to be queued for aborting yet.
-		//   However in practice this is invalidated by the fact that this function is called before
-		//   Score computation and Score computation may have already aborted the download by
-		//   storeAbortFetchCommandWithoutCommit() if the Trust was the only reason the Identity
-		//   was being downloaded.
-		//   This is obeyed by storeAbortFetchCommandWithoutCommit_Checked().
-		
-		if(reallyWouldDownloadNow)
-			storeStartFetchCommandWithoutCommit_Checked(identity);
-		else
-			storeAbortFetchCommandWithoutCommit_Checked(identity);
 	}
 
 	/** This callback is not used by this class. */
@@ -1222,15 +1077,41 @@ public final class IdentityDownloaderFast implements
 		 * be processed after that and thus pointers to the Identity would be nulled by db4o.) */
 		private final Identity mIdentity;
 
+		/**
+		 * True if the command was stored by {@link #storeRefetchCommandWithoutCommit(Identity)}
+		 * to restart an already running download for the purpose of
+		 * {@link Identity#markForRefetch()}. If false a running download is kept.
+		 * 
+		 * (Objects of databases of versions which didn't have this field yet don't need to be
+		 * upgraded: {@link IdentityDownloaderFast#start()} deletes all commands.) */
+		private final boolean mRefetch;
+
 		StartDownloadCommand(WebOfTrust wot, Identity identity) {
+			this(wot, identity, false);
+		}
+
+		StartDownloadCommand(WebOfTrust wot, Identity identity, boolean refetch) {
 			super(wot, identity.getID());
 			mIdentity = identity;
+			mRefetch = refetch;
 		}
 
 		Identity getIdentity() {
 			checkedActivate(1);
 			mIdentity.initializeTransient(mWebOfTrust);
 			return mIdentity;
+		}
+
+		/** @see #mRefetch */
+		boolean isRefetch() {
+			checkedActivate(1); // boolean is a db4o primitive type so 1 is enough
+			return mRefetch;
+		}
+
+		@Override public String toString() {
+			return "[" + super.toString()
+			     + "; mRefetch: " + isRefetch()
+			     + "]";
 		}
 
 		@Override public void startupDatabaseIntegrityTest() {
@@ -1304,7 +1185,7 @@ public final class IdentityDownloaderFast implements
 					
 					for(StartDownloadCommand c : getQueuedCommands(StartDownloadCommand.class)) {
 						try {
-							startDownload(c.getIdentity());
+							startDownload(c.getIdentity(), c.isRefetch());
 							c.deleteWithoutCommit();
 							++started;
 						} catch(RuntimeException | Error e) {
@@ -1348,58 +1229,28 @@ public final class IdentityDownloaderFast implements
 			}
 		}
 		
-		/** Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+		/**
+		 * Tests whether the running downloads are exactly those which should be running once all
+		 * commands are processed, see {@link IdentityDownloaderFast#selfTest(Identity)}.
+		 * 
+		 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
 		private boolean testSelf() {
-			// Determine all downloads which should be running
-			
-			IdentifierHashSet<Identity> allToDownload = new IdentifierHashSet<>();
-			for(OwnIdentity i : mWoT.getAllOwnIdentities()) {
-				for(Trust t : mWoT.getGivenTrusts(i)) {
-					if(t.getValue() >= 0)
-						allToDownload.add(t.getTrustee());
-				}
-			}
-			
-			for(OwnIdentity i : mWoT.getAllOwnIdentities()) {
-				// OwnIdentitys are always eligible for download for the purpose of
-				// WebOfTrust.restoreOwnIdentity() as demanded by IdentityDownloaderFast's JavaDoc.
-				// We nevertheless do also check shouldFetchIdentity() to prepare for the future
-				// feature of disabling the download once restoring is finished, see:
-				// https://bugs.freenetproject.org/view.php?id=7129
-				if(mWoT.shouldFetchIdentity(i))
-					allToDownload.add(i);
-				else {
-					// It may have been marked as eligible for download by the above loop which
-					// checked the Trusts of other OwnIdentitys but shouldFetchIdentity() might say
-					// that we actually shouldn't download it anymore, so remove it then.
-					allToDownload.remove(i);
-				}
-			}
+			IdentifierHashSet<Identity> allToDownload = getIdentitiesToDownload();
 			
 			// Check "mDownloads.keySet().equals(allToDownload.identifierSet()))", i.e. whether we
 			// are downloading what we should be downloading, plus some more stuff.
-
-			if(mDownloads.size() != allToDownload.size())
+			
+			if(mDownloads.size() != allToDownload.size()) {
+				Logger.error(this, "testSelf(): Downloading " + mDownloads.size()
+					+ " Identitys but should download " + allToDownload.size());
 				return false;
-
+			}
+			
 			for(Identity i : allToDownload) {
-				USKRetriever r = mDownloads.get(i.getID());
-
-				if(r == null)
-					return false;
-
-				// The URI with the edition which was originally passed when starting the download,
-				// not the latest found edition!
-				FreenetURI uri = r.getOriginalUSK().getURI();
-
-				if(!uri.equalsKeypair(i.getRequestURI()))
-					return false;
-
-				// Test whether Identity.markForRefetch() was handled.
-				if(uri.getEdition() > i.getNextEditionToFetch())
+				if(!testRunningDownload(i))
 					return false;
 			}
-
+			
 			return true;
 		}
 
@@ -1409,10 +1260,13 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/**
-	 * Must not be called if a download is already running for the Identity.
+	 * Starts the download of the given Identity at its {@link Identity#getNextEditionToFetch()}.
+	 * If a download is running already it is kept, unless refetch is true, see
+	 * {@link StartDownloadCommand#isRefetch()}.
+	 * 
 	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
-	private void startDownload(Identity i) {
-		Logger.normal(this, "startDownload() called for: " + i);
+	private void startDownload(Identity i, boolean refetch) {
+		Logger.normal(this, "startDownload() called for: " + i + "; refetch: " + refetch);
 		assert(mWoT.shouldFetchIdentity(i));
 		
 		if(mUSKSubscriber == null) {
@@ -1423,16 +1277,15 @@ public final class IdentityDownloaderFast implements
 		
 		USKRetriever existingDownload = mDownloads.get(i.getID());
 		
-		// Check whether we were called due to Identity.markForRefetch().
-		// The way we detect this is guesswork, see the tests for it at
-		// IdentityDownloaderFastTest.testMarkForRefetch*().
-		// It also restarts the download of an Identity which was never fetched if a second
-		// StartDownloadCommand was stored for another reason, see
-		// IdentityDownloaderFastTest.testDistrustAndRetrustBeforeSchedulerRuns(). That is
-		// harmless, the download is restarted at the same edition.
-		// TODO: Code quality: Introduce a separate IdentityDownloader callback for
-		// markForRefetch(), IdentityDownloaderSlow needs one as well.
 		if(existingDownload != null) {
+			if(!refetch) {
+				// Callers only store a regular StartDownloadCommand if no download is running, but
+				// one may have been started by processing a command which was stored by a previous
+				// transaction which wasn't deleted because the transaction failed afterwards.
+				Logger.warning(this, "startDownload(): Already downloading, keeping download: " + i);
+				return;
+			}
+			
 			if(i.getCurrentEditionFetchState() == FetchState.NotFetched) {
 				// markForRefetch() was called to request that an edition of the Identity which we
 				// had potentially downloaded already previously is downloaded again.
@@ -1440,8 +1293,7 @@ public final class IdentityDownloaderFast implements
 				// So we must restart the request because the requested edition number might be
 				// lower than the last one which the USKRetriever has fetched.
 				
-				Logger.normal(this, "startDownload(): markForRefetch() suspected, restarting "
-				                  + "download for: " + i);
+				Logger.normal(this, "startDownload(): Refetching, restarting download for: " + i);
 				
 				existingDownload = null;
 				stopDownload(i.getID());
@@ -1465,8 +1317,8 @@ public final class IdentityDownloaderFast implements
 				// it is, we just want the latest we can get - which was accomplished by downloading
 				// a trust list higher than what markForRefetch() processing would request now.
 				
-				Logger.normal(this, "startDownload(): markForRefetch() suspected but we already "
-				                  + "found a new edition, keeping existing download for: " + i);
+				Logger.normal(this, "startDownload(): Refetching but we already found a new "
+				                  + "edition, keeping existing download for: " + i);
 				
 				return;
 			}
@@ -1677,37 +1529,97 @@ public final class IdentityDownloaderFast implements
 		// purposes of IdentityDownloaderSlow.
 	}
 
-	@Override public boolean getShouldFetchState(Identity identity) {
+	/**
+	 * Returns whether we download the given {@link Identity} once the queued commands have been
+	 * processed. For {@link #selfTest(Identity)} and unit tests.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+	boolean getShouldFetchState(Identity identity) {
 		// Will implicitly check for contradicting commands, i.e. both StartDownloadCommand
 		// and StopDownloadCommand existing at once, or duplicate commands, and throw upon that.
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
-		// If a command is stored then the interface specification demands that our return value is
-		// computed as if the command was already processed, i.e. we must ignore whether mDownloads
-		// contains a running download or not.
-		if(c != null) {
-			if(c instanceof StopDownloadCommand) {
-				// storeAbortFetchCommandWithoutCommit() should only store a StopDownloadCommand if
-				// a download is actually running.
-				assert(mDownloads.containsKey(identity.getID()));
-				
-				return false;
-			} else {
-				assert(c instanceof StartDownloadCommand);
-				
-				// This assert would currently be invalid:
-				// storeStartFetchCommandWithoutCommit() will also store a command even if a
-				// download is already running - for the purpose of handling
-				// Identity.markForRefetch().
-				/* assert(!mDownloads.containsKey(identity.getID())); */
-				
-				return true;
-			}
-		}
+		// If a command is stored then our return value is computed as if the command was already
+		// processed, i.e. we must ignore whether mDownloads contains a running download or not.
+		if(c != null)
+			return c instanceof StartDownloadCommand;
 		
 		// If no command is stored then the return value is determined by whether we are currently
 		// running a download as the result of already processed commands.
 		return mDownloads.containsKey(identity.getID());
+	}
+
+	/**
+	 * Tests whether:
+	 * - we will download the given {@link Identity} once the queued commands have been processed
+	 *   if and only if {@link #shouldDownload(Identity)} says so, which detects both missing and
+	 *   superfluous downloads.
+	 * - a queued {@link StopDownloadCommand} is about a running download, and a queued
+	 *   {@link StartDownloadCommand} for a running download is for the purpose of
+	 *   {@link Identity#markForRefetch()}.
+	 * - if no command is queued, a running download is for the right USK and has not passed
+	 *   the {@link Identity#getNextEditionToFetch()}, i.e. markForRefetch() was handled.
+	 * 
+	 * In unit tests without a {@link USKSubscriber} the {@link DownloadScheduler} cannot start
+	 * downloads, so this fails for every Identity which should be downloaded if the scheduler was
+	 * run nevertheless. */
+	@Override public boolean selfTest(Identity identity) {
+		DownloadSchedulerCommand c = getQueuedCommand(identity);
+		boolean running = mDownloads.containsKey(identity.getID());
+		boolean shouldDownload = shouldDownload(identity);
+		
+		if(getShouldFetchState(identity) != shouldDownload) {
+			Logger.error(this, "selfTest(): Download state is " + !shouldDownload + " but should be "
+				+ shouldDownload + "; command: " + c + "; running: " + running + "; " + identity);
+			return false;
+		}
+		
+		if(c instanceof StopDownloadCommand && !running) {
+			Logger.error(this, "selfTest(): StopDownloadCommand without download: " + identity);
+			return false;
+		}
+		
+		if(c instanceof StartDownloadCommand && running && !((StartDownloadCommand)c).isRefetch()) {
+			Logger.error(this, "selfTest(): StartDownloadCommand for running download: " + identity);
+			return false;
+		}
+		
+		if(c == null && running)
+			return testRunningDownload(identity);
+		
+		return true;
+	}
+
+	/**
+	 * Tests whether a download of the given {@link Identity} is running, and whether its USK
+	 * and edition are right, see {@link #selfTest(Identity)}.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+	private boolean testRunningDownload(Identity i) {
+		USKRetriever r = mDownloads.get(i.getID());
+		
+		if(r == null) {
+			Logger.error(this, "testRunningDownload(): Not downloading: " + i);
+			return false;
+		}
+		
+		// The URI with the edition which was originally passed when starting the download,
+		// not the latest found edition!
+		FreenetURI uri = r.getOriginalUSK().getURI();
+		
+		if(!uri.equalsKeypair(i.getRequestURI())) {
+			Logger.error(this, "testRunningDownload(): Wrong USK: " + uri + " for: " + i);
+			return false;
+		}
+		
+		// Test whether Identity.markForRefetch() was handled.
+		if(uri.getEdition() > i.getNextEditionToFetch()) {
+			Logger.error(this, "testRunningDownload(): Download started at " + uri.getEdition()
+				+ " is past the next edition to fetch of: " + i);
+			return false;
+		}
+		
+		return true;
 	}
 
 	@Override public void deleteAllCommands() {

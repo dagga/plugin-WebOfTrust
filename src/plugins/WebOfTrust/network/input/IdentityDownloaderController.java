@@ -134,6 +134,20 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 			d.storeAbortFetchCommandWithoutCommit(identity);
 	}
 
+	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
+		assert(!(identity instanceof OwnIdentity))
+			: "markForRefetch() must not be used upon OwnIdentity, see "
+			+ "https://bugs.freenetproject.org/view.php?id=6475";
+		
+		for(IdentityDownloader d : mDownloaders)
+			d.storeRefetchCommandWithoutCommit(identity);
+	}
+
+	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
+		for(IdentityDownloader d : mDownloaders)
+			d.storeScoresChangedCommandWithoutCommit(identity);
+	}
+
 	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
 		// Check sanity of passed Trusts.
 		assert(oldTrust != null || newTrust != null);
@@ -145,8 +159,7 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		
 		// Check whether we're being called only for such Trust changes as which the interface
 		// specification of IdentityDownloader requests.
-		// FIXME: Review IdentityDownloaderFast / IdentityDownloaderSlow implementations of this
-		// function for whether they are safe in all those cases.
+		// (None of the implementations uses this callback anymore, see its JavaDoc.)
 		assert(
 			(newTrust == null ^ oldTrust == null) ||
 			(newTrust.getValue() != oldTrust.getValue())
@@ -167,31 +180,16 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 			d.onNewEditionImported(identity);
 	}
 
-	@Override public boolean getShouldFetchState(Identity identity) {
-		// FIXME: This being used for the function's intended usage purpose of detecting whether an
-		// Identity is not being downloaded even though it should be is insufficient:
-		// It won't detect the case where e.g. the IdentityDownloaderSlow is downloading an
-		// Identity but in fact it should be downloaded by the IdentityDownloaderFast.
-		// In fact it won't ever detect if an Identity is not being downloaded at all even though it
-		// should because IdentityDownloaderSlow will resort to returning true if it has no
-		// EditionHints stored for the given Identity and WoT says it is wanted for download, so the
-		// whole function here will always return true if an Identity is wanted for download. 
-		// The fix of only returning true if all of the downloaders returned true won't work because
-		// not every downloader downloads every identity.
-		// Hence the proper fix would be to have each IdentityDownloader figure out how to self-test
-		// on their own instead of having the caller of this callback interpret a return value.
-		// This could be done by either having a periodic self-test run by their thread like
-		// IdentityDownloaderFast does, or by introducing a "testSelf()" callback which could be
-		// called instead of this function at particularly interesting points of Score computation.
-		// Also see the similar FIXME inside of IdentityDownloaderSlow's implementation of this
-		// function.
+	/**
+	 * Returns true only if all downloaders pass their self-test: Each of them tests its own
+	 * rules, see {@link IdentityDownloader#selfTest(Identity)}.
+	 * All of them are tested even if one fails so each of them can log its problems. */
+	@Override public boolean selfTest(Identity identity) {
+		boolean result = true;
+		for(IdentityDownloader d : mDownloaders)
+			result &= d.selfTest(identity);
 		
-		for(IdentityDownloader d : mDownloaders) {
-			if(d.getShouldFetchState(identity) == true)
-				return true;
-		}
-		
-		return false;
+		return result;
 	}
 
 	@Override public void deleteAllCommands() {

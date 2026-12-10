@@ -713,10 +713,9 @@ public final class IdentityDownloaderSlow implements
 				for(EditionHint h : getQueue()) {
 					// The source of a hint can lose the right to give hints while it stays
 					// eligible for download, e.g. if its capacity drops to 0 but its Score stays
-					// >= 0. WoT doesn't call any of our callbacks then, so we cannot delete the
-					// hints immediately. Thus we skip them here, and delete them below.
-					// TODO: Code quality: Ask the IdentityDownloader interface to provide a
-					// callback for when the capacity of an Identity changes from > 0 to 0.
+					// >= 0. storeScoresChangedCommandWithoutCommit() deletes its hints then, so
+					// this shouldn't happen. But skipping them here, and deleting them below, is
+					// cheap and keeps the downloads safe against bugs of that.
 					if(!shouldAcceptHintsOf(h.getSourceIdentity())) {
 						hintsOfIneligibleSources.add(h);
 						++ignoredHints;
@@ -1461,13 +1460,12 @@ public final class IdentityDownloaderSlow implements
 	 * {@link Trust#getTrusteeEdition()} of its received {@link Trust}s.
 	 * 
 	 * Callers, in addition to the cases specified by the parent interface:
-	 * - {@link WebOfTrust}'s Score computation also calls this when it has called
-	 *   {@link Identity#markForRefetch()}, i.e. for an Identity which already was eligible for
-	 *   download, in order to tell us that its {@link Identity#getLastFetchedEdition()} was
-	 *   decreased so the current edition is downloaded again. Currently this happens whenever the
-	 *   capacity of the Identity in the trust tree of *any* {@link OwnIdentity} changes from 0 to
-	 *   > 0 (Mantis 6471 / GitHub issue #3), e.g. for most identities when an OwnIdentity is
-	 *   created which trusts the same seeds as an existing one.
+	 * - {@link #storeRefetchCommandWithoutCommit(Identity)}, i.e. for an Identity which already
+	 *   was eligible for download, in order to tell us that its
+	 *   {@link Identity#getLastFetchedEdition()} was decreased by {@link Identity#markForRefetch()}
+	 *   so the current edition is downloaded again. Currently WoT does this whenever the best
+	 *   capacity of the Identity among all {@link OwnIdentity}s changes from 0 to > 0
+	 *   (Mantis 6471 / GitHub issue #3).
 	 * - {@link WebOfTrust#createOwnIdentity(FreenetURI, String, boolean, String)} calls it for the
 	 *   new OwnIdentity.
 	 * - This class itself calls it to handle {@link #storePostDeleteOwnIdentityCommand(Identity)}
@@ -1483,8 +1481,8 @@ public final class IdentityDownloaderSlow implements
 	 *   running downloads are not disturbed.
 	 * - Existing hints which the Identity has given to others are kept if it is still allowed to
 	 *   give hints ({@link #shouldAcceptHintsOf(Identity)}). If it is not they are deleted, which
-	 *   would have happened already if WoT told us when the capacity of an Identity goes from
-	 *   > 0 to 0 while it stays eligible for download. We do not create hints from its given
+	 *   should have happened already by {@link #storeScoresChangedCommandWithoutCommit(Identity)}
+	 *   when its capacity dropped. We do not create hints from its given
 	 *   Trusts: If it became eligible for giving hints then markForRefetch() was called on it and
 	 *   its hints will be imported from its trust list once it was downloaded again.
 	 *   (Previously both of these cases were treated as an error and all hints were deleted and
@@ -1497,18 +1495,8 @@ public final class IdentityDownloaderSlow implements
 	@Override public void storeStartFetchCommandWithoutCommit(final Identity identity) {
 		Logger.normal(this, "storeStartFetchCommandWithoutCommit(" + identity + ") ...");
 		
-		if(!shouldAcceptHintsOf(identity)) {
-			ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
-			for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
-				Logger.normal(this, "storeStartFetchCommandWithoutCommit(): Deleting hint of "
-					+ "Identity which isn't allowed to give hints anymore: " + h);
-				if(isDownloadInProgress(h))
-					withRunningDownload.add(h);
-				h.deleteWithoutCommit();
-				--mTotalQueuedDownloadsInSession;
-			}
-			cancelDownloadsOfDeletedHints(withRunningDownload);
-		}
+		if(!shouldAcceptHintsOf(identity))
+			deleteHintsOfSourceWithoutCommit(identity);
 		
 		int createdHints = 0;
 		for(Trust trust : mWoT.getReceivedTrusts(identity)) {
@@ -1525,6 +1513,47 @@ public final class IdentityDownloaderSlow implements
 		
 		Logger.normal(this, "storeStartFetchCommandWithoutCommit() finished, created hints: "
 			+ createdHints);
+	}
+
+	/**
+	 * Deletes the {@link EditionHint}s which the given Identity has given, and cancels the
+	 * downloads which only they had caused.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	@NeedsTransaction
+	private void deleteHintsOfSourceWithoutCommit(Identity identity) {
+		ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
+		for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
+			Logger.normal(this, "Deleting hint of Identity which isn't allowed to give hints "
+				+ "anymore: " + h);
+			if(isDownloadInProgress(h))
+				withRunningDownload.add(h);
+			h.deleteWithoutCommit();
+			--mTotalQueuedDownloadsInSession;
+		}
+		cancelDownloadsOfDeletedHints(withRunningDownload);
+	}
+
+	/**
+	 * {@link Identity#markForRefetch()} decreased the {@link Identity#getLastFetchedEdition()}, so
+	 * hints which were obsolete before are valid now: Re-creates them from the
+	 * {@link Trust#getTrusteeEdition()} of the received {@link Trust}s, by
+	 * {@link #storeStartFetchCommandWithoutCommit(Identity)}.
+	 * Running downloads are kept: We only download hinted editions, which are higher than the
+	 * last fetched one. */
+	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
+		storeStartFetchCommandWithoutCommit(identity);
+	}
+
+	/**
+	 * If the Identity isn't allowed to give hints anymore, e.g. because its capacity dropped to 0
+	 * while it stays eligible for download, deletes the hints it has given. */
+	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeScoresChangedCommandWithoutCommit(" + identity + ")");
+		
+		if(!shouldAcceptHintsOf(identity))
+			deleteHintsOfSourceWithoutCommit(identity);
 	}
 
 	/**
@@ -1952,22 +1981,42 @@ public final class IdentityDownloaderSlow implements
 		}
 	}
 
-	@Override public boolean getShouldFetchState(Identity identity) {
-		if(getEditionHintsByTargetIdentity(identity).size() > 0)
-			return true;
+	/**
+	 * Tests whether the stored {@link EditionHint}s which have the given Identity as source or as
+	 * target are allowed by our rules:
+	 * - Hints are only stored about Identitys which {@link #shouldDownload(Identity)}.
+	 * - Hints are only stored of Identitys which we {@link #shouldAcceptHintsOf(Identity)}.
+	 * 
+	 * What is not tested:
+	 * - Missing hints cannot be detected: Hints are deleted if downloading them fails, and the
+	 *   hints of an Identity are only known once its trust list was downloaded, so whether a hint
+	 *   is missing cannot be decided from the database. Thus if we are told to start downloading
+	 *   an Identity, but don't, this cannot be detected.
+	 * - Whether hints are only stored for editions above the
+	 *   {@link Identity#getLastFetchedEdition()}: That is not the case while the XMLTransformer
+	 *   imports an edition of the target, until it calls {@link #onNewEditionImported(Identity)}
+	 *   - but it computes the Scores in between, and thus calls us. {@link #run()} tests it with an
+	 *   assert() for each hint it processes. */
+	@Override public boolean selfTest(Identity identity) {
+		boolean result = true;
 		
-		// We don't explicitly keep track of which identities are *not* wanted, instead
-		// storeNewEditionHintCommandWithoutCommit() will do a "shouldFetchIdentity()" check
-		// whenever it is called, so we just do it here as well.
-		// FIXME: This function is supposed to be called during Score computation. Thus the Score
-		// database isn't valid and we cannot use shouldFetchIdentity()!
-		// The proper fix for this is to get rid of the existing pattern of Score computation
-		// checking the return value of getShouldFetchState() against what it expects and instead
-		// having a "validateFetchState(boolean expected)" so IdentityDownloader implementations
-		// can check it if possible, or not check it if not possible like it is here.
-		// Also see the similar FIXME inside of IdentityDownloaderController's implementation of
-		// this function.
-		return mWoT.shouldFetchIdentity(identity);
+		if(!shouldDownload(identity)) {
+			for(EditionHint h : getEditionHintsByTargetIdentity(identity)) {
+				Logger.error(this, "selfTest(): Hint about Identity which shouldn't be downloaded: "
+					+ h);
+				result = false;
+			}
+		}
+		
+		if(!shouldAcceptHintsOf(identity)) {
+			for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
+				Logger.error(this, "selfTest(): Hint of Identity which isn't allowed to give hints: "
+					+ h);
+				result = false;
+			}
+		}
+		
+		return result;
 	}
 
 	@Override public void deleteAllCommands() {
