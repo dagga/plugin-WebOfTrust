@@ -462,13 +462,17 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		return true;
 	}
 	
-	/** @return A String containing everything which {@link #equals(Object)} would compare. */
+	/**
+	 * @return A String containing everything which {@link #equals(Object)} would compare, except
+	 *     for the private key of the insert URI: This is used in log messages, so it must never
+	 *     contain the key. The request URI, which {@link Identity#toString()} contains, is derived
+	 *     from the insert URI, so only the edition of the insert URI is shown. */
 	@Override
 	public final String toString() {
         activateFully(); 
         return "[OwnIdentity: " + super.toString()
-             + "; mInsertURIString: " + mInsertURIString
-             + "; mInsertURI: " + mInsertURI
+             + "; insertEdition: " + getInsertURI().getEdition()
+             + "; mInsertURI (deprecated): " + (mInsertURI != null ? "present" : "null")
              + "]";
 	}
 	
