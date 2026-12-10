@@ -506,7 +506,8 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 	 * fred may call {@link IdentityDownloaderFast#onFound(USK, long, FetchResult)} after
 	 * {@link IdentityDownloaderFast#terminate()}: Cancelling a USK subscription does not cancel
 	 * the download of an edition which it had already found.
-	 * Pins the current behavior: The edition is passed to the {@link IdentityFileQueue}. */
+	 * The edition must not be passed to the {@link IdentityFileQueue} anymore: WoT may already
+	 * have stopped it (issue #6). */
 	@Test public void testOnFoundAfterTerminate() throws MalformedURLException,
 			UnknownIdentityException {
 		
@@ -518,7 +519,7 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		int queued = queue.getStatistics().mTotalQueuedFiles;
 
 		mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
-		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
+		assertEquals(queued, queue.getStatistics().mTotalQueuedFiles);
 
 		// Already terminated, prevent testDatabaseIntegrityAfterTermination() from failing.
 		mWebOfTrust = null;

@@ -17,6 +17,7 @@ import java.net.MalformedURLException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
@@ -255,6 +256,25 @@ public final class IdentityDownloaderFast implements
 	 * Is not guarded by {@link #mLock} but an {@link AtomicInteger} instead to allow
 	 * {@link #onFound(USK, long, FetchResult)} to not have to wait for mLock. */
 	private final AtomicInteger mDownloadProcessingFailures = new AtomicInteger(0);
+
+	/**
+	 * fred may call {@link #onFound(USK, long, FetchResult)} after {@link #stop()} has cancelled
+	 * all USK subscriptions: Cancelling a {@link USKRetriever} does not cancel the download of an
+	 * edition which it has already found, and the callback is executed on a separate thread.
+	 * But once stop() has returned we must not pass anything to {@link #mOutputQueue} anymore, WoT
+	 * may be shutting it down (see https://github.com/freenet/plugin-WebOfTrust/issues/6).
+	 * 
+	 * Thus onFound() holds the read lock while it uses mOutputQueue, and stop() takes the write
+	 * lock to wait for running onFound() calls and to set {@link #mStopped} to make later ones
+	 * ignore their data.
+	 * A read/write lock instead of {@link #mLock} so concurrent onFound() calls don't block each
+	 * other. */
+	private final ReentrantReadWriteLock mOnFoundLock = new ReentrantReadWriteLock();
+
+	/**
+	 * True once {@link #stop()} has stopped all downloads. See {@link #mOnFoundLock}.
+	 * Guarded by mOnFoundLock. */
+	private boolean mStopped = false;
 
 	private static transient volatile boolean logDEBUG = false;
 
@@ -534,6 +554,15 @@ public final class IdentityDownloaderFast implements
 			
 			if(logMINOR)
 				Logger.minor(this, "stop(): Stopped " + counter + " USK subscriptions.");
+		}
+		
+		// Wait for onFound() calls which are still running and make later ones ignore their
+		// data, see mOnFoundLock.
+		mOnFoundLock.writeLock().lock();
+		try {
+			mStopped = true;
+		} finally {
+			mOnFoundLock.writeLock().unlock();
 		}
 		
 		Logger.normal(this, "stop() finished.");
@@ -1519,8 +1548,17 @@ public final class IdentityDownloaderFast implements
 		Bucket bucket = null;
 		InputStream inputStream = null;
 		
+		mOnFoundLock.readLock().lock();
 		try {
+			// Obtain the Bucket before checking mStopped so the finally{} block frees it.
 			bucket = data.asBucket();
+			
+			if(mStopped) {
+				Logger.normal(this, "onFound(): Called after stop(), ignoring edition " + edition
+					+ " of " + origUSK);
+				return;
+			}
+			
 			inputStream = bucket.getInputStream();
 			
 			FreenetURI realURI = origUSK.getURI().setSuggestedEdition(edition);
@@ -1565,6 +1603,7 @@ public final class IdentityDownloaderFast implements
 		} finally {
 			Closer.close(inputStream);
 			Closer.close(bucket);
+			mOnFoundLock.readLock().unlock();
 		}
 	}
 
