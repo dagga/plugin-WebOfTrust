@@ -376,7 +376,10 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			String editionString = (edition != -1) ? Long.toString(edition) : "";
 			row.addChild("td", "align", "center", editionString);
 			
-			long editionHint = getEditionHint(id);
+			// If no newer edition is announced then show the downloaded one, so the column shows
+			// the newest edition known to exist. Hints are deleted once their edition is fetched,
+			// so a pending hint is always above the downloaded edition.
+			long editionHint = Math.max(getEditionHint(id), edition);
 			row.addChild("td", "align", "center",
 				editionHint >= 0 ? Long.toString(editionHint) : "");
 	    }

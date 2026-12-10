@@ -132,6 +132,31 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 	 * - which is not the same object.
 	 * - which meets the requirements of {@link AbstractJUnit3BaseTest#testClone(Class, Object, Object)}
 	 */
+	/**
+	 * {@link OwnIdentity#toString()} is used in log messages, e.g. the IdentityDownloaderFast logs
+	 * every OwnIdentity at {@link freenet.support.Logger.LogLevel#NORMAL} when it starts. So it
+	 * must not contain the private key of the insert URI. */
+	public void testToStringDoesNotContainInsertKey()
+			throws MalformedURLException, InvalidParameterException {
+		
+		OwnIdentity o = addRandomOwnIdentities(1).get(0);
+		FreenetURI insertURI = o.getInsertURI();
+		String privateKey = freenet.support.Base64.encode(insertURI.getRoutingKey());
+		assertFalse(o.getInsertURI().equals(o.getRequestURI()));
+		
+		String string = o.toString();
+		assertFalse(string, string.contains(privateKey));
+		assertFalse(string, string.contains(insertURI.toString()));
+		// Still useful for debugging: The ID, request URI and insert edition are visible.
+		assertTrue(string, string.contains(o.getID()));
+		assertTrue(string, string.contains("insertEdition: " + insertURI.getEdition()));
+		
+		o.onInserted(0);
+		string = o.toString();
+		assertFalse(string, string.contains(privateKey));
+		assertTrue(string, string.contains("insertEdition: " + o.getInsertURI().getEdition()));
+	}
+
 	public void testClone() throws MalformedURLException, InvalidParameterException, InterruptedException, IllegalArgumentException, IllegalAccessException {
 		final OwnIdentity original = new OwnIdentity(mWoT, getRandomSSKPair()[0], getRandomLatinString(OwnIdentity.MAX_NICKNAME_LENGTH), true);
 		
