@@ -141,6 +141,23 @@ public final class DateUtilTest extends AbstractJUnit4BaseTest {
 		}
 	}
 
+	/** Tests {@link DateUtil#waitUntilCurrentTimeUTCIsAfter(Date)}. */
+	@Test public final void testWaitUntilCurrentTimeUTCIsAfter() throws InterruptedException {
+		// A Date in the past must return at once.
+		Date past = new Date(CurrentTimeUTC.getInMillis() - DAYS.toMillis(1));
+		DateUtil.waitUntilCurrentTimeUTCIsAfter(past);
+		assertTrue(CurrentTimeUTC.get().after(past));
+		
+		// The current time and a Date in the near future must cause waiting until the time is
+		// strictly after the Date.
+		for(long offset : new long[] { 0, 1, 50 }) {
+			Date future = new Date(CurrentTimeUTC.getInMillis() + offset);
+			DateUtil.waitUntilCurrentTimeUTCIsAfter(future);
+			assertTrue(CurrentTimeUTC.get().after(future));
+			assertTrue(CurrentTimeUTC.getInMillis() > future.getTime());
+		}
+	}
+
 	@Override protected final WebOfTrust getWebOfTrust() {
 		return null;
 	}
