@@ -34,19 +34,22 @@ public final class DateUtil {
 	}
 
 	/**
-	 * Rounds the given Date to the nearest day while setting all fields below the day such as
-	 * minutes to zero.
+	 * Rounds the given Date down to the start of its day in UTC, i.e. sets all fields below the
+	 * day such as hours and minutes to zero.
 	 * Returns a different Date object than the original one.
 	 * Based on {@link TimeUtil#setTimeToZero(Date)}.
 	 * 
-	 * FIXME: Unit test!
+	 * The result is never after the given Date: A Date which is not in the future thus will not
+	 * be in the future after rounding either. This is required by e.g.
+	 * {@link plugins.WebOfTrust.network.input.EditionHint}, which refuses Dates in the future.
+	 * Thus do not round to the nearest day instead: That would round Dates at or after 12:00 UTC
+	 * to the next day.
 	 * 
-	 * TODO: Code quality: Apache Java Commons: Replace with function DateUtils.round() */
-	public static final Date roundToNearestDay(Date date) {
+	 * TODO: Code quality: Apache Java Commons: Replace with function DateUtils.truncate() */
+	public static final Date roundDownToDay(Date date) {
 		GregorianCalendar calendar = new GregorianCalendar(UTC);
 		// We must not use setTime(date) in case the date is not UTC.
 		calendar.setTimeInMillis(date.getTime());
-		calendar.add(Calendar.HOUR_OF_DAY, 12);
 		calendar.set(Calendar.HOUR_OF_DAY, 0);
 		calendar.set(Calendar.MINUTE, 0);
 		calendar.set(Calendar.SECOND, 0);
@@ -56,7 +59,7 @@ public final class DateUtil {
 		return result;
 	}
 	
-	/** Does NOT round! Use {@link #roundToNearestDay(Date)} first if you want that. */
+	/** Does NOT round! Use {@link #roundDownToDay(Date)} first if you want that. */
 	public static final String toStringYYYYMMDD(Date utcDate) {
 		synchronized(DateUtil.class) {
 			return dateFormatShort.format(utcDate);
