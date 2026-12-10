@@ -79,6 +79,8 @@ The rewrite's behavior looks like the intended one.
 
 ## Seed identities: expected differences
 
+Written before `next` was merged into the rewrite (the seed list is merged now, see
+"Confirmed on the rewrite"):
 `SeedIdentitiesTest` must fail on the rewrite as it is today, which is the purpose of T7.3: the
 rewrite still has the seed list of 2020 (xor at 1531, Toad, Bombe at 19619, zidel, operhiem1)
 instead of the one of `next` (xor at 1615, Bombe at 24098, HieronymusCH, Adilson_Lanpo, ArneBab).
@@ -140,3 +142,11 @@ fixes of batch 1 merged). `ScoreGoldenGraphTest`, `ScoreOrderIndependenceTest`,
      `testCapacityIncreaseByRemovedTrustRefetches()` on the rewrite and asserts
      `fetchState=NotFetched rawEdition=5 nextEditionToFetch=5` for the incremental computation
      (`next`: `fetchState=Fetched rawEdition=5 nextEditionToFetch=6`).
+
+### `seeds/existing-seeds-after.rewrite.txt` (`SeedIdentitiesTest.testUpdateExistingSeeds`)
+
+3. **Seed Fetched at the edition before the one of the list** (expected above): xor stays
+   `Fetched@1614` (`next`: `NotFetched@1615`). All other seed files are identical: the seed
+   list of `next` was merged into the rewrite. Batch 1 (commit 2607756e
+   "WebOfTrust.createSeedIdentities(): Notify the IdentityDownloaders of raised seed editions")
+   does not change the dump, it only notifies the downloaders.
