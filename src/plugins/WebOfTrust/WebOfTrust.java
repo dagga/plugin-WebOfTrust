@@ -2242,6 +2242,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 	
 	private synchronized void createSeedIdentities() {
+		synchronized(mFetcher) { // For mFetcher.storeStartFetchCommandWithoutCommit()
 		synchronized(mSubscriptionManager) {
 		for(String seedURI : WebOfTrustInterface.SEED_IDENTITIES) {
 			synchronized(Persistent.transactionLock(mDB)) {
@@ -2259,29 +2260,30 @@ public final class WebOfTrust extends WebOfTrustInterface
 					long edition = new FreenetURI(seedURI).getEdition();
 					
 					if(existingSeed.getNextEditionToFetch() < edition) {
-						// FIXME: createSeedIdentities() is called in runPlugin() **after**
-						// mFetcher.start(). Thus it is probably unsafe to change the edition here
-						// without notifying mFetcher. Investigate that.
-						// It's also ugly to use forceSetEdition() because that is not something
-						// we do in the regular control flow anywhere IIRC.
+						// TODO: Code quality: It's ugly to use forceSetEdition() because that is
+						// not something we do in the regular control flow anywhere IIRC.
 						// Consider replacing this with creating EditionHint objects by calling
 						// mFetcher.storeNewEditionHint...().
-						// Or with just doing nothing because createOwnIdentity() will cause the
-						// EditionHints to be created (once the FIXME for that there is resolved),
-						// and before there is no OwnIdentity we don't need to download the seeds
-						// anyway.
-						// EDIT: The above paragraph w.r.t. createOwnidentity() does not take into
-						// account that we also update the edition number for existing users who
-						// do have an OwnIdentity already!
-						// So we should indeed notify mFetcher. Don't forget that we need to add
-						// a synchronized(mFetcher) to do so, and obey the correct locking order!
 						
 						existingSeed.forceSetEdition(edition);
 						existingSeed.forceSetCurrentEditionFetchState(FetchState.NotFetched);
+						existingSeed.storeWithoutCommit();
+						
+						// This is called in runPlugin() *after* mFetcher.start(), and existing
+						// users have OwnIdentitys which trust the seeds, so the IdentityDownloaders
+						// may already be downloading the seed at the old edition, or have queued
+						// EditionHints for editions which are now obsolete.
+						// Thus notify mFetcher about the changed getNextEditionToFetch(), as
+						// IdentityDownloader.storeStartFetchCommandWithoutCommit() allows.
+						// If we don't want to download the seed, i.e. no OwnIdentity trusts it
+						// directly or indirectly, then there is nothing to notify: Once that
+						// changes the Score computation will call the callback.
+						if(shouldFetchIdentity(existingSeed))
+							mFetcher.storeStartFetchCommandWithoutCommit(existingSeed);
 						
 						mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
 							oldExistingSeed, existingSeed);
-						existingSeed.storeAndCommit();
+						Persistent.checkedCommit(mDB, this);
 					}
 				}
 			}
@@ -2307,6 +2309,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				Persistent.checkedRollback(mDB, this, e);
 			}
 			}
+		}
 		}
 		}
 	}
