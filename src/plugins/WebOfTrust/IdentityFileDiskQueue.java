@@ -11,12 +11,14 @@ import java.io.InputStream;
 import java.util.Arrays;
 
 import plugins.WebOfTrust.Identity.IdentityID;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
 import plugins.WebOfTrust.util.Pair;
 import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;
+import freenet.support.io.Closer;
 
 /**
  * {@link IdentityFileQueue} implementation which writes the files to disk instead of keeping them
@@ -86,6 +88,12 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 
 	/** @see #registerEventHandler(BackgroundJob) */
 	private BackgroundJob mEventHandler;
+
+	/**
+	 * True once {@link #stop()} was called, makes {@link #add(IdentityFileStream)} ignore its
+	 * input.
+	 * Guarded by synchronized(this). */
+	private boolean mStopped = false;
 
 
 	/**
@@ -239,10 +247,29 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		    || getProcessingDirFilename(identityFileURI).exists();
 	}
 
-	// FIXME: This sometimes gets called a long time after WoT has been terminated, which indicates
-	// the new IdentityDownloaderFast/Slow don't terminate properly.
-	// - Caught by then failing in assert(checkDiskConsistency()) in this function.
+	/**
+	 * After {@link #stop()} this ignores the given file, see the comment inside.
+	 * 
+	 * The downloaders are supposed to not call this after they have been terminated, but this
+	 * used to happen a long time after WoT had been terminated: fred calls
+	 * {@link IdentityDownloaderFast#onFound(freenet.keys.USK, long, freenet.client.FetchResult)}
+	 * for editions which a cancelled USK subscription had already found.
+	 * It was caught by then failing in assert(checkDiskConsistency()) here. */
 	@Override public synchronized void add(IdentityFileStream identityFileStream) {
+		if(mStopped) {
+			// Even downloaders which terminate properly can get here: WebOfTrust.terminate()
+			// stops them and this queue in parallel.
+			// Not writing the file is safe, the queue may lose files across restarts as specified
+			// by IdentityFileQueue. Writing it would happen after stop() saved the statistics of
+			// the session, and after unloading of WoT the directory might be in use by a new
+			// instance of the queue already.
+			// No exception: We are typically called on a thread of fred, it has no use for it.
+			Logger.warning(this, "add() called after stop(), ignoring: " + identityFileStream.mURI,
+				new RuntimeException("Exception not thrown, for logging a trace only!"));
+			Closer.close(identityFileStream.mXMLInputStream);
+			return;
+		}
+		
 		try {
 			// We increment the counter before errors could occur so erroneously dropped files are
 			// included: This ensures that the user might notice dropped files from the statistics
@@ -644,7 +671,10 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		mStatistics.write(output);
 	}
 
+	/** May be called multiple times. */
 	@Override public synchronized void stop() {
+		mStopped = true;
+		
 		try {
 			saveStatistics();
 		} catch(IOException e) {

@@ -258,9 +258,9 @@ public final class IdentityFileDiskQueueTest extends AbstractJUnit4BaseTest {
 	}
 
 	/**
-	 * Downloaders may call add() after WoT has called stop() upon the queue, see the FIXME at
-	 * {@link IdentityFileDiskQueue#add(IdentityFileStream)}.
-	 * Pins the current behavior: The file is queued as if stop() had not been called. */
+	 * Downloaders may call add() after WoT has called stop() upon the queue: WoT stops them in
+	 * parallel, and fred can call download callbacks after cancelling (issue #6).
+	 * The file must be ignored without throwing. */
 	@Test public void testAddAfterStop() throws IOException {
 		mQueue.add(newStream(mURI, 1));
 		mQueue.stop();
@@ -268,13 +268,33 @@ public final class IdentityFileDiskQueueTest extends AbstractJUnit4BaseTest {
 		mQueue.add(newStream(mURI, 2));
 		assertEquals(1, mQueue.getSize());
 		IdentityFileQueueStatistics s = mQueue.getStatistics();
-		assertEquals(2, s.mTotalQueuedFiles);
-		assertEquals(1, s.mDeduplicatedFiles);
+		assertEquals(1, s.mTotalQueuedFiles);
+		assertEquals(0, s.mDeduplicatedFiles);
+		assertEquals(0, s.mFailedFiles);
 		
-		// The statistics of the session were saved by stop() and don't include the late file.
+		IdentityFileStreamWrapper w = mQueue.poll();
+		assertEquals(mURI.setSuggestedEdition(1), w.getIdentityFileStream().mURI);
+		w.close();
+		
 		IdentityFileQueueStatistics last
 			= new IdentityFileDiskQueue(mQueueParentDir).getStatisticsOfLastSession();
 		assertEquals(1, last.mTotalQueuedFiles);
+		
+		// stop() may be called multiple times, e.g. WebOfTrust.terminateSubsystemThreads() and
+		// then WebOfTrust.terminate().
+		mQueue.stop();
+	}
+
+	/** After stop() the directory of the queue may have been deleted, e.g. by unit tests, or
+	 *  be used by a new instance of the queue. add() must not touch it. */
+	@Test public void testAddAfterStopAndDeletion() throws IOException {
+		mQueue.add(newStream(mURI, 1));
+		mQueue.stop();
+		
+		File dataDir = new File(mQueueParentDir, "IdentityFileQueue");
+		assertTrue(FileUtil.removeAll(dataDir));
+		mQueue.add(newStream(mURI, 2));
+		assertFalse(dataDir.exists());
 	}
 
 	@Override protected WebOfTrust getWebOfTrust() {
