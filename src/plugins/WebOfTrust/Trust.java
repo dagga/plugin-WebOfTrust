@@ -598,6 +598,19 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 
 	@Override
 	public void startupDatabaseIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest(true);
+	}
+
+	/**
+	 * Doesn't check the {@link #getTrusterEdition()} against the edition of the truster: The old
+	 * version of a Trust which is changed by the import of a new edition of the truster's trust
+	 * list references a truster at the new edition. See
+	 * {@link Persistent#serializedSnapshotIntegrityTest()}. */
+	@Override protected void serializedSnapshotIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest(false);
+	}
+
+	private void startupDatabaseIntegrityTest(boolean checkTrusterEdition) throws Exception {
 		activateFully();
 		
 		if(mTruster == null)
@@ -640,7 +653,8 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		//   that it actually matches what is stored in the database, hence the 'Maybe')
 		// 2nd:
 		//    We do not update mTrusterTrustListEdition for OwnIdentities, they do not need it.
-		if(mTrusterTrustListEdition != getTruster().getLastFetchedEdition()
+		if(checkTrusterEdition
+		        && mTrusterTrustListEdition != getTruster().getLastFetchedEdition()
 		        && getTruster().getCurrentEditionFetchState() == Identity.FetchState.Fetched
 		        && !(getTruster() instanceof OwnIdentity)) {
 			
