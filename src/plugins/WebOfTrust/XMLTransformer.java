@@ -278,20 +278,27 @@ public final class XMLTransformer {
 					Element trustElement = xmlDoc.createElement("Trust");
 					
 					Identity trustee = trust.getTrustee();
-					// FIXME: The previous version of this code did NOT use
+					// The edition we publish is the hint other nodes will use to download the
+					// trustee. It is -1 if we have not fetched the trustee yet, which tells them
+					// that we don't know any edition of it.
+					// Compatibility: The previous version of this code did NOT use
 					// getLastFetchedMaybeValidEdition(), but just getRawEdition() (by using
 					// getRequestURI().toString() for obtaining the URI including the hint).
-					// As a consequence, old hints on the network are always > 0, whether the new
-					// hints can be -1 to indicate that we weren't able to fetch the identity yet.
-					// Thus the upcoming code for punishing identitites for publishing wrong hints
-					// could cause bogus punishing in the case of old hints of the edition 0 if
-					// the identity subject to the hint actually wasn't inserted by its creator yet
-					// (which is possible, nothing blocks you from uploading a captcha solution
-					// which links an unfetchable USK).
-					// The most correct, academic fix for this would be to introduce a new XML
-					// format version so we can detect the old hints and be more lax with punishment
-					// for them. This may be a significant piece of work though. Perhaps just
-					// instead have the punishment code ignore edition 0 for a year?
+					// - Old nodes (build0021 and before) importing -1: FreenetURI accepts a
+					//   negative edition, a new Identity is created with the hint
+					//   max(edition, 0) and Identity.setNewEditionHint() only accepts higher
+					//   hints. So -1 has the same effect as 0 had there, it is harmless.
+					//   XmlCrossVersionCompatTest pins this on branch "next".
+					// - Our importIdentity() ignores negative hints, whereas a 0 would make the
+					//   IdentityDownloaderSlow try to download an edition which may not exist.
+					//   So we do NOT publish max(edition, 0).
+					// - Old nodes publish the raw edition, which is >= 0 and is 0 for identities
+					//   they have never fetched, even if no edition exists yet (nothing blocks
+					//   you from uploading a captcha solution which links an unfetchable USK).
+					//   Hence future code for punishing identities for publishing wrong hints
+					//   must ignore hints of edition 0: They are not a claim that edition 0
+					//   exists. (The academic alternative would be a new XML format version to
+					//   tell old hints apart, which is not worth the effort.)
 					long editionHint = trustee.getLastFetchedMaybeValidEdition();
 					FreenetURI uri = trustee.getRequestURI().setSuggestedEdition(editionHint);
 
@@ -536,6 +543,9 @@ public final class XMLTransformer {
 			}
 			
 			synchronized(Persistent.transactionLock(mDB)) {
+				// Whether we must call abortTrustListImport() or just roll back upon errors.
+				boolean trustListImportInProgress = false;
+				
 				try { // Transaction rollback block
 					boolean didPublishTrustListPreviously = identity.doesPublishTrustList();
 					identity.setPublishTrustList(xmlData.identityPublishesTrustList);
@@ -567,6 +577,7 @@ public final class XMLTransformer {
 					identity.onFetchedAndParsedSuccessfully(newEdition);
 					
 					mWoT.beginTrustListImport(); // We delete the old list if !identityPublishesTrustList and it did publish one earlier => we always call this. 
+					trustListImportInProgress = true;
 					
 					if(xmlData.identityPublishesTrustList) {
 						// We import the trust list of an identity if it's score is equal to 0, but we only create new identities or import edition hints
@@ -617,16 +628,6 @@ public final class XMLTransformer {
 								hasCapacity = bestCapacity > 0;
 							} else
 								assert(bestCapacity == null);
-							
-							// FIXME: This is a copy of the old version of the code above code
-							// amended with assert()s. It serves as a paranoia check to figure out
-							// whether I refactored the above code correctly.
-							// Please remove if the assertions never fail.
-							try {
-								assert(positiveScore == mWoT.getBestScore(identity) > 0);
-								assert(hasCapacity == mWoT.getBestCapacity(identity) > 0);
-							}
-							catch(NotInTrustTreeException e) { }
 						}
 						
 						// Key = Identity which the hint is about.
@@ -781,6 +782,7 @@ public final class XMLTransformer {
 						// storeNewEditionHintCommandWithoutCommit() below which demands the Score
 						// db to be fully valid when it is called.
 						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
 						
 						// Feed EditionHints to the IdentityDownloaderController
 						IdentityDownloaderController idc = mWoT.getIdentityDownloaderController();
@@ -801,15 +803,37 @@ public final class XMLTransformer {
 							mWoT.removeTrustWithoutCommit(trust); // Also takes care of SubscriptionManager
 						
 						mWoT.finishTrustListImport();
-					} else
+						trustListImportInProgress = false;
+					} else {
 						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
+					}
 					
 					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
 					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
 					identity.storeAndCommit();
 				}
-				catch(RuntimeException | Error e) {
-					mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+				catch(ParseException | RuntimeException | Error e) {
+					// ParseException must be caught as well: It is thrown upon invalid trust
+					// values, i.e. in the middle of the trust list import.
+					if(trustListImportInProgress)
+						mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+					else {
+						// abortTrustListImport() must not be called after finishTrustListImport(),
+						// so roll back on our own.
+						Persistent.checkedRollback(mDB, this, e, Logger.LogLevel.WARNING);
+					}
+					
+					// The rollback only reverts the database, not the Identity object in memory,
+					// which we modified before importing the trust list: Most notably
+					// onFetchedAndParsedSuccessfully() marked the new edition as fetched.
+					// The outer catch() would then consider the edition as already fetched, skip
+					// marking it as ParsingFailed and the edition and the attributes of the failed
+					// file could be stored by any later storeWithoutCommit() of the Identity.
+					// So we restore the object from the database.
+					// (Identity objects don't reference other Persistent objects, so the depth
+					// only covers the contexts and properties.)
+					mDB.refresh(identity, Integer.MAX_VALUE);
 					
 					// It is critically important to throw the throwable out: This makes the outer
 					// catch() mark the edition as ParsingFailed so it won't be downloaded again and
@@ -840,21 +864,22 @@ public final class XMLTransformer {
 			synchronized(Persistent.transactionLock(mDB) ) {
 				StopWatch markAsParsingFailedTime = new StopWatch();
 				
-				// FIXME: build0020 lacked a try/catch block to rollback the transaction upon error
-				// even though the old version of this code block also did multiple modifications to
-				// the Identity object and thus the database could become inconsistent if something
-				// threw in between!
-				// Do a test run of fetching the whole WoT with the old build and see if it threw
-				// in practice. If yes we'll have to write code to repair old databases. If not we
-				// may choose to neglect that.
-				// build0020 also lacked the synchronized(Persistent.transactionLock(mDB)), probably
-				// because Identity.storeAndCommit() contains one. Think about whether that was
-				// sufficient - though the random havoc this could have caused if it weren't
-				// probably isn't fixable by database repair code because it would be too random.
-				// It's likely that the lack of locking wasn't a big issue anyway because IIRC the
-				// only thread of build0020 which isn't synchronized(mWoT) during transactions is
-				// the SubscriptionManager, and AFAIK there are no client apps using it yet so its
-				// thread typically doesn't do anything.
+				// NOTE: build0020 (same code as build0021) lacked a try/catch block to rollback
+				// the transaction upon error in this error handling block, and the
+				// synchronized(Persistent.transactionLock(mDB)).
+				// It could NOT corrupt databases though, so no repair code is needed:
+				// Its only database write was a single Identity.storeAndCommit(), which takes the
+				// transaction lock and rolls back if it throws. The modifications before it,
+				// setEdition() and onParsingFailed(), only changed the Identity object in memory
+				// and could not throw for the edition it had validated. So the database either
+				// got the whole modified Identity or nothing.
+				// What it did store is the bug which the refresh() in the above catch() fixes:
+				// The db4o rollback had not reverted the object in memory, so the nickname,
+				// contexts, properties and PublishesTrustList of the failed edition were stored
+				// along with ParsingFailed (pinned by XmlImportGoldenTest on branch "next").
+				// That is not structural damage: upgradeDatabaseFormatVersion7() refetches
+				// ParsingFailed identities, and the next successfully imported edition replaces
+				// those attributes - except the nickname, which cannot change.
 				try {
 					final Identity identity = mWoT.getIdentityByURI(identityURI);
 					final long newEdition = identityURI.getEdition();
@@ -1072,17 +1097,23 @@ public final class XMLTransformer {
 					// puzzleOwner will contain the hint: It will only be eligible to be published
 					// there if we were able to fetch it already (as non-fetchable hints would waste
 					// our peers' bandwidth).
-					EditionHint h = EditionHint.constructSecure(
-						mWoT,
-						puzzleOwner,
-						newIdentity,
-						CurrentTimeUTC.get(),
-						WebOfTrust.OWN_IDENTITY_CAPACITY,
-						WebOfTrust.OWN_IDENTITY_SCORE,
-						identityURI.getEdition());
-					
-					mWoT.getIdentityDownloaderController()
-					    .storeNewEditionHintCommandWithoutCommit(h);
+					// A negative edition means the solver doesn't know any edition of the
+					// identity, e.g. because it was not inserted yet. It is valid, as in
+					// importIdentity(), but is no hint: constructSecure() would throw and thereby
+					// make us reject the solution.
+					if(identityURI.getEdition() >= 0) {
+						EditionHint h = EditionHint.constructSecure(
+							mWoT,
+							puzzleOwner,
+							newIdentity,
+							CurrentTimeUTC.get(),
+							WebOfTrust.OWN_IDENTITY_CAPACITY,
+							WebOfTrust.OWN_IDENTITY_SCORE,
+							identityURI.getEdition());
+
+						mWoT.getIdentityDownloaderController()
+						    .storeNewEditionHintCommandWithoutCommit(h);
+					}
 					
 					// setTrustWithoutCommit() does this for us, no need to do it ourself:
 					//   mWoT.getIdentityFetcher()
