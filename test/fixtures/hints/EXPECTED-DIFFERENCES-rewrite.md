@@ -48,3 +48,30 @@ OwnIdentitys are accepted.
    `latestEditionHint` stays as on `next`. The Trust of 0 is set with the solver's last fetched
    edition as trustee edition.
 6. The `fetcherCommands=` part of each line will differ (see 3).
+
+## Confirmed on the rewrite
+
+Run of `EditionHintImportTest` on branch `rewrite-merge-next` at 2db8abca (the rewrite with
+`next` and the fixes of batch 1 merged). The rewrite's output is pinned in the `*.rewrite.txt`
+files, which override the golden files of `next` there (`tnr.GoldenFiles`).
+`testPositiveScoreImpliesCapacity()` passes unchanged.
+
+1. **`fetcherCommands=[]` on every line** (item 6 above): the legacy `IdentityFetcher` is not
+   used, no `StartFetchCommand` / `UpdateEditionHintCommand` is stored. `next`:
+   `[StartFetchCommand]` for every K and U, plus `UpdateEditionHintCommand` where a hint was
+   accepted.
+2. **`latestEditionHint` of known identities not changed by the import** (item 3):
+   - `trust-list-import.rewrite.txt`: K stays 5 for the higher hint 8 of a truster with
+     bestScore > 0 (`next`: 8) and of an OwnIdentity (`next`: 8). U is created with
+     `max(hint, 0)` as on `next`, so all other lines are identical apart from 1.
+   - `hints-only-increase.rewrite.txt`: K stays 5 (`next`: 9, then 12), the OwnIdentity O stays
+     0 (`next`: 4, and an `UpdateEditionHintCommand`). The older edition 2 is ignored on both.
+     Hints about OwnIdentitys which aren't being restored are also ignored by
+     `IdentityDownloaderSlow` (batch 1, commit 12803c94), which the dump does not show.
+3. **Puzzle solutions** (`introduction-puzzle-solution.rewrite.txt`): only the fetcher commands
+   differ (1). The solution with the edition -1 is accepted as on `next` (U created with hint
+   0) thanks to batch 1, commit af2d945c "XMLTransformer: Accept puzzle solutions with the
+   edition -1".
+
+Not visible in these golden files, thus not confirmed by them: items 1, 2 and 5 above (which
+hints become `EditionHint` objects, attributed to which source).
