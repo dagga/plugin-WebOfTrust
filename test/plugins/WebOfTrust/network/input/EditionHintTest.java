@@ -24,6 +24,7 @@ import org.junit.Test;
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
+import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
@@ -337,6 +338,54 @@ public class EditionHintTest extends AbstractJUnit4BaseTest {
 			h.startupDatabaseIntegrityTest();
 		}}
 		
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
+	}
+
+	/**
+	 * Tests that {@link EditionHint#startupDatabaseIntegrityTest()} accepts a hint whose edition
+	 * is higher than the legacy {@link Identity#getLatestEditionHint()} of its target.
+	 *
+	 * Trust list imports store hints as {@link EditionHint} objects and do not update the legacy
+	 * value anymore, so this is the normal case for any hint given by an Identity with a positive
+	 * Score. */
+	@Test public final void testStartupDatabaseIntegrityTest_HintAboveLegacyHint()
+			throws Exception {
+
+		OwnIdentity own = mWebOfTrust.createOwnIdentity(getRandomInsertURI(), "O", true, null);
+		Identity target = mWebOfTrust.addIdentity(getRandomRequestURI().toString());
+		mWebOfTrust.setTrust(own.getID(), target.getID(), (byte)100, "");
+
+		final long edition = 10;
+
+		synchronized(mWebOfTrust) {
+		IdentityDownloaderController idc = mWebOfTrust.getIdentityDownloaderController();
+		synchronized(idc) {
+		synchronized(Persistent.transactionLock(mWebOfTrust.getDatabase())) {
+			// Re-query the objects as setTrust() may have stored clones.
+			OwnIdentity source = mWebOfTrust.getOwnIdentityByID(own.getID());
+			Identity t = mWebOfTrust.getIdentityByID(target.getID());
+			assertTrue(mWebOfTrust.getBestScore(source) > 0);
+			assertTrue(t.getLatestEditionHint() < edition);
+
+			EditionHint h = EditionHint.constructSecure(mWebOfTrust, source, t,
+				CurrentTimeUTC.get(), WebOfTrust.OWN_IDENTITY_CAPACITY,
+				WebOfTrust.OWN_IDENTITY_SCORE, edition);
+			try {
+				idc.storeNewEditionHintCommandWithoutCommit(h);
+				Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
+			} catch(RuntimeException | Error e) {
+				Persistent.checkedRollback(mWebOfTrust.getDatabase(), this, e);
+				throw e;
+			}
+
+			EditionHint stored = idc.getIdentityDownloaderSlow().getEditionHintByID(
+				new TrustID(source, t).toString());
+			assertEquals(edition, stored.getEdition());
+			assertTrue(t.getLatestEditionHint() < edition);
+
+			stored.startupDatabaseIntegrityTest();
+		}}}
+
 		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 	}
 
