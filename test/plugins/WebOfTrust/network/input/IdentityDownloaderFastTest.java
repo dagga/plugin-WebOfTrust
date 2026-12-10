@@ -5,14 +5,23 @@ package plugins.WebOfTrust.network.input;
 
 import static org.junit.Assert.*;
 
+import static plugins.WebOfTrust.network.input.IdentityDownloaderFast.DOWNLOAD_PRIORITY_POLLING;
+
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.MalformedURLException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 
 import org.junit.Before;
 import org.junit.Test;
 
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;
+import plugins.WebOfTrust.Identity.FetchState;
+import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.IdentityFileQueue;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent;
@@ -20,9 +29,13 @@ import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast.IdentityDownloaderFastStatistics;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast.USKSubscriber;
 import freenet.client.ClientMetadata;
 import freenet.client.FetchResult;
+import freenet.client.async.USKRetriever;
+import freenet.client.async.USKRetrieverCallback;
 import freenet.keys.USK;
+import freenet.node.RequestClient;
 import freenet.support.io.ArrayBucket;
 
 /**
@@ -102,6 +115,306 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		assertEquals(unknown,     getShouldFetchState(mUnknown));
 	}
 
+	/**
+	 * Fake of fred's USKManager: Creates {@link USKRetriever}s which don't do anything and
+	 * tracks which ones are running. */
+	private static final class FakeUSKSubscriber implements USKSubscriber {
+		private final RequestClient mRequestClient = new RequestClient() {
+			@Override public boolean persistent() { return false; }
+			@Override public boolean realTimeFlag() { return false; }
+		};
+
+		/** The running subscriptions. Key = {@link Identity#getID()}. */
+		final HashMap<String, USKRetriever> mRunning = new HashMap<>();
+
+		int mSubscribeCalls = 0;
+
+		int mUnsubscribeCalls = 0;
+
+		@Override public synchronized USKRetriever subscribe(USK usk,
+				USKRetrieverCallback callback) {
+			
+			String id = getID(usk);
+			assertFalse("Subscribed twice: " + usk, mRunning.containsKey(id));
+			USKRetriever r = new USKRetriever(
+				null, DOWNLOAD_PRIORITY_POLLING, mRequestClient, callback, usk);
+			mRunning.put(id, r);
+			++mSubscribeCalls;
+			return r;
+		}
+
+		@Override public synchronized void unsubscribe(USKRetriever retriever) {
+			assertSame(retriever, mRunning.remove(getID(retriever.getOriginalUSK())));
+			retriever.cancel(null);
+			++mUnsubscribeCalls;
+		}
+
+		private static String getID(USK usk) {
+			return IdentityID.constructAndValidateFromURI(usk.getURI()).toString();
+		}
+
+		/** The {@link USK#suggestedEdition} with which the subscription for the given Identity
+		 *  was started. */
+		synchronized long getOriginalEdition(String identityID) {
+			return mRunning.get(identityID).getOriginalUSK().suggestedEdition;
+		}
+	}
+
+	private FakeUSKSubscriber installFakeUSKSubscriber() {
+		FakeUSKSubscriber fake = new FakeUSKSubscriber();
+		mDownloader.setUSKSubscriber(fake);
+		return fake;
+	}
+
+	/** Runs the {@link IdentityDownloaderFast.DownloadScheduler}, which is not run automatically
+	 *  in unit tests, see {@link IdentityDownloaderFast#start()}. */
+	private void runDownloadScheduler() {
+		mDownloader.getDownloadScheduler().run();
+	}
+
+	private void assertStatistics(int scheduledForStarting, int scheduledForStopping,
+			int running) {
+		
+		IdentityDownloaderFastStatistics s = statistics();
+		assertEquals(scheduledForStarting, s.mScheduledForStartingDownloads);
+		assertEquals(scheduledForStopping, s.mScheduledForStoppingDownloads);
+		assertEquals(running, s.mRunningDownloads);
+	}
+
+	private Identity getIdentity(String identityID) throws UnknownIdentityException {
+		synchronized(mWebOfTrust) {
+			return mWebOfTrust.getIdentityByID(identityID);
+		}
+	}
+
+	/**
+	 * Simulates that the IdentityFileProcessor has imported the given edition of the
+	 * Identity, which normally happens after {@link IdentityDownloaderFast#onFound(USK, long,
+	 * FetchResult)}. */
+	private void setFetched(String identityID, long edition, FetchState state)
+			throws UnknownIdentityException {
+		
+		synchronized(mWebOfTrust) {
+		synchronized(mWebOfTrust.getIdentityDownloaderController()) {
+		synchronized(Persistent.transactionLock(mWebOfTrust.getDatabase())) {
+			Identity i = mWebOfTrust.getIdentityByID(identityID);
+			i.forceSetEdition(edition);
+			i.forceSetCurrentEditionFetchState(state);
+			mWebOfTrust.getDatabase().store(i);
+			Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
+		}}}
+	}
+
+	/**
+	 * Simulates what WoT's Score computation does when an Identity's trust list becomes eligible
+	 * for import: Identity.markForRefetch() followed by the callback
+	 * {@link IdentityDownloader#storeStartFetchCommandWithoutCommit(Identity)}.
+	 * Only for Identitys with {@link FetchState#Fetched}, see Identity.markForRefetch(). */
+	private void markForRefetch(String identityID) throws UnknownIdentityException {
+		synchronized(mWebOfTrust) {
+		synchronized(mWebOfTrust.getIdentityDownloaderController()) {
+		synchronized(Persistent.transactionLock(mWebOfTrust.getDatabase())) {
+			Identity i = mWebOfTrust.getIdentityByID(identityID);
+			assertEquals(FetchState.Fetched, i.getCurrentEditionFetchState());
+			i.forceSetCurrentEditionFetchState(FetchState.NotFetched);
+			mWebOfTrust.getDatabase().store(i);
+			mDownloader.storeStartFetchCommandWithoutCommit(i);
+			Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
+		}}}
+	}
+
+	private static FetchResult fetchResult(String data) {
+		return new FetchResult(new ClientMetadata(), new ArrayBucket(data.getBytes()));
+	}
+
+	/** Tests whether the {@link IdentityDownloaderFast.DownloadScheduler} starts and stops USK
+	 *  subscriptions as requested by the callbacks. */
+	@Test public void testDownloadScheduler() throws UnknownIdentityException,
+			InvalidParameterException {
+		
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		
+		assertStatistics(3, 0, 0);
+		runDownloadScheduler();
+		// If the scheduler's self-test had failed it would have rolled back the transaction, so
+		// the commands would not be deleted.
+		assertStatistics(0, 0, 3);
+		assertEquals(new HashSet<>(Arrays.asList(mOwn, mTrusted, mZeroTrusted)),
+			fake.mRunning.keySet());
+		for(String id : fake.mRunning.keySet()) {
+			Identity i = getIdentity(id);
+			assertTrue(fake.mRunning.get(id).getOriginalUSK().getURI()
+				.equalsKeypair(i.getRequestURI()));
+			assertEquals(i.getNextEditionToFetch(), fake.getOriginalEdition(id));
+		}
+		assertShouldFetchStates(true, true, true, false, false);
+		
+		// Without commands the scheduler does nothing.
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertEquals(3, fake.mSubscribeCalls);
+		assertEquals(0, fake.mUnsubscribeCalls);
+		
+		// Removing the Trust stops the download.
+		USKRetriever trusted = fake.mRunning.get(mTrusted);
+		mWebOfTrust.removeTrust(mOwn, mTrusted);
+		assertStatistics(0, 1, 3);
+		assertShouldFetchStates(true, false, true, false, false);
+		assertFalse(trusted.isCancelled());
+		runDownloadScheduler();
+		assertStatistics(0, 0, 2);
+		assertTrue(trusted.isCancelled());
+		assertFalse(fake.mRunning.containsKey(mTrusted));
+		assertEquals(1, fake.mUnsubscribeCalls);
+		
+		// Trusting starts a download.
+		mWebOfTrust.setTrust(mOwn, mDistrusted, (byte)1, "");
+		assertStatistics(1, 0, 2);
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertTrue(fake.mRunning.containsKey(mDistrusted));
+		assertShouldFetchStates(true, false, true, true, false);
+		assertEquals(4, fake.mSubscribeCalls);
+		assertEquals(1, fake.mUnsubscribeCalls);
+	}
+
+	/**
+	 * Distrusting and then trusting again before the scheduler has run.
+	 * Pins the current behavior: As the Identity was never fetched startDownload() suspects
+	 * Identity.markForRefetch() and restarts the subscription at the same edition. */
+	@Test public void testDistrustAndRetrustBeforeSchedulerRuns() throws UnknownIdentityException,
+			InvalidParameterException {
+		
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		USKRetriever original = fake.mRunning.get(mTrusted);
+		
+		mWebOfTrust.setTrust(mOwn, mTrusted, (byte)-1, "");
+		assertStatistics(0, 1, 3);
+		mWebOfTrust.setTrust(mOwn, mTrusted, (byte)100, "");
+		assertStatistics(1, 0, 3);
+		assertShouldFetchStates(true, true, true, false, false);
+		
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertTrue(original.isCancelled());
+		USKRetriever restarted = fake.mRunning.get(mTrusted);
+		assertNotSame(original, restarted);
+		assertEquals(original.getOriginalUSK(), restarted.getOriginalUSK());
+		assertEquals(4, fake.mSubscribeCalls);
+		assertEquals(1, fake.mUnsubscribeCalls);
+	}
+
+	/**
+	 * Tests the detection of Identity.markForRefetch() in startDownload(): The subscription must
+	 * be restarted at the edition which shall be downloaded again because the running one has
+	 * already passed that edition. */
+	@Test public void testMarkForRefetch() throws UnknownIdentityException {
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		USKRetriever original = fake.mRunning.get(mTrusted);
+		assertEquals(0, fake.getOriginalEdition(mTrusted));
+		
+		setFetched(mTrusted, 5, FetchState.Fetched);
+		markForRefetch(mTrusted);
+		assertEquals(5, getIdentity(mTrusted).getNextEditionToFetch());
+		assertStatistics(1, 0, 3);
+		assertTrue(getShouldFetchState(mTrusted));
+		
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertTrue(original.isCancelled());
+		assertNotSame(original, fake.mRunning.get(mTrusted));
+		assertEquals(5, fake.getOriginalEdition(mTrusted));
+		assertEquals(4, fake.mSubscribeCalls);
+		assertEquals(1, fake.mUnsubscribeCalls);
+	}
+
+	/**
+	 * If the running subscription has found a new edition after Identity.markForRefetch() but
+	 * before the scheduler ran, the subscription is kept: The purpose of markForRefetch() is to
+	 * import the latest trust list, which the new edition provides. */
+	@Test public void testMarkForRefetchWhenNewEditionWasFetched() throws UnknownIdentityException {
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		USKRetriever original = fake.mRunning.get(mTrusted);
+		
+		setFetched(mTrusted, 5, FetchState.Fetched);
+		markForRefetch(mTrusted);
+		setFetched(mTrusted, 6, FetchState.Fetched);
+		assertStatistics(1, 0, 3);
+		
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertFalse(original.isCancelled());
+		assertSame(original, fake.mRunning.get(mTrusted));
+		assertEquals(3, fake.mSubscribeCalls);
+		assertEquals(0, fake.mUnsubscribeCalls);
+		
+		// Same if parsing failed for the new edition.
+		setFetched(mTrusted, 7, FetchState.Fetched);
+		markForRefetch(mTrusted);
+		setFetched(mTrusted, 8, FetchState.ParsingFailed);
+		runDownloadScheduler();
+		assertStatistics(0, 0, 3);
+		assertSame(original, fake.mRunning.get(mTrusted));
+		assertEquals(3, fake.mSubscribeCalls);
+	}
+
+	/** terminate() must cancel all USK subscriptions. */
+	@Test public void testTerminateCancelsDownloads() {
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		USKRetriever[] running = fake.mRunning.values().toArray(new USKRetriever[0]);
+		assertEquals(3, running.length);
+		
+		mWebOfTrust.terminate();
+		assertTrue(mWebOfTrust.isTerminated());
+		assertEquals(0, fake.mRunning.size());
+		assertEquals(3, fake.mUnsubscribeCalls);
+		for(USKRetriever r : running)
+			assertTrue(r.isCancelled());
+		
+		// Already terminated, prevent testDatabaseIntegrityAfterTermination() from failing.
+		mWebOfTrust = null;
+	}
+
+	@Test public void testSetUSKSubscriberAfterDownloadsStarted() {
+		installFakeUSKSubscriber();
+		runDownloadScheduler();
+		try {
+			installFakeUSKSubscriber();
+			fail("Replacing the USKSubscriber would leak the running downloads");
+		} catch(IllegalStateException e) {}
+	}
+
+	/** Tests passing of downloaded editions to the {@link IdentityFileQueue} and the related
+	 *  statistics. */
+	@Test public void testOnFound() throws MalformedURLException, UnknownIdentityException {
+		IdentityFileQueue queue = mWebOfTrust.getIdentityFileQueue();
+		int queued = queue.getStatistics().mTotalQueuedFiles;
+		USK usk = USK.create(getIdentity(mTrusted).getRequestURI());
+		
+		mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
+		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
+		IdentityDownloaderFastStatistics s = statistics();
+		assertEquals(1, s.mDownloadedEditions);
+		assertEquals(0, s.mDownloadProcessingFailures);
+		
+		// Failure to read the data must not throw at fred, it is counted instead.
+		@SuppressWarnings("serial")
+		ArrayBucket unreadable = new ArrayBucket() {
+			@Override public InputStream getInputStream() throws IOException {
+				throw new IOException("Test");
+			}
+		};
+		mDownloader.onFound(usk, 2, new FetchResult(new ClientMetadata(), unreadable));
+		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
+		s = statistics();
+		assertEquals(1, s.mDownloadedEditions);
+		assertEquals(1, s.mDownloadProcessingFailures);
+	}
+
 	/** Without a Freenet node the {@link IdentityDownloaderFast.DownloadScheduler} is never run
 	 *  automatically, so the callbacks' {@link IdentityDownloaderFast.StartDownloadCommand}s stay
 	 *  queued. */
@@ -171,8 +484,7 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		assertTrue(mWebOfTrust.isTerminated());
 		int queued = queue.getStatistics().mTotalQueuedFiles;
 
-		mDownloader.onFound(usk, 1, new FetchResult(new ClientMetadata(),
-			new ArrayBucket("<WoT/>".getBytes())));
+		mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
 		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
 
 		// Already terminated, prevent testDatabaseIntegrityAfterTermination() from failing.
