@@ -8,6 +8,9 @@ rewrite (`git show origin/issue-0003816-IdentityFetcher-rewrite:<path>`), not by
 tests there. Each difference must be reviewed: either it is intended (then commit a
 `*.rewrite.*` golden file next to the `*.next.*` one) or it is a regression.
 
+They were then confirmed by running the tests on the rewrite, see "Confirmed on the rewrite" at
+the end; the `*.rewrite.*` golden files override the `*.next.*` ones there (`tnr.GoldenFiles`).
+
 ## Export (`XmlExportGoldenTest`, `export-own-identity.next.xml`)
 
 The rewrite exports the trustee edition `Identity.getLastFetchedMaybeValidEdition()` instead of
@@ -84,3 +87,18 @@ URI; S keeps 5).
 - `importIntroductionPuzzle()`: no difference expected. The time zone bug of
   `IntroductionPuzzle.mDateFormat` (instance initializer instead of static initializer) exists on
   both branches.
+
+## Confirmed on the rewrite
+
+Run of the tests on branch `rewrite-merge-next` at 2db8abca (the rewrite with `next` and the
+fixes of batch 1 merged). `XmlCrossVersionCompatTest`, `IntroductionXmlGoldenTest` and the
+export tests without trust list pass unchanged, as expected.
+
+### Export (`export-own-identity.rewrite.xml`)
+
+1. Trustee editions as in the table above: A `/-1`, S `/-1`, M2 `/2`, M1 `/6` (`next`: `/0`,
+   `/0`, `/3`, `/7`); C `/5` on both. Everything else identical. The output equals
+   `import/o-exported-by-rewrite.xml` (`XmlExportGoldenTest` checks it), so
+   `XmlCrossVersionCompatTest` imports the real export of the rewrite into `next`. Batch 1
+   (commit 5a7c992d "XMLTransformer: Keep exporting -1 for trustees which were never fetched")
+   kept `-1`.
