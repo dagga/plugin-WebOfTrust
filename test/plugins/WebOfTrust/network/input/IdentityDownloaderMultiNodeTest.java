@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -38,6 +39,7 @@ import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast.IdentityDownloaderFastStatistics;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow.IdentityDownloaderSlowStatistics;
+import plugins.WebOfTrust.tnr.ErrorLogRecorder;
 import plugins.WebOfTrust.tnr.XmlSupport;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import plugins.WebOfTrust.util.StopWatch;
@@ -75,8 +77,9 @@ import freenet.node.Node;
  * happened 4 hours ago and wakes up the IdentityInserter. Without that, a new edition of D would
  * reach A only after up to 3 days per hop.
  *
- * Last, the test checks that no OwnIdentity edition is imported from the network before the
- * IdentityInserter has noticed the end of its insert, see the FIXME at the end of the test.
+ * Last, the test checks that inserts are recorded without error although the
+ * IdentityDownloaderFast usually imports a new edition of an OwnIdentity before the
+ * IdentityInserter has noticed the end of its insert, see the end of the test.
  *
  * Every wait of this test is bounded by a timeout, upon which the test fails with a dump of the
  * download state of all WoTs (see {@link #dumpState()}).
@@ -163,7 +166,17 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		     + "plugins.WebOfTrust.network.input.IdentityDownloaderSlow:MINOR";
 	}
 
+	/** Records the error which {@link OwnIdentity}.onInserted() logs if it fails, see the end of
+	 *  {@link #testChainOfTrustIsDownloadedAndScoresAreStable()}. */
+	private final ErrorLogRecorder mErrors = new ErrorLogRecorder();
+
+	@After public void uninstallErrorLogRecorder() {
+		mErrors.uninstall();
+	}
+
 	@Before public void setUp() throws MalformedURLException, UnknownIdentityException {
+		mErrors.install();
+
 		// The seed identities would cause downloads unrelated to this test which compete with it
 		// for network bandwidth and would also be part of the Scores of A.
 		deleteSeedIdentities();
@@ -247,24 +260,20 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		System.out.println(LOG + "Test finished! Total time: " + total);
 		printNodeStatistics();
 
-		// FIXME: This fails in almost every run due to a bug in production code, the race which
-		// OwnIdentity.onInserted() describes: The IdentityDownloaderFast subscribes to every
-		// OwnIdentity, and its USK subscription imports the new edition of the OwnIdentity a few
-		// seconds before the insert of all blocks finished and IdentityInserter.onSuccess() calls
-		// OwnIdentity.onInserted(). Then onInserted() logs "onFetched() failed in onInserted()" at
-		// ERROR and hits its assert(false). With assertions enabled (unit tests) the AssertionError
-		// passes IdentityInserter.onSuccess()'s catch(RuntimeException) and catch(Exception), so
-		// neither commit nor rollback happens: The new last insert date is not stored. Later
-		// getLastInsertDate() returns the old date again, so needsInsert() is true although the
-		// edition was inserted, as the "last insert" output of assertScoresEqualRebuiltDatabase()
-		// shows. Without assertions (production) the ERROR is logged on most inserts.
-		// This is new on the IdentityFetcher rewrite: On branch next, onInserted() called
-		// setEdition(), which accepts the edition which was fetched already.
-		// It is checked last so the other checks of this test still run.
-		assertEquals("Race of IdentityDownloaderFast vs. IdentityInserter.onSuccess(): editions "
-			+ "of OwnIdentitys imported from the network before onInserted() was called, which "
-			+ "hits assert(false) in OwnIdentity.onInserted()",
-			new ArrayList<String>(), new ArrayList<String>(mFetchedBeforeInserted));
+		// The IdentityDownloaderFast subscribes to every OwnIdentity, and its USK subscription
+		// usually imports the new edition of the OwnIdentity a few seconds before the insert of
+		// all blocks finished and IdentityInserter.onSuccess() calls OwnIdentity.onInserted().
+		// onInserted() used to fail then: It logged "onFetched() failed in onInserted()" and its
+		// assert(false) prevented the commit of the last insert date. waitForInsert() checks that
+		// the insert date was stored, this checks that no error was logged.
+		System.out.println(LOG + "Editions imported before the insert finished: "
+			+ mFetchedBeforeInserted);
+		List<String> insertErrors = new ArrayList<String>();
+		for(String e : mErrors.takeMessages()) {
+			if(e.startsWith("OwnIdentity: ") || e.startsWith("IdentityInserter: "))
+				insertErrors.add(e);
+		}
+		assertEquals(new ArrayList<String>(), insertErrors);
 	}
 
 	/** Trust value which D gives to E in phase 4 of the test. */
