@@ -547,6 +547,73 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	}
 
 	/**
+	 * Removing a distrust of an {@link OwnIdentity} can give the formerly distrusted identity a
+	 * rank which it can inherit to its trustees: The trust of the OwnIdentity overrides the
+	 * rank which the identity receives from other identities, so once it is removed the
+	 * identity's rank is computed from the trusts it received from the others.
+	 * Its trustees, which had no {@link Score} before, must then receive one.
+	 *
+	 * Regression test for https://github.com/dagga/plugin-WebOfTrust/issues/36: The incremental
+	 * Score computation updated the Score of the formerly distrusted identity but did not create
+	 * the Scores of its trustees. */
+	public void testRemoveTrust_OwnDistrustRemovalGivesRankToTrustees()
+			throws MalformedURLException, InvalidParameterException, NotInTrustTreeException,
+			UnknownIdentityException {
+
+		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "o", true, null);
+		Identity a = mWoT.addIdentity(requestUriA);
+		Identity b = mWoT.addIdentity(requestUriB);
+		Identity c = mWoT.addIdentity(requestUriC);
+		Identity d = mWoT.addIdentity(requestUriM1);
+		Identity e = mWoT.addIdentity(requestUriM2);
+
+		mWoT.setTrust(o, a, (byte) 100, "");
+		mWoT.setTrust(a, b, (byte) 100, "");
+		mWoT.setTrust(b, c, (byte) 100, "");
+		mWoT.setTrust(c, d, (byte) 100, "");
+		mWoT.setTrust(c, e, (byte) -20, "");
+		// Overrides the rank of 2 which b receives from a: b gets rank Integer.MAX_VALUE and
+		// thus cannot give a rank to its trustees.
+		mWoT.setTrust(o, b, (byte) -100, "");
+
+		Score scoreB = mWoT.getScore(o, b);
+		assertEquals(Integer.MAX_VALUE, scoreB.getRank());
+		assertEquals(0, scoreB.getCapacity());
+		assertEquals(-100, scoreB.getScore());
+		for(Identity i : new Identity[] { c, d, e }) {
+			try {
+				mWoT.getScore(o, i);
+				fail("Trustees of a distrusted identity should have no Score: " + i);
+			} catch(NotInTrustTreeException ex) {}
+		}
+
+		mWoT.removeTrust(o.getID(), b.getID());
+		flushCaches();
+
+		scoreB = mWoT.getScore(o, b);
+		assertEquals(2, scoreB.getRank());
+		assertEquals(16, scoreB.getCapacity());
+		assertEquals(40, scoreB.getScore());
+
+		Score scoreC = mWoT.getScore(o, c);
+		assertEquals(3, scoreC.getRank());
+		assertEquals(6, scoreC.getCapacity());
+		assertEquals(16, scoreC.getScore());
+
+		Score scoreD = mWoT.getScore(o, d);
+		assertEquals(4, scoreD.getRank());
+		assertEquals(2, scoreD.getCapacity());
+		assertEquals(6, scoreD.getScore());
+
+		Score scoreE = mWoT.getScore(o, e);
+		assertEquals(Integer.MAX_VALUE, scoreE.getRank());
+		assertEquals(0, scoreE.getCapacity());
+		assertEquals(-1, scoreE.getScore());
+
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+	}
+
+	/**
 	 * Test whether spammer resistance works properly.
 	 */
 	public void testMalicious() throws Exception {
