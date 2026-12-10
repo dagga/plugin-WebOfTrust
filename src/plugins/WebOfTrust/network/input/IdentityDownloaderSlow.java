@@ -84,23 +84,34 @@ import freenet.support.io.ResumeFailedException;
  * The downloads happen as a direct SSK request, and thus don't cause as much network load as the
  * USK subscriptions which {@link IdentityDownloaderFast} would do.
  * 
- * This class only deals with the {@link Identity}s which {@link IdentityDownloaderFast} does not
- * download, so in combination the both of these classes download all {@link Identity}s.
- * FIXME: Actually "only" isn't true, it is rather "mostly": This class is unaware of the efforts of
- * the {@link IdentityDownloaderFast} currently, i.e. it also fetches identities with are direct
- * trustees of an {@link OwnIdentity}.
- * We should either feed our related {@link EditionHint}s to the USK fetching fred code which the
- * other class uses and not fetch those identities ourselves, or just blindly keep fetching them
- * on our own here instead of relaying the EditionHints to fred's USK code.
- * Edition hints are critically important for USK fetching either way as Freenet's date-based
- * hinting isn't as precise.
- * FIXME: If some overlapping continues to exist make sure to communicate
- * {@link #onSuccess(FetchResult, ClientGetter)} and
- * {@link #onFailure(FetchException, ClientGetter)} to the {@link IdentityDownloaderFast}, and
- * also have that one do the same for us - this avoids both class trying to download the same stuff
- * twice.  
- * EDIT: {@link #onNewEditionImported(Identity)} implements onSuccess()-communication from
- * IdentityDownloaderFast to *Slow; the reverse isn't implemented at
+ * This class mostly deals with the {@link Identity}s which {@link IdentityDownloaderFast} does
+ * not download, so in combination the both of these classes download all {@link Identity}s.
+ * 
+ * Overlap with {@link IdentityDownloaderFast}: "mostly" because this class is unaware of the
+ * efforts of the IdentityDownloaderFast. It also downloads the hinted editions of the Identitys
+ * which the IdentityDownloaderFast downloads by USK subscription, i.e. the {@link OwnIdentity}s
+ * and their direct trustees, if another Identity has given a hint about them.
+ * This is a known and accepted inefficiency, not a correctness issue:
+ * - The duplicate downloads are bounded by the number of direct trustees of the OwnIdentitys,
+ *   and only happen when a new edition is hinted.
+ * - Both downloaders deliver their files to the same {@link IdentityFileQueue}. The
+ *   XMLTransformer ignores editions which were already imported, and
+ *   {@link #onNewEditionImported(Identity)} deletes our hints for an edition which the
+ *   IdentityDownloaderFast has imported. So an edition downloaded by the IdentityDownloaderFast
+ *   is not downloaded by us anymore once it is imported, and a running download of ours for it
+ *   merely yields a file which is discarded.
+ * - Downloading those Identitys here as well is a fallback if the USK subscription of the
+ *   IdentityDownloaderFast doesn't find the edition: Its date-based hinting is less precise
+ *   than our edition hints.
+ * We don't skip the Identitys which the IdentityDownloaderFast downloads because it would require
+ * replicating its eligibility rules here, which change with each Trust given by an OwnIdentity,
+ * and because that would remove the above fallback.
+ * TODO: Performance: Either feed our {@link EditionHint}s about those Identitys to the USK
+ * fetching code of fred which the IdentityDownloaderFast uses and not fetch them ourselves, or
+ * communicate {@link #onSuccess(FetchResult, ClientGetter)} and
+ * {@link #onFailure(FetchException, ClientGetter)} to the IdentityDownloaderFast and vice versa.
+ * {@link #onNewEditionImported(Identity)} already implements the onSuccess()-communication from
+ * the IdentityDownloaderFast to us; the reverse isn't implemented at
  * {@link IdentityDownloaderFast#onNewEditionImported(Identity)} yet.
  * Notice: An *invalid* approach for handling a downloaded or failed to download edition in
  * IdentityDownloaderFast would be to call fred's function for passing an edition hint to its USK
@@ -108,10 +119,9 @@ import freenet.support.io.ResumeFailedException;
  * it would continue trying to fetch lower editions if downloading the hint fails, which it may do
  * as the edition may not have been published yet.
  * It may actually not be necessary to do anything in IdentityDownloaderFast: Fred probably passes
- * the knowledge about an edition which was fetched by SSK to its USK code internally, though I am
- * not sure about that. It is possible it only does that if the USK code was already running a
- * request for that edition. This is something we should ask toad_ about - which I've done, I will
- * add his reply here once I have it.
+ * the knowledge about an edition which was fetched by SSK to its USK code internally, though that
+ * is not verified. It is possible it only does that if the USK code was already running a
+ * request for that edition.
  * 
  * Some of the storage policy of {@link EditionHint} objects:
  * - An Identity is eligible for download if {@link WebOfTrust#shouldFetchIdentity(Identity)} is
