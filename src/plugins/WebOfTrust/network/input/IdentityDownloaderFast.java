@@ -175,6 +175,14 @@ public final class IdentityDownloaderFast implements
 	private final RequestClient mRequestClient;
 
 	/**
+	 * Starts and stops our USK subscriptions.
+	 * Is a {@link FredUSKSubscriber} if we are connected to a Freenet node.
+	 * Is null in unit tests unless they use {@link #setUSKSubscriber(USKSubscriber)}.
+	 * 
+	 * Guarded by {@link #mLock}. */
+	private USKSubscriber mUSKSubscriber;
+
+	/**
 	 * Uses as lock to guard concurrent read/write access to {@link #mDownloads} and write access to
 	 * {@link #mDownloadSchedulerThread}.
 	 * Also uses as lock for the database table of our download scheduling queue, i.e. objects of
@@ -275,6 +283,7 @@ public final class IdentityDownloaderFast implements
 		}
 		
 		mRequestClient = mWoT.getRequestClient();
+		mUSKSubscriber = (mUSKManager != null) ? new FredUSKSubscriber() : null;
 		mLock = controller;
 		mDB = mWoT.getDatabase();
 		mOutputQueue = mWoT.getIdentityFileQueue();
@@ -515,8 +524,7 @@ public final class IdentityDownloaderFast implements
 					assert(false);
 					continue;
 				}
-				r.cancel(mClientContext);
-				mUSKManager.unsubscribeContent(r.getOriginalUSK(), r, true);
+				mUSKSubscriber.unsubscribe(r);
 				++counter;
 			}
 			mDownloads.clear();
@@ -1324,9 +1332,9 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "startDownload() called for: " + i);
 		assert(mWoT.shouldFetchIdentity(i));
 		
-		if(mUSKManager == null) {
+		if(mUSKSubscriber == null) {
 			Logger.warning(this,
-				"startDownload(): mUSKManager == null, not downloading anything! Valid in tests.");
+				"startDownload(): mUSKSubscriber == null, not downloading anything! Valid in tests.");
 			return;
 		}
 		
@@ -1382,33 +1390,88 @@ public final class IdentityDownloaderFast implements
 			throw new RuntimeException(e); // Should not happen: getRequestURI() returns an USK.
 		}
 
-		FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
-		// Because archives can become huge and WoT does not use them, we should disallow them.
-		fetchContext.maxArchiveLevels = 0;
-		fetchContext.maxSplitfileBlockRetries = -1; // retry forever
-		fetchContext.maxNonSplitfileRetries = -1; // retry forever
-		fetchContext.maxOutputLength = XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
-		assert(fetchContext.ignoreUSKDatehints == false); // FIXME: Remove if it doesn't fail.
-
-		// FIXME: IdentityFetcher has always been setting this priority to the polling priority.
-		// Toad likely instructed me to do so and/or saw it due to review of the code.
-		// But now that I had a look at the JavaDoc of subscribeCotent() below it looks like it
-		// could also be the PROGRESS priority, i.e. the priority for retrieving the data once
-		// we're sure an edition exists. Which one is it?!
-		// Bonus TODO: Why does subscribePriority() require specifying a priority, considering
-		// that the USKRetrieverCallback callback interface implementation we're supposed to
-		// pass to it has to implement getPollingPriorityNormal() and
-		// getPollingPriorityProgress() which it could use to obtain the priority?
-		short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
-
 		Logger.normal(this, "startDownload(): Downloading by USK subscription: " + i
 		                  + "; Using URI: " + usk);
 
-		USKRetriever download = mUSKManager.subscribeContent(
-			usk, this, true, fetchContext, fetchPriority, mRequestClient);
+		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, this));
 
 		existingDownload = mDownloads.put(i.getID(), download);
 		assert(existingDownload == null);
+	}
+
+	/**
+	 * Starts and stops USK subscriptions on behalf of {@link IdentityDownloaderFast}.
+	 * 
+	 * Exists to allow unit tests to replace fred's {@link USKManager} with a fake, see
+	 * {@link IdentityDownloaderFast#setUSKSubscriber(USKSubscriber)}.
+	 * The implementation for a real Freenet node is {@link FredUSKSubscriber}. */
+	interface USKSubscriber {
+		/**
+		 * Subscribes to the given USK, starting at its {@link USK#suggestedEdition}, and calls
+		 * {@link USKRetrieverCallback#onFound(USK, long, FetchResult)} upon the given callback for
+		 * every new edition which is found.
+		 * @return The subscription, never null. */
+		USKRetriever subscribe(USK usk, USKRetrieverCallback callback);
+
+		/** Cancels and unsubscribes a subscription which was returned by
+		 *  {@link #subscribe(USK, USKRetrieverCallback)}. */
+		void unsubscribe(USKRetriever retriever);
+	}
+
+	/** {@link USKSubscriber} which uses fred's {@link USKManager}. */
+	private final class FredUSKSubscriber implements USKSubscriber {
+		@Override public USKRetriever subscribe(USK usk, USKRetrieverCallback callback) {
+			FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
+			// Because archives can become huge and WoT does not use them, we should disallow them.
+			fetchContext.maxArchiveLevels = 0;
+			fetchContext.maxSplitfileBlockRetries = -1; // retry forever
+			fetchContext.maxNonSplitfileRetries = -1; // retry forever
+			fetchContext.maxOutputLength = XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
+			assert(fetchContext.ignoreUSKDatehints == false); // FIXME: Remove if it doesn't fail.
+
+			// FIXME: IdentityFetcher has always been setting this priority to the polling priority.
+			// Toad likely instructed me to do so and/or saw it due to review of the code.
+			// But now that I had a look at the JavaDoc of subscribeCotent() below it looks like it
+			// could also be the PROGRESS priority, i.e. the priority for retrieving the data once
+			// we're sure an edition exists. Which one is it?!
+			// Bonus TODO: Why does subscribePriority() require specifying a priority, considering
+			// that the USKRetrieverCallback callback interface implementation we're supposed to
+			// pass to it has to implement getPollingPriorityNormal() and
+			// getPollingPriorityProgress() which it could use to obtain the priority?
+			short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
+
+			return mUSKManager.subscribeContent(
+				usk, callback, true, fetchContext, fetchPriority, mRequestClient);
+		}
+
+		@Override public void unsubscribe(USKRetriever retriever) {
+			retriever.cancel(mClientContext);
+			mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
+		}
+	}
+
+	/**
+	 * ATTENTION: For unit test purposes only!
+	 * 
+	 * Makes this downloader use the given {@link USKSubscriber} instead of fred's
+	 * {@link USKManager}, which is not available in unit tests.
+	 * Must be called before any download has been started. */
+	void setUSKSubscriber(USKSubscriber subscriber) {
+		synchronized(mLock) {
+			if(!mDownloads.isEmpty())
+				throw new IllegalStateException("Downloads were started already!");
+			
+			mUSKSubscriber = subscriber;
+		}
+	}
+
+	/**
+	 * ATTENTION: For unit test purposes only!
+	 * 
+	 * Returns the {@link DownloadScheduler}: As explained at {@link #start()} it is not run
+	 * automatically if there is no Freenet node, so unit tests have to call its run() manually. */
+	Runnable getDownloadScheduler() {
+		return mDownloadScheduler;
 	}
 
 	@Override public short getPollingPriorityNormal() {
@@ -1440,8 +1503,7 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "stopDownload(): URI with edition with which the request was started: "
 			+ retriever.getOriginalUSK());
 		
-		retriever.cancel(mClientContext);
-		mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
+		mUSKSubscriber.unsubscribe(retriever);
 		
 		// We didn't remove() it right at the beginning instead of get() to ensure we can attempt to
 		// stop the download multiple times if something throws at the first attempt.
