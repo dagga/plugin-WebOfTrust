@@ -96,8 +96,7 @@ import freenet.support.io.NativeThread;
  * TODO: Performance: Consider whether it might make sense to use that function in some special
  * cases, e.g. along with restoreOwnIdentity() where we have some confidence that the hint which
  * the user gave us is very likely valid.)
- * 
- * FIXME: Add logging to callbacks and {@link DownloadScheduler#run()} */
+ */
 public final class IdentityDownloaderFast implements
 		IdentityDownloader,
 		Daemon,
@@ -625,6 +624,9 @@ public final class IdentityDownloaderFast implements
 	 * this class when an OwnIdentity starts trusting it.
 	 * See {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} which handles that case. */
 	@Override public void storeStartFetchCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeStartFetchCommandWithoutCommit(" + identity + ")");
+		
 		// While a call to this function as by the interface specification means that an OwnIdentity
 		// wants the Identity to be downloaded indeed we do *not* know whether that desire is due
 		// to a direct Trust value from an OwnIdentity (which is this class' sole target set of
@@ -684,6 +686,9 @@ public final class IdentityDownloaderFast implements
 	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
 	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
 	private void storeStartFetchCommandWithoutCommit_Checked(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeStartFetchCommandWithoutCommit_Checked(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -743,6 +748,9 @@ public final class IdentityDownloaderFast implements
 	 * downloader is not responsible for fetching this Identity anymore!
 	 * {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} handles that case. */
 	@Override public void storeAbortFetchCommandWithoutCommit(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeAbortFetchCommandWithoutCommit(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -813,6 +821,9 @@ public final class IdentityDownloaderFast implements
 	 *   {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} and
 	 *   {@link #storeDeleteOwnIdentityCommandWithoutCommit(OwnIdentity, Identity)}. */
 	private void storeAbortFetchCommandWithoutCommit_Checked(Identity identity) {
+		if(logMINOR)
+			Logger.minor(this, "storeAbortFetchCommandWithoutCommit_Checked(" + identity + ")");
+		
 		DownloadSchedulerCommand c = getQueuedCommand(identity);
 		
 		if(c != null) {
@@ -865,6 +876,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreDeleteOwnIdentityCommand(OwnIdentity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreDeleteOwnIdentityCommand(" + oldIdentity + ")");
+		
 		for(Trust t : mWoT.getGivenTrusts(oldIdentity)) {
 			if(t.getValue() >= 0) {
 				// The trustee could possibly have been eligible for download solely due to having
@@ -905,6 +919,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePostDeleteOwnIdentityCommand(Identity newIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePostDeleteOwnIdentityCommand(" + newIdentity + ")");
+		
 		// The replacement Identity may still be eligible for download if another OwnIdentity trusts
 		// it.
 		if(shouldDownload(newIdentity))
@@ -912,6 +929,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreDeleteIdentityCommand(Identity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreDeleteIdentityCommand(" + oldIdentity + ")");
+		
 		if(oldIdentity instanceof OwnIdentity)
 			storePreDeleteOwnIdentityCommand((OwnIdentity)oldIdentity);
 		else {
@@ -921,6 +941,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePreRestoreOwnIdentityCommand(Identity oldIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePreRestoreOwnIdentityCommand(" + oldIdentity + ")");
+		
 		// The fact that the ID is equal for both the oldIdentity and the upcoming replacement
 		// OwnIdentity means pre-existing DownloadSchedulerCommands will continue to affect the
 		// replacement.
@@ -950,6 +973,9 @@ public final class IdentityDownloaderFast implements
 	}
 
 	@Override public void storePostRestoreOwnIdentityCommand(OwnIdentity newIdentity) {
+		if(logMINOR)
+			Logger.minor(this, "storePostRestoreOwnIdentityCommand(" + newIdentity + ")");
+		
 		// Keep a potentially running download as is so we don't lose fred's progress on polling the
 		// USK.
 		// Notice: When entering the USK for restoring the user may have supplied a higher edition
@@ -987,6 +1013,11 @@ public final class IdentityDownloaderFast implements
 	 *   This callback must hence stop the download by observing Trust removal of OwnIdentitys.
 	 *   (Notice that this is sort of the inverse of the above case.) */
 	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
+		if(logMINOR) {
+			Logger.minor(this,
+				"storeTrustChangedCommandWithoutCommit(" + oldTrust + ", " + newTrust + ")");
+		}
+		
 		// Check whether the Trust change could cause our "download the trustee?" decision to
 		// change, if not return. This is only "maybe" because there may be other Trusts to the
 		// trustee.
@@ -1163,11 +1194,17 @@ public final class IdentityDownloaderFast implements
 		 *  TODO: Code quality: Call it here right away, remove all calls of it next to calls
 		 *  of this function. */
 		@Override protected void storeWithoutCommit() {
+			if(logMINOR)
+				Logger.minor(this, "Storing: " + this);
+			
 			super.storeWithoutCommit();
 		}
 
-		/** Overriden for visibility only. */
+		/** Overriden for visibility and logging. */
 		@Override protected void deleteWithoutCommit() {
+			if(logMINOR)
+				Logger.minor(this, "Deleting: " + this);
+			
 			super.deleteWithoutCommit();
 		}
 	}
@@ -1238,6 +1275,10 @@ public final class IdentityDownloaderFast implements
 					if(logMINOR)
 						Logger.minor(this, "Processing DownloadSchedulerCommands ...");
 					
+					int stopped = 0;
+					int started = 0;
+					int failed = 0;
+					
 					for(StopDownloadCommand c : getQueuedCommands(StopDownloadCommand.class)) {
 						// Have a try/catch block for each individual download to ensure potential
 						// bugs cannot break all processing. (The outer try/catch is still required
@@ -1245,7 +1286,9 @@ public final class IdentityDownloaderFast implements
 						try {
 							stopDownload(c.getID());
 							c.deleteWithoutCommit();
+							++stopped;
 						} catch(RuntimeException | Error e) {
+							++failed;
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
@@ -1263,7 +1306,9 @@ public final class IdentityDownloaderFast implements
 						try {
 							startDownload(c.getIdentity());
 							c.deleteWithoutCommit();
+							++started;
 						} catch(RuntimeException | Error e) {
+							++failed;
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
@@ -1283,6 +1328,12 @@ public final class IdentityDownloaderFast implements
 						assert(testSelf()); // Would fail if interrupted due to unprocessed commands
 					
 					Persistent.checkedCommit(mDB, this);
+					
+					if(stopped != 0 || started != 0 || failed != 0) {
+						Logger.normal(this, "Processed DownloadSchedulerCommands: Stopped " + stopped
+							+ " downloads, started " + started + ", failed " + failed
+							+ ". Running downloads: " + mDownloads.size());
+					}
 				} catch(RuntimeException | Error e) {
 					Persistent.checkedRollback(mDB, this, e);
 					
