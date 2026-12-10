@@ -131,6 +131,9 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 
 		int mUnsubscribeCalls = 0;
 
+		/** If true the next call to {@link #unsubscribe(USKRetriever)} throws. */
+		boolean mFailNextUnsubscribe = false;
+
 		@Override public synchronized USKRetriever subscribe(USK usk,
 				USKRetrieverCallback callback) {
 			
@@ -144,9 +147,13 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		}
 
 		@Override public synchronized void unsubscribe(USKRetriever retriever) {
+			++mUnsubscribeCalls;
+			if(mFailNextUnsubscribe) {
+				mFailNextUnsubscribe = false;
+				throw new RuntimeException("Test");
+			}
 			assertSame(retriever, mRunning.remove(getID(retriever.getOriginalUSK())));
 			retriever.cancel(null);
-			++mUnsubscribeCalls;
 		}
 
 		private static String getID(USK usk) {
@@ -376,6 +383,32 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 			assertTrue(r.isCancelled());
 		
 		// Already terminated, prevent testDatabaseIntegrityAfterTermination() from failing.
+		mWebOfTrust = null;
+	}
+
+	/** If stopping one subscription fails, terminate() must nevertheless stop the others. */
+	@Test public void testTerminateWithFailingUnsubscribe() {
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		runDownloadScheduler();
+		assertEquals(3, fake.mRunning.size());
+		
+		fake.mFailNextUnsubscribe = true;
+		mWebOfTrust.terminate();
+		assertTrue(mWebOfTrust.isTerminated());
+		assertEquals(3, fake.mUnsubscribeCalls);
+		assertEquals(1, fake.mRunning.size());
+		
+		mWebOfTrust = null;
+	}
+
+	/** Without a USKSubscriber, i.e. without a Freenet node, the scheduler cannot start
+	 *  downloads and terminate() has nothing to stop. */
+	@Test public void testTerminateWithoutUSKSubscriber() {
+		runDownloadScheduler();
+		assertEquals(0, statistics().mRunningDownloads);
+		
+		mWebOfTrust.terminate();
+		assertTrue(mWebOfTrust.isTerminated());
 		mWebOfTrust = null;
 	}
 

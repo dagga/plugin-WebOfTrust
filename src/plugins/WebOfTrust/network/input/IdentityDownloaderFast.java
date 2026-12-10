@@ -514,18 +514,21 @@ public final class IdentityDownloaderFast implements
 			USKRetriever[] retrievers
 				= mDownloads.values().toArray(new USKRetriever[mDownloads.size()]);
 			int counter = 0;
+			// mDownloads only contains the non-null return values of USKSubscriber.subscribe(),
+			// see startDownload(). In unit tests mUSKSubscriber is typically null, then
+			// startDownload() doesn't start any downloads so mDownloads is empty.
+			assert(retrievers.length == 0 || mUSKSubscriber != null);
 			for(USKRetriever r : retrievers) {
-				if(r == null) {
-					// fetch(USK) returns null in tests.
-					// FIXME: The above was the case for IdentityFetcher which inspired this
-					// function, IIRC for unit tests. It's not implemented for
-					// IdentityDownloaderFast yet I think. Determine whether it is needed for it.
-					// Remove the assert(false) if yes.
-					assert(false);
-					continue;
+				// Catch failures individually so they don't prevent us from stopping the other
+				// subscriptions: Each one which we don't stop would keep polling the network until
+				// the node is restarted.
+				try {
+					mUSKSubscriber.unsubscribe(r);
+					++counter;
+				} catch(RuntimeException | Error e) {
+					Logger.error(this, "stop(): Failed to stop USK subscription: "
+						+ r.getOriginalUSK(), e);
 				}
-				mUSKSubscriber.unsubscribe(r);
-				++counter;
 			}
 			mDownloads.clear();
 			
