@@ -56,3 +56,36 @@ available). The fixture could not be built:
 So on the rewrite, failures of `FcpGoldenTest` / `SubscriptionWireFormatTest` in the fixture
 setup (`FcpFixture.populate()`) are expected until these are investigated; failures in the
 replies should be compared against the table above.
+
+## Confirmed on the rewrite
+
+Run of the tests on branch `rewrite-merge-next` at 2db8abca (the rewrite with `next` and the
+fixes of batch 1 merged): the fixture is built, all of `FcpGoldenTest` and
+`SubscriptionWireFormatTest.testSynchronization()` pass unchanged, so no golden file of this
+directory differs. The problems of the trial run above are gone (the `assert(false)` of
+`IdentityDownloaderSlow` was removed by batch 1, commit 1a12cfa7).
+
+## Open on the rewrite: `SubscriptionWireFormatTest.testChangeEvents()`
+
+Fails with an `AssertionError` at `SubscriptionManager.java:305` while deploying the events of
+the import of edition 4 of S, before its golden file is compared. Cause, found by logging the
+exception which `sendNotifications()` catches:
+
+- `Trust.startupDatabaseIntegrityTest()` throws "mTrusterTrustListEdition is invalid: 3" when
+  `Persistent.deserialize()` checks the old version of a Trust given by S
+  (`ObjectChangedNotification.getOldObject()`, called by
+  `FCPInterface.sendTrustChangedNotification()`). The deserialization is
+  `assert(deserialized.startupDatabaseIntegrityTestBoolean())`, so it throws an `AssertionError`,
+  which `sendNotifications()` doesn't expect (`assert(e instanceof RuntimeException)`).
+- The old Trust was serialized during the import with its truster S already `Fetched` at
+  edition 4: the rewrite's `XMLTransformer.importIdentity()` calls
+  `identity.onFetchedAndParsedSuccessfully(newEdition)` before importing the trust list. The
+  old Trust has trusterEdition 3, and the integrity test requires it to equal the truster's
+  last fetched edition if the truster is `Fetched`.
+- On `next`, `setEdition(newEdition)` before the trust list import makes the truster
+  `NotFetched` until `onFetched()` after the import, so the integrity test skips the check.
+
+So with assertions enabled (unit tests) an FCP client subscribed to Trusts doesn't get the
+events of a trust list import which changes or removes trusts, and its failure counter grows;
+without assertions the integrity test isn't run and the events are sent. Suspected bug of the
+rewrite, not of the test: the golden file is not updated.
