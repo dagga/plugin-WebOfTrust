@@ -7,6 +7,11 @@ Tests: `ScoreGoldenGraphTest` (T2.1), `ScoreOrderIndependenceTest` (T2.2),
 `ScoreRemoveOwnDistrustTest`, `RandomEventsVsRebuildTest` (T2.3), `RefetchSemanticsTest` (T7.1),
 `SeedIdentitiesTest` (T7.3), all in `test/plugins/WebOfTrust/tnr/`.
 
+On the rewrite branch the golden files of `next` stay unchanged; where the output of the
+rewrite differs it is pinned in a `*.rewrite.txt` file next to it, which the tests use instead
+(see `tnr.GoldenFiles`). The differences were confirmed by running the tests on the rewrite, see
+the section "Confirmed on the rewrite" at the end.
+
 ## Score values: no difference expected
 
 The functions which compute Score values, ranks and capacities are identical on both branches:
@@ -51,9 +56,9 @@ the "distrusted" identity. On `next` with assertions enabled the removal throws 
 `AssertionError`; on the rewrite it silently commits the wrong Scores (see above).
 `ScoreOrderIndependenceTest` works around it (`isOwnDistrust()`).
 
-Also on both branches (`RefetchSemanticsTest`, row "H: 100, O: 0 -> removed"): a capacity change
-from 0 to > 0 caused by a removed trust does not call `markForRefetch()` in the incremental
-computation, only in the full one.
+On `next` (`RefetchSemanticsTest`, row "H: 100, O: 0 -> removed"): a capacity change from 0 to
+> 0 caused by a removed trust does not call `markForRefetch()` in the incremental computation,
+only in the full one. Fixed on the rewrite, see "Confirmed on the rewrite".
 
 ## Refetch semantics: expected difference
 
@@ -74,6 +79,8 @@ The rewrite's behavior looks like the intended one.
 
 ## Seed identities: expected differences
 
+Written before `next` was merged into the rewrite (the seed list is merged now, see
+"Confirmed on the rewrite"):
 `SeedIdentitiesTest` must fail on the rewrite as it is today, which is the purpose of T7.3: the
 rewrite still has the seed list of 2020 (xor at 1531, Toad, Bombe at 19619, zidel, operhiem1)
 instead of the one of `next` (xor at 1615, Bombe at 24098, HieronymusCH, Adilson_Lanpo, ArneBab).
@@ -107,3 +114,39 @@ existing seed if `getNextEditionToFetch() < seed edition` and uses `forceSetEdit
 - The tests set fetch states with the public `Identity.forceSetEdition()` and
   `forceSetCurrentEditionFetchState()`, which exist on both branches; the rewrite's
   `forceSetEdition()` additionally rejects negative editions.
+
+## Confirmed on the rewrite
+
+Run of the tests on branch `rewrite-merge-next` at 2db8abca (the rewrite with `next` and the
+fixes of batch 1 merged). `ScoreGoldenGraphTest`, `ScoreOrderIndependenceTest`,
+`ScoreRemoveOwnDistrustTest` and `RandomEventsVsRebuildTest` pass unchanged, as expected.
+
+### `refetch-semantics.rewrite.txt` (`RefetchSemanticsTest`)
+
+1. **ParsingFailed@3 refetched** (expected above): every row in which `next` shows
+   `fetchState=ParsingFailed rawEdition=2 nextEditionToFetch=3` shows
+   `fetchState=NotFetched rawEdition=2 nextEditionToFetch=2`.
+   `testRefetchOfParsingFailedEdition()` asserts the rewrite's value now.
+2. **Refetch only if the best capacity changes from 0 to > 0** (batch 1, commit 11e3f69d
+   "WebOfTrust: Refetch only if the best capacity changes from 0 to > 0", Mantis 6471):
+   - rows "O: none -> 0" and "O: -50 -> 0" (capacity stays 0): no refetch any more.
+     `next`: NotFetched@7 -> NotFetched@6, Fetched@5 -> NotFetched@5,
+     ParsingFailed@3 -> ParsingFailed@2.
+   - rows "O2: 100, O: 0 -> 100" (capacity 0 -> 40 in O's tree, but already 40 in O2's tree):
+     no refetch any more. `next`: same refetches as above.
+   - row "H: 100, O: 0 -> removed" (capacity 0 -> 16 by removing a trust): the incremental
+     computation now refetches like the full one: NotFetched@7 -> NotFetched@6,
+     Fetched@5 -> NotFetched@5, ParsingFailed@3 -> NotFetched@2. `next` (incremental):
+     unchanged NotFetched@7, Fetched@5 and ParsingFailed@3. The test
+     `testCapacityIncreaseByRemovedTrustDoesNotRefetch()` of `next` is called
+     `testCapacityIncreaseByRemovedTrustRefetches()` on the rewrite and asserts
+     `fetchState=NotFetched rawEdition=5 nextEditionToFetch=5` for the incremental computation
+     (`next`: `fetchState=Fetched rawEdition=5 nextEditionToFetch=6`).
+
+### `seeds/existing-seeds-after.rewrite.txt` (`SeedIdentitiesTest.testUpdateExistingSeeds`)
+
+3. **Seed Fetched at the edition before the one of the list** (expected above): xor stays
+   `Fetched@1614` (`next`: `NotFetched@1615`). All other seed files are identical: the seed
+   list of `next` was merged into the rewrite. Batch 1 (commit 2607756e
+   "WebOfTrust.createSeedIdentities(): Notify the IdentityDownloaders of raised seed editions")
+   does not change the dump, it only notifies the downloaders.

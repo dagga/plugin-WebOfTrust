@@ -40,7 +40,13 @@ import plugins.WebOfTrust.exceptions.UnknownIdentityException;
  * (Identity.setNewEditionHint()). Unknown trustees are only created if bestCapacity > 0, with the
  * hint max(hint, 0) by the Identity constructor - regardless of bestScore.
  * The rewrite branch has different rules, see
- * test/fixtures/hints/EXPECTED-DIFFERENCES-rewrite.md.
+ * test/fixtures/hints/EXPECTED-DIFFERENCES-rewrite.md. Its output is pinned in the
+ * hints/*.rewrite.txt files: the import does not change Identity.getLatestEditionHint() and
+ * stores no IdentityFetcher commands there, it passes the hints as EditionHint objects to the
+ * IdentityDownloaders, which these golden files do not show. XMLTransformerTrustListImportTest
+ * and IdentityDownloaderSlowTest test some of the rewrite's rules (hints of -1, hints about
+ * OwnIdentitys, sources losing their capacity); the acceptance of hints of a truster with
+ * bestScore &lt;= 0 and bestCapacity &gt; 0 is not tested there.
  *
  * Each case uses a fresh database. */
 public final class EditionHintImportTest extends AbstractJUnit4BaseTest {

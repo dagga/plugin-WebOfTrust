@@ -32,25 +32,29 @@ import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
  * initial fetch states x trust changes x Score computation modes (incremental and full) in
  * test/fixtures/scores/refetch-semantics.txt.
  *
- * Observations on "next":
+ * Observations on "next" (golden file refetch-semantics.txt):
  * - markForRefetch() is called whenever WoT starts fetching an identity, also if its capacity
  *   stays 0 (e.g. "O: none -> 0"), and then decreases a NotFetched edition: NotFetched@7 becomes
  *   NotFetched@6, edition 6 is downloaded again. (Known, see the TODO "Figure out if this is
  *   necessary" in WebOfTrust.updateScoresAfterDistrustWithoutCommit().)
- * - CURRENT BEHAVIOUR, looks like a bug: markForRefetch() on a ParsingFailed edition only
- *   decreases the edition and keeps ParsingFailed: ParsingFailed@3 becomes ParsingFailed@2, so the
- *   edition 2 which was imported is now marked as unparseable, and the fetcher downloads the
- *   unparseable edition 3 again instead of edition 2 whose trust list should be imported.
- *   See {@link #testRefetchOfParsingFailedEdition()}.
- * - CURRENT BEHAVIOUR, looks like a bug: Row "H: 100, O: 0 -> removed": the capacity changes
- *   from 0 to 16, the full computation marks the edition for refetch, the incremental computation
- *   (updateScoresAfterDistrustWithoutCommit(), used for all removed trusts) does not. It only
- *   calls markForRefetch() if shouldFetchIdentity() changes, which it doesn't as the Score was 0
- *   before. See {@link #testCapacityIncreaseByRemovedTrustDoesNotRefetch()}.
+ * - markForRefetch() on a ParsingFailed edition only decreases the edition and keeps
+ *   ParsingFailed: ParsingFailed@3 becomes ParsingFailed@2, so the edition 2 which was imported
+ *   is now marked as unparseable, and the fetcher downloads the unparseable edition 3 again
+ *   instead of edition 2 whose trust list should be imported.
+ * - Row "H: 100, O: 0 -> removed": the capacity changes from 0 to 16, the full computation marks
+ *   the edition for refetch, the incremental computation (updateScoresAfterDistrustWithoutCommit(),
+ *   used for all removed trusts) does not.
  *
- * Expected difference on the rewrite: markForRefetch() of a ParsingFailed edition decreases the
- * edition and sets NotFetched there: ParsingFailed@3 becomes NotFetched@2, next edition to fetch
- * 2, where "next" has ParsingFailed@2 and next edition to fetch 3. */
+ * Behavior of the IdentityFetcher rewrite branch, pinned in refetch-semantics.rewrite.txt, see
+ * test/fixtures/scores/EXPECTED-DIFFERENCES-rewrite.md:
+ * - markForRefetch() of a ParsingFailed edition decreases the edition and sets NotFetched:
+ *   ParsingFailed@3 becomes NotFetched@2, next edition to fetch 2.
+ *   See {@link #testRefetchOfParsingFailedEdition()}.
+ * - An identity is refetched only if its best capacity, i.e. its highest capacity in the trust
+ *   trees of all OwnIdentitys, changes from 0 to &gt; 0 (Mantis 6471): no refetch if the capacity
+ *   stays 0 ("O: none -> 0") or if another tree gave it capacity already ("O2: 100, O: 0 -> 100").
+ * - Both the incremental and the full computation refetch upon "H: 100, O: 0 -> removed".
+ *   See {@link #testCapacityIncreaseByRemovedTrustRefetches()}. */
 public final class RefetchSemanticsTest extends AbstractJUnit4BaseTest {
 
 	private WebOfTrust mWoT;
@@ -223,22 +227,22 @@ public final class RefetchSemanticsTest extends AbstractJUnit4BaseTest {
 	@Test public void testRefetchOfParsingFailedEdition() throws Exception {
 		sCurrent = this;
 		String result = run(ownChange(0, 100), FetchState.ParsingFailed, 3, false);
-		// CURRENT BEHAVIOUR, looks like a bug: see class JavaDoc. The rewrite branch yields
-		// "0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2".
+		// Branch "next" yields "0 -> 40 | fetchState=ParsingFailed rawEdition=2
+		// nextEditionToFetch=3", which marks the imported edition 2 as unparseable.
 		assertEquals(
-			"0 -> 40 | fetchState=ParsingFailed rawEdition=2 nextEditionToFetch=3", result);
+			"0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2", result);
 	}
 
 	/** See the class JavaDoc. */
-	@Test public void testCapacityIncreaseByRemovedTrustDoesNotRefetch() throws Exception {
+	@Test public void testCapacityIncreaseByRemovedTrustRefetches() throws Exception {
 		sCurrent = this;
 		Transition t = TRANSITIONS.get(12);
 		assertEquals("H: 100, O: 0 -> removed (capacity 0 -> 16)", t.name);
 		String incremental = run(t, FetchState.Fetched, 5, false);
 		String full = run(t, FetchState.Fetched, 5, true);
-		// CURRENT BEHAVIOUR, looks like a bug: the incremental computation should also refetch,
-		// as WoTTest.testRefetchDueToCapacityChange() requires for the other code paths.
-		assertEquals("0 -> 16 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6",
+		// On branch "next" the incremental computation does not refetch: "0 -> 16 |
+		// fetchState=Fetched rawEdition=5 nextEditionToFetch=6".
+		assertEquals("0 -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5",
 			incremental);
 		assertEquals("0 -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5", full);
 	}
