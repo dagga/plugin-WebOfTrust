@@ -11,7 +11,6 @@ import plugins.WebOfTrust.IdentityFileQueue;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent.NeedsTransaction;
 import plugins.WebOfTrust.Score;
-import plugins.WebOfTrust.SubscriptionManager;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.XMLTransformer;
@@ -69,9 +68,23 @@ import freenet.keys.FreenetURI;
  * TODO: Code quality: Review the whole of class {@link IdentityFetcher}, which is the reference
  * implementation of Identity downloading we had before this one, for any important JavaDoc and add
  * it to this interface.
- * 
- * FIXME: Once all FIXMEs here are finished review call hierarchy of all callbacks once more for
- * whether they're being called in the correct places. */
+ *
+ * Which callbacks tell implementations what to download:
+ * - The Score computation of {@link WebOfTrust} calls, once it has finished changing the
+ *   {@link Score}s, for each {@link Identity} whose Scores it changed:
+ *   {@link #storeAbortFetchCommandWithoutCommit(Identity)} if
+ *   {@link WebOfTrust#shouldFetchIdentity(Identity)} changed to false,
+ *   {@link #storeStartFetchCommandWithoutCommit(Identity)} if it changed to true,
+ *   {@link #storeRefetchCommandWithoutCommit(Identity)} if {@link Identity#markForRefetch()} was
+ *   called, and then {@link #storeScoresChangedCommandWithoutCommit(Identity)}.
+ *   Implementations whose decision depends on more than shouldFetchIdentity(), e.g. on the rank or
+ *   capacity of the Identity, can and must use the latter to adjust it.
+ * - Creating, deleting and restoring {@link OwnIdentity}s, and deleting Identitys, have callbacks
+ *   of their own.
+ * - {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} is not needed by any
+ *   implementation as of now, see its JavaDoc.
+ * - Whether the implementations obey their own rules about what to download given the current
+ *   Score database is tested by {@link #selfTest(Identity)}. */
 public interface IdentityDownloader extends Daemon {
 
 	/**
@@ -150,6 +163,9 @@ public interface IdentityDownloader extends Daemon {
 	 * - stop downloading of any Identitys who aren't eligible for download anymore because
 	 *   they were eligible solely due to one of the to-be-deleted Scores (see the JavaDoc of
 	 *   {@link Score} for when Scores justify downloading an Identity).
+	 *   Implementations may instead rely on the Score change callbacks which WoT calls for the
+	 *   recipients of the deleted Scores after {@link #storePostDeleteOwnIdentityCommand(
+	 *   Identity)}.
 	 * - stop downloading the oldIdentity (if it was eligible for download due to having received
 	 *   a self-assigned Score, see {@link WebOfTrust#initTrustTreeWithoutCommit(OwnIdentity}).
 	 * 
@@ -180,10 +196,22 @@ public interface IdentityDownloader extends Daemon {
 	 *   {@link Identity} object has been stored.
 	 * - the {@link Trust} and {@link Score} database has been fully updated to reflect the
 	 *   necessary changes.
-	 * 
-	 * FIXME: {@link #storePreDeleteOwnIdentityCommand(OwnIdentity)} documents more of the duties
-	 * of this callback, should be documented here as well.
-	 * 
+	 *
+	 * Implementations have to:
+	 * - start the download of the newIdentity if it is eligible for download, e.g. because a
+	 *   different OwnIdentity trusts it. {@link #storePreDeleteOwnIdentityCommand(OwnIdentity)} had
+	 *   to stop the download of the oldIdentity, and the newIdentity has the same ID.
+	 * - recreate any of their objects which point to the newIdentity and which they had deleted in
+	 *   storePreDeleteOwnIdentityCommand() because they pointed to the oldIdentity, if they are
+	 *   still valid: E.g. {@link EditionHint}s which the newIdentity gives by its {@link Trust}s
+	 *   or receives from others.
+	 *
+	 * After this callback WoT calls the Score change callbacks for the recipients of the deleted
+	 * {@link WebOfTrust#getGivenScores(OwnIdentity)} of the oldIdentity, as described at the
+	 * class level JavaDoc, i.e. {@link #storeAbortFetchCommandWithoutCommit(Identity)} for those
+	 * which are not eligible for download anymore, and
+	 * {@link #storeScoresChangedCommandWithoutCommit(Identity)} for all of them.
+	 *
 	 * Synchronization:
 	 * This function is guaranteed to be called while the following locks are being held in the
 	 * given order:
@@ -218,6 +246,8 @@ public interface IdentityDownloader extends Daemon {
 	 * - stop downloading of any Identitys who aren't eligible for download anymore because
 	 *   they were eligible solely due to one of the to-be-deleted Scores (see the JavaDoc of
 	 *   {@link Score} for when Scores justify downloading an Identity).
+	 *   Implementations may instead rely on the Score change callbacks which WoT calls for the
+	 *   recipients of the deleted Scores once the Identity is deleted.
 	 * - stop downloading the oldIdentity.
 	 * 
 	 * ATTENTION: Identitys which had received a Score from the oldIdentity may still be eligible
@@ -325,9 +355,13 @@ public interface IdentityDownloader extends Daemon {
 	 *   function is called and thus can be used by it.
 	 * - when an OwnIdentity is created (but not when it is deleted/restored, see the other
 	 *   callbacks for that).
-	 * - May also be called to notify the IdentityDownloader about a changed
-	 *   {@link Identity#getNextEditionToFetch()} (e.g. due to  {@link Identity#markForRefetch()})
-	 *   even if the Identity was already eligible for fetching before.
+	 * - May also be called for an Identity which was already eligible for fetching before, to
+	 *   notify the IdentityDownloader that {@link Identity#getNextEditionToFetch()} was increased
+	 *   by something else than a download, e.g. by WebOfTrust.createSeedIdentities() for an
+	 *   updated seed identity. Implementations must thus be idempotent, and may discard what they
+	 *   know about editions below the new one.
+	 *   For a decreased edition, i.e. {@link Identity#markForRefetch()},
+	 *   {@link #storeRefetchCommandWithoutCommit(Identity)} is called instead.
 	 * 
 	 * Synchronization:
 	 * This function is guaranteed to be called while the following locks are being held in the
@@ -356,52 +390,99 @@ public interface IdentityDownloader extends Daemon {
 	void storeAbortFetchCommandWithoutCommit(Identity identity);
 
 	/**
-	 * Called under almost the same circumstances as
-	 * {@link SubscriptionManager#storeTrustChangedNotificationWithoutCommit()} except for the
-	 * following differences:
+	 * Called by the Score computation of {@link WebOfTrust} if it has called
+	 * {@link Identity#markForRefetch()} on an {@link Identity} which was eligible for fetching
+	 * before and still is, i.e. {@link WebOfTrust#shouldFetchIdentity(Identity)} did not change.
+	 * (If it changed from false to true {@link #storeStartFetchCommandWithoutCommit(Identity)} is
+	 * called instead, it must use the current {@link Identity#getNextEditionToFetch()} anyway.)
 	 * 
-	 * - The {@link Trust} *and* {@link Score} database is guaranteed to be up to date when this
-	 *   function is called and thus can be used by it.
-	 *   Especially the Score database shall already have been updated to reflect the changes due to
-	 *   the changed Trust.
-	 *   The SubscriptionManager's callback is called before the Score database is updated because:
-	 *   Its job is to deploy events to clients in the order they occurred, and if the Score events
-	 *   were deployed before the Trust events then clients couldn't see the cause of the Score 
-	 *   events before their effect which logically doesn't make sense.
-	 *   However the existing implementation of this callback here don't care about this, and in
-	 *   fact it does need the Scores, so this difference is hereby required.
+	 * markForRefetch() is called if the best capacity of the Identity among all
+	 * {@link OwnIdentity}s changed from 0 to &gt; 0, i.e. if it became allowed to introduce other
+	 * Identitys by its trust list. It decreases the {@link Identity#getNextEditionToFetch()} to the
+	 * {@link Identity#getLastFetchedEdition()} (unless that edition was not fetched yet) to have
+	 * the latest trust list imported again: It was imported while the Identity had no capacity, so
+	 * its trustees were not created.
 	 * 
-	 * - Is not called for all changes to attributes of the Trust but will only be called upon:
-	 *   * {@link Trust#getValue()} changes.
-	 *   * a Trust is created or deleted.
+	 * Implementations have to ensure that the edition getNextEditionToFetch() is downloaded
+	 * again, or a newer one, even if they had downloaded it already, e.g. by restarting a running
+	 * download which is past that edition. They may keep a running download if it has found a
+	 * newer edition meanwhile, i.e. if {@link Identity#getCurrentEditionFetchState()} is not
+	 * {@link Identity.FetchState#NotFetched} anymore when they process the command: Importing the
+	 * newer trust list serves the purpose of markForRefetch() just as well.
 	 * 
-	 * - Is NOT called if the {@link Trust#getTruster()} / {@link Trust#getTrustee()} is deleted,
-	 *   {@link #storePreDeleteIdentityCommand(Identity)} is called for that case.
-	 *   For the truster / trustee changing their type due to deleting / restoring an
-	 *   {@link OwnIdentity} there are also separate callbacks.
+	 * Never called for an {@link OwnIdentity}, see https://bugs.freenetproject.org/view.php?id=6475
+	 * 
+	 * The {@link Trust} and {@link Score} database is guaranteed to be up to date when this
+	 * function is called and thus can be used by it.
+	 * 
+	 * Synchronization:
+	 * This function is guaranteed to be called while the following locks are being held in the
+	 * given order:
+	 * synchronized(Instance of WebOfTrust)
+	 * synchronized(WebOfTrust.getIdentityDownloaderController())
+	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase())) */
+	void storeRefetchCommandWithoutCommit(Identity identity);
+
+	/**
+	 * Called by the Score computation of {@link WebOfTrust} once it has finished changing the
+	 * {@link Score}s, for every {@link Identity} of which it has changed, created or deleted at
+	 * least one Score, and which still exists. It is called after
+	 * {@link #storeAbortFetchCommandWithoutCommit(Identity)},
+	 * {@link #storeStartFetchCommandWithoutCommit(Identity)} and
+	 * {@link #storeRefetchCommandWithoutCommit(Identity)}, if any of those is called for the
+	 * Identity, so implementations can ignore it if those already told them all they need.
+	 * 
+	 * It exists for implementations which decide what to download by more than
+	 * {@link WebOfTrust#shouldFetchIdentity(Identity)}, which the other callbacks are about:
+	 * - IdentityDownloaderFast only downloads Identitys which are directly trusted by an
+	 *   {@link OwnIdentity}, i.e. whose rank is 1. The rank can change while shouldFetchIdentity()
+	 *   stays true.
+	 * - IdentityDownloaderSlow only accepts {@link EditionHint}s of Identitys whose capacity is
+	 *   high enough. The capacity can drop to 0 while shouldFetchIdentity() stays true.
+	 * 
+	 * In opposite to {@link #storeTrustChangedCommandWithoutCommit(Trust, Trust)} this is
+	 * guaranteed to be called when the Score database is valid: WoT may defer the Score
+	 * computation of a changed {@link Trust}, e.g. while a trust list is imported, and then only
+	 * this callback is called with valid Scores for the Identitys which are affected by the Trust.
+	 * 
+	 * Not called for Score changes caused by creating, deleting and restoring OwnIdentitys, which
+	 * have callbacks of their own, except for the Scores which a deleted OwnIdentity had given,
+	 * see {@link #storePostDeleteOwnIdentityCommand(Identity)}.
+	 * 
+	 * Synchronization:
+	 * This function is guaranteed to be called while the following locks are being held in the
+	 * given order:
+	 * synchronized(Instance of WebOfTrust)
+	 * synchronized(WebOfTrust.getIdentityDownloaderController())
+	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase())) */
+	void storeScoresChangedCommandWithoutCommit(Identity identity);
+
+	/**
+	 * Called by {@link WebOfTrust} when a {@link Trust} is created or deleted or its
+	 * {@link Trust#getValue()} changes, after the {@link Score} computation for it, which may
+	 * however have been deferred: While a trust list is imported, e.g. by
+	 * WebOfTrust.createOwnIdentity() for the Trusts to the seed identities, the Scores are only
+	 * computed once all Trusts are stored, so the Score database is NOT guaranteed to be up to
+	 * date when this is called.
+	 * 
+	 * Is NOT called if the {@link Trust#getTruster()} / {@link Trust#getTrustee()} is deleted,
+	 * {@link #storePreDeleteIdentityCommand(Identity)} is called for that case.
+	 * For the truster / trustee changing their type due to deleting / restoring an
+	 * {@link OwnIdentity} there are also separate callbacks.
 	 * 
 	 * ATTENTION: The passed {@link Trust} objects may be {@link Trust#clone()}s of the original
-	 * objects. Hence when you want to do database queries using e.g. them, their
-	 * {@link Trust#getTruster()} or {@link Trust#getTrustee()} you need to first re-query those
-	 * objects from the database by their ID as the clones are unknown to the database.
-	 * FIXME: Review implementations of this function for whether they are safe w.r.t. this.
-	 * Alternatively, if {@link WebOfTrust#deleteWithoutCommit(Identity)} is the only function which
-	 * passes a clone for newTrust, consider to change it to not call this callback as suggested by
-	 * the comments there, and relax the "ATTENTION" to only be about oldTrust (which usually always
-	 * be a clone because it represents a historical state).
-	 * EDIT: The above FIXME was written before the case of truster/trustee changing their class
-	 * between OwnIdentity and Identity was moved to separate callbacks, which also includes
-	 * deleteWithoutCommit(Identity). Thus what it assumes about deleteWithoutCommit() likely
-	 * doesn't apply anymore.
+	 * objects, oldTrust always is. Hence when you want to do database queries using e.g. them,
+	 * their {@link Trust#getTruster()} or {@link Trust#getTrustee()} you need to first re-query
+	 * those objects from the database by their ID as the clones are unknown to the database.
 	 * 
-	 * FIXME: It might make sense to change the JavaDoc of this callback here to not compare it
-	 * to SubscriptionManager's callback anymore as the set of differences has already become too
-	 * large.
-	 * 
-	 * FIXME: Rename to storeOwnTrustChanged...(), make callers only call it for Trusts where
-	 * the truster is an OwnIdentity.
-	 * They currently are the only ones which IdentityDownloaderFast is interested in, and it likely
-	 * will stay as is for a long time.
+	 * No implementation uses this callback as of now: IdentityDownloaderFast, which used it to
+	 * notice changes of the Trusts of OwnIdentitys, uses
+	 * {@link #storeScoresChangedCommandWithoutCommit(Identity)} instead as that is called when the
+	 * Score database is valid. (Deciding on the Trust alone was wrong, e.g. an OwnIdentity whose
+	 * trust tree was not initialized does not give Scores to its trustees, and deciding on the
+	 * Scores here was wrong as they may not have been computed yet.)
+	 * TODO: Code quality: Remove this callback, and its calls in WebOfTrust.setTrustWithoutCommit()
+	 * and WebOfTrust.removeTrustWithoutCommit(), unless a new implementation needs it.
 	 * 
 	 * Synchronization:
 	 * This function is guaranteed to be called while the following locks are being held in the
@@ -451,8 +532,15 @@ public interface IdentityDownloader extends Daemon {
 	 * {@link Identity} from the {@link IdentityFileQueue} (which has been added to the queue by an
 	 * IdentityDownloader before).  
 	 * The edition can be obtained from {@link Identity#getLastFetchedEdition()}.
-	 * FIXME: What about OwnIdentitys, should the IdentityInserter call it so we don't download
-	 * their editions after upload?
+	 * FIXME: The IdentityInserter should call this for an {@link OwnIdentity} after
+	 * OwnIdentity.onInserted() has marked the inserted edition as fetched: IdentityDownloaderFast
+	 * subscribes to the USKs of OwnIdentitys (for restoreOwnIdentity()) and thus downloads every
+	 * inserted edition, which the XMLTransformer then ignores as it is fetched already - that is
+	 * harmless. But {@link EditionHint}s about an OwnIdentity which were stored while it was being
+	 * restored are only deleted by this callback, so a hint for an edition which is inserted
+	 * later stays in the download queue of IdentityDownloaderSlow, which then downloads the
+	 * edition needlessly, and fails the assert() in IdentityDownloaderSlow.run() which checks
+	 * that hints are only stored for editions above the last fetched one.
 	 * 
 	 * The {@link IdentityDownloader} interface JavaDoc requires IdentityDownloader implementations
 	 * as a whole to be safe against loss of the output {@link IdentityFileQueue} upon restarts of
@@ -490,17 +578,40 @@ public interface IdentityDownloader extends Daemon {
 	/**
 	 * ATTENTION: For debugging purposes only.
 	 * 
-	 * Returns the effective state of whether the downloader will download an {@link Identity}
-	 * = returns what was last instructed to this downloader using all the callbacks in this
-	 * interface.
-	 *
+	 * Tests whether the state of this downloader about the given {@link Identity} is consistent
+	 * with its own rules of what to download given the current {@link Trust} and {@link Score}
+	 * database, considering the commands which it has stored but not processed yet as processed.
+	 * E.g. whether it is downloading an Identity which it shouldn't download, or whether it is not
+	 * downloading one which it should.
+	 * Each implementation decides on its own what it can test, as not every implementation
+	 * downloads every Identity. Implementations should log the reason if they return false.
+	 * 
+	 * Called by WebOfTrust.computeAllScoresWithoutCommit() for every Identity once it has computed
+	 * all Scores and called the Score change callbacks, i.e. when the state of the downloaders
+	 * should be up to date. If this returns false, the Score computation (or whoever else changed
+	 * what should be downloaded) forgot to call the callbacks, or the downloader did not process
+	 * them correctly. WoT then calls {@link #storeStartFetchCommandWithoutCommit(Identity)} or
+	 * {@link #storeAbortFetchCommandWithoutCommit(Identity)}, and
+	 * {@link #storeScoresChangedCommandWithoutCommit(Identity)}, to repair it.
+	 * 
+	 * This replaces the former function getShouldFetchState(), which returned whether a
+	 * downloader would download the Identity and was compared to
+	 * {@link WebOfTrust#shouldFetchIdentity(Identity)} by the caller: That could not detect missing
+	 * downloads as IdentityDownloaderSlow had to return true for every eligible Identity, and it
+	 * could not detect an IdentityDownloaderFast download of an Identity which only
+	 * IdentityDownloaderSlow should download.
+	 * 
+	 * Must not change anything.
+	 * 
 	 * Synchronization:
 	 * This function is guaranteed to be called while the following locks are being held in the
 	 * given order:
 	 * synchronized(Instance of WebOfTrust)
 	 * synchronized(WebOfTrust.getIdentityDownloaderController())
-	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase())) */
-	boolean getShouldFetchState(Identity identity);
+	 * synchronized(Persistent.transactionLock(WebOfTrust.getDatabase()))
+	 * 
+	 * @return False if an inconsistency was found. */
+	boolean selfTest(Identity identity);
 
 	/**
 	 * ATTENTION: For debugging purposes only.

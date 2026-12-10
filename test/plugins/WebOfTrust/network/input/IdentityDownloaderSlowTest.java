@@ -860,10 +860,12 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertNoErrorsLogged();
 	}
 
-	/** If the source of a hint loses its capacity while it stays eligible for download, WoT does
-	 *  not call any callback. Its hints must not be downloaded anymore as their source isn't
-	 *  allowed to give hints, see {@link IdentityDownloaderSlow#shouldAcceptHintsOf(Identity)}.
-	 *  run() used to fail an assert() then, and the database integrity test failed. */
+	/** If the source of a hint loses its capacity while it stays eligible for download, its
+	 *  hints must not be downloaded anymore as their source isn't allowed to give hints, see
+	 *  {@link IdentityDownloaderSlow#shouldAcceptHintsOf(Identity)}. WoT tells us by
+	 *  {@link IdentityDownloaderSlow#storeScoresChangedCommandWithoutCommit(Identity)}.
+	 *  (Before that callback existed WoT didn't call any callback, and run() used to fail an
+	 *  assert() then, and the database integrity test failed.) */
 	@Test public void testSourceLosesCapacity() throws Exception {
 		// B stays eligible thanks to A2, which gives no hint for it.
 		new IdentityXml("A", true).trust(URI_B, 3, 100, "").importAs(mWoT, URI_A, 1);
@@ -877,10 +879,12 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertTrue(mWoT.shouldFetchIdentity(identity(URI_A)));
 		assertTrue(mWoT.shouldFetchIdentity(identity(URI_B)));
 		
-		// The next run() of the download scheduler deletes the hint and cancels its download.
-		mSlow.run();
+		// The hint is deleted and its download cancelled right away.
+		assertEquals(list(), queue());
 		assertEquals(list(), runningFetches());
 		assertTrue(fetchOf(URI_B, 3).mCancelled);
+		mSlow.run();
+		assertEquals(list(), runningFetches());
 		assertEquals(list(), queue());
 		assertNoErrorsLogged();
 	}
