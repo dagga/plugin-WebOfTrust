@@ -4704,13 +4704,18 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Synchronization: Same as the Score computation which uses it. */
 	private final class TreeScoreCache {
 		final OwnIdentity treeOwner;
+		
+		/** The received Trusts of the identities, may be shared with the caches of other trust
+		 *  trees. */
+		final ReceivedTrustsCache receivedTrusts;
 
 		/** Key = {@link Identity#getID()} of the trustee of the Score, value = the Score, null
 		 *  if the trustee has no Score in the tree. */
 		private final HashMap<String, Score> mScores = new HashMap<>();
 
-		TreeScoreCache(OwnIdentity treeOwner) {
+		TreeScoreCache(OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
 			this.treeOwner = treeOwner;
+			this.receivedTrusts = receivedTrusts;
 		}
 
 		/** @return Same as {@link WebOfTrust#getScore(OwnIdentity, Identity)} with
@@ -4735,6 +4740,55 @@ public final class WebOfTrust extends WebOfTrustInterface
 			assert(score.getTruster() == treeOwner);
 			assert(score.getTrustee() == trustee);
 			mScores.put(trustee.getID(), score);
+		}
+	}
+
+	/**
+	 * In-memory cache of the received {@link Trust}s of identities, for the incremental Score
+	 * computation: It computes the Score of a popular identity again each time one of its
+	 * trusters changes, and on the real network an identity receives up to 19,000 trusts, so
+	 * without the cache it would read them from the database each time, see GitHub issue #35.
+	 * 
+	 * It only keeps the trusters and the values, in the order of
+	 * {@link WebOfTrust#getReceivedTrusts(Identity)}. It is only valid as long as no Trust is
+	 * created, changed or deleted. Thus, use a new one for each computation.
+	 * 
+	 * Synchronization: Same as the Score computation which uses it. */
+	private final class ReceivedTrustsCache {
+		/** Key = {@link Identity#getID()} of the trustee. */
+		private final HashMap<String, ReceivedTrusts> mTrusts = new HashMap<>();
+		
+		/** @return The Trusts which the given identity has received. */
+		ReceivedTrusts get(Identity trustee) {
+			final String trusteeID = trustee.getID();
+			ReceivedTrusts result = mTrusts.get(trusteeID);
+			if(result == null) {
+				final ObjectSet<Trust> trusts = getReceivedTrusts(trustee);
+				final Identity[] trusters = new Identity[trusts.size()];
+				final byte[] values = new byte[trusters.length];
+				int i = 0;
+				for(Trust trust : trusts) {
+					trusters[i] = trust.getTruster();
+					values[i] = trust.getValue();
+					++i;
+				}
+				assert(i == trusters.length);
+				result = new ReceivedTrusts(trusters, values);
+				mTrusts.put(trusteeID, result);
+			}
+			return result;
+		}
+	}
+
+	/** The received {@link Trust}s of an identity, see {@link ReceivedTrustsCache}: The Trust at
+	 *  index i was given by trusters[i] and has the value values[i]. */
+	private static final class ReceivedTrusts {
+		final Identity[] trusters;
+		final byte[] values;
+		
+		ReceivedTrusts(Identity[] trusters, byte[] values) {
+			this.trusters = trusters;
+			this.values = values;
 		}
 	}
 
@@ -4800,18 +4854,20 @@ public final class WebOfTrust extends WebOfTrustInterface
 			value = 0;
 			rank = -1;
 
-			for(Trust trust : getReceivedTrusts(trustee)) {
-				final Score trusterScore = scores.get(trust.getTruster());
+			final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
+			for(int i = 0; i < trusts.trusters.length; ++i) {
+				final Score trusterScore = scores.get(trusts.trusters[i]);
 				if(trusterScore == null)
 					continue;
-
+				
+				final byte trustValue = trusts.values[i];
 				final int trusterCapacity = trusterScore.getCapacity();
-				value += (trust.getValue() * trusterCapacity) / 100;
-
+				value += (trustValue * trusterCapacity) / 100;
+				
 				if(trusterCapacity != 0) { // If the truster has no capacity, he can't give his rank
 					// A truster only gives his rank to a trustee if he has assigned a strictly
 					// positive trust value
-					if(trust.getValue() > 0) {
+					if(trustValue > 0) {
 						// We give the rank to the trustee if it is better than its current rank or
 						// he has no rank yet.
 						if(rank == -1 || trusterScore.getRank() < rank)
@@ -4858,10 +4914,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 		} catch(NotTrustedException e) { }
 
 		int value = 0;
-		for(Trust trust : getReceivedTrusts(trustee)) {
-			final Score trusterScore = scores.get(trust.getTruster());
+		final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
+		for(int i = 0; i < trusts.trusters.length; ++i) {
+			final Score trusterScore = scores.get(trusts.trusters[i]);
 			if(trusterScore != null)
-				value += ( trust.getValue() * trusterScore.getCapacity() ) / 100;
+				value += ( trusts.values[i] * trusterScore.getCapacity() ) / 100;
 		}
 		return value;
 	}
@@ -5102,8 +5159,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// fetcher demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
 			// storeFetchCommandsAfterScoreChangesWithoutCommit().
 			
+			// The walk below does not change Trusts, so all trust trees can share it.
+			final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
+			
 			for(OwnIdentity treeOwner : getAllOwnIdentities()) {
-				final TreeScoreCache scores = new TreeScoreCache(treeOwner);
+				final TreeScoreCache scores = new TreeScoreCache(treeOwner, receivedTrusts);
 
 				// If the truster has no rank or capacity in the tree owner's view then we don't
 				// need to update the trustee's score.
@@ -5350,14 +5410,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// of a popular truster would be queried once for each of its trustees, see
 		// GitHub issue #35.
 		final HashMap<String, TreeScoreCache> scoreCaches = new HashMap<>();
-		
+		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
+
 		int scoresAffectedByTrustChange = 0;
 		// Normally, we might have to check whether a new Score has to be created due to the changed
 		// trust value - but updateRanksAfterDistrustWithoutCommit() did this already.
 		for(Score score : getScores(distrusted)) {
 			Score oldScore = score.clone();
 			score.setValue(computeScoreValue(
-				getTreeScoreCache(scoreCaches, score.getTruster()), distrusted));
+				getTreeScoreCache(scoreCaches, score.getTruster(), receivedTrusts), distrusted));
 			score.storeWithoutCommit();
 			
 			String id = score.getID();
@@ -5406,7 +5467,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 				if(!scoresWithUpdatedValue.add(scoreID.toString()))
 					continue;
 				
-				final TreeScoreCache scores = getTreeScoreCache(scoreCaches, treeOwner);
+				final TreeScoreCache scores
+					= getTreeScoreCache(scoreCaches, treeOwner, receivedTrusts);
 				final Score score = scores.get(trustReceiver);
 				if(score == null) {
 					// No need to create it: updateRanksAfterDistrustWithoutCommit() has already
@@ -5530,11 +5592,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 	/** @return The cache of the trust tree of the given OwnIdentity from the given map of caches,
 	 *      created if it doesn't exist yet. Key of the map = {@link OwnIdentity#getID()}. */
 	private TreeScoreCache getTreeScoreCache(HashMap<String, TreeScoreCache> caches,
-			OwnIdentity treeOwner) {
+			OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
 		
 		TreeScoreCache result = caches.get(treeOwner.getID());
 		if(result == null) {
-			result = new TreeScoreCache(treeOwner);
+			result = new TreeScoreCache(treeOwner, receivedTrusts);
 			caches.put(treeOwner.getID(), result);
 		}
 		return result;
