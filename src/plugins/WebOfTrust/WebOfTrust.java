@@ -5766,10 +5766,19 @@ public final class WebOfTrust extends WebOfTrustInterface
 				Persistent.checkedCommit(mDB, this);
 				return identity.clone();
 			}
-			catch(RuntimeException | MalformedURLException | InvalidParameterException e) {
-				Persistent.checkedRollbackAndThrow(mDB, this,
-					new RuntimeException(e) /* Doesn't accept non-runtime Exception as param */ );
+			catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(mDB, this, e);
 				throw e; // The compiler doesn't know that the above function throws, so it would complain about a missing return statement without this.
+			}
+			catch(MalformedURLException | InvalidParameterException e) {
+				// checkedRollbackAndThrow() only accepts RuntimeException, and wrapping the checked
+				// exception in one would hide it from our callers which are documented to receive
+				// it (and from the unit tests which check for it). So roll back and then throw the
+				// original exception.
+				// Log at WARNING, not ERROR: These exceptions are caused by invalid user input, e.g.
+				// a request URI instead of an insert URI, not by a bug.
+				Persistent.checkedRollback(mDB, this, e, LogLevel.WARNING);
+				throw e;
 			}
 		}
 		}
