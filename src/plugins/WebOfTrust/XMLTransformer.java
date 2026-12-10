@@ -1106,17 +1106,23 @@ public final class XMLTransformer {
 					// puzzleOwner will contain the hint: It will only be eligible to be published
 					// there if we were able to fetch it already (as non-fetchable hints would waste
 					// our peers' bandwidth).
-					EditionHint h = EditionHint.constructSecure(
-						mWoT,
-						puzzleOwner,
-						newIdentity,
-						CurrentTimeUTC.get(),
-						WebOfTrust.OWN_IDENTITY_CAPACITY,
-						WebOfTrust.OWN_IDENTITY_SCORE,
-						identityURI.getEdition());
-					
-					mWoT.getIdentityDownloaderController()
-					    .storeNewEditionHintCommandWithoutCommit(h);
+					// A negative edition means the solver doesn't know any edition of the
+					// identity, e.g. because it was not inserted yet. It is valid, as in
+					// importIdentity(), but is no hint: constructSecure() would throw and thereby
+					// make us reject the solution.
+					if(identityURI.getEdition() >= 0) {
+						EditionHint h = EditionHint.constructSecure(
+							mWoT,
+							puzzleOwner,
+							newIdentity,
+							CurrentTimeUTC.get(),
+							WebOfTrust.OWN_IDENTITY_CAPACITY,
+							WebOfTrust.OWN_IDENTITY_SCORE,
+							identityURI.getEdition());
+
+						mWoT.getIdentityDownloaderController()
+						    .storeNewEditionHintCommandWithoutCommit(h);
+					}
 					
 					// setTrustWithoutCommit() does this for us, no need to do it ourself:
 					//   mWoT.getIdentityFetcher()
