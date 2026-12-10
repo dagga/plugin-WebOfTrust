@@ -5839,7 +5839,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 			if(mTrustListImportInProgress) { // We don't execute beginTrustListImport() in all code paths of this function
 				// Does rollback for us. The outside will do another duplicate rollback() because the JavaDoc tells it to.
 				// But thats acceptable to keep the transaction code pattern the same everywhere.
-				abortTrustListImport(e); 
+				// Log the checked exceptions at WARNING only: They are caused by invalid user
+				// input, e.g. a request URI instead of an insert URI, not by a bug.
+				abortTrustListImport(e,
+					e instanceof RuntimeException ? LogLevel.ERROR : LogLevel.WARNING);
 			}
 			// The callers of this function are obliged to do Persistent.checkedRollbackAndThrow() for us, so we can and must throw the exception out.
 			throw e;
