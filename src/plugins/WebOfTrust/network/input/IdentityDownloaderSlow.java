@@ -11,7 +11,6 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
-import static plugins.WebOfTrust.util.AssertUtil.assertDidThrow;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,10 +19,11 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map.Entry;
-import java.util.concurrent.Callable;
 
 import plugins.WebOfTrust.Identity;
+import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.IdentityFile;
@@ -44,7 +44,6 @@ import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownEditionHintException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.ui.web.StatisticsPage;
-import plugins.WebOfTrust.util.AssertUtil;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
@@ -86,23 +85,34 @@ import freenet.support.io.ResumeFailedException;
  * The downloads happen as a direct SSK request, and thus don't cause as much network load as the
  * USK subscriptions which {@link IdentityDownloaderFast} would do.
  * 
- * This class only deals with the {@link Identity}s which {@link IdentityDownloaderFast} does not
- * download, so in combination the both of these classes download all {@link Identity}s.
- * FIXME: Actually "only" isn't true, it is rather "mostly": This class is unaware of the efforts of
- * the {@link IdentityDownloaderFast} currently, i.e. it also fetches identities with are direct
- * trustees of an {@link OwnIdentity}.
- * We should either feed our related {@link EditionHint}s to the USK fetching fred code which the
- * other class uses and not fetch those identities ourselves, or just blindly keep fetching them
- * on our own here instead of relaying the EditionHints to fred's USK code.
- * Edition hints are critically important for USK fetching either way as Freenet's date-based
- * hinting isn't as precise.
- * FIXME: If some overlapping continues to exist make sure to communicate
- * {@link #onSuccess(FetchResult, ClientGetter)} and
- * {@link #onFailure(FetchException, ClientGetter)} to the {@link IdentityDownloaderFast}, and
- * also have that one do the same for us - this avoids both class trying to download the same stuff
- * twice.  
- * EDIT: {@link #onNewEditionImported(Identity)} implements onSuccess()-communication from
- * IdentityDownloaderFast to *Slow; the reverse isn't implemented at
+ * This class mostly deals with the {@link Identity}s which {@link IdentityDownloaderFast} does
+ * not download, so in combination the both of these classes download all {@link Identity}s.
+ * 
+ * Overlap with {@link IdentityDownloaderFast}: "mostly" because this class is unaware of the
+ * efforts of the IdentityDownloaderFast. It also downloads the hinted editions of the Identitys
+ * which the IdentityDownloaderFast downloads by USK subscription, i.e. the {@link OwnIdentity}s
+ * and their direct trustees, if another Identity has given a hint about them.
+ * This is a known and accepted inefficiency, not a correctness issue:
+ * - The duplicate downloads are bounded by the number of direct trustees of the OwnIdentitys,
+ *   and only happen when a new edition is hinted.
+ * - Both downloaders deliver their files to the same {@link IdentityFileQueue}. The
+ *   XMLTransformer ignores editions which were already imported, and
+ *   {@link #onNewEditionImported(Identity)} deletes our hints for an edition which the
+ *   IdentityDownloaderFast has imported. So an edition downloaded by the IdentityDownloaderFast
+ *   is not downloaded by us anymore once it is imported, and a running download of ours for it
+ *   merely yields a file which is discarded.
+ * - Downloading those Identitys here as well is a fallback if the USK subscription of the
+ *   IdentityDownloaderFast doesn't find the edition: Its date-based hinting is less precise
+ *   than our edition hints.
+ * We don't skip the Identitys which the IdentityDownloaderFast downloads because it would require
+ * replicating its eligibility rules here, which change with each Trust given by an OwnIdentity,
+ * and because that would remove the above fallback.
+ * TODO: Performance: Either feed our {@link EditionHint}s about those Identitys to the USK
+ * fetching code of fred which the IdentityDownloaderFast uses and not fetch them ourselves, or
+ * communicate {@link #onSuccess(FetchResult, ClientGetter)} and
+ * {@link #onFailure(FetchException, ClientGetter)} to the IdentityDownloaderFast and vice versa.
+ * {@link #onNewEditionImported(Identity)} already implements the onSuccess()-communication from
+ * the IdentityDownloaderFast to us; the reverse isn't implemented at
  * {@link IdentityDownloaderFast#onNewEditionImported(Identity)} yet.
  * Notice: An *invalid* approach for handling a downloaded or failed to download edition in
  * IdentityDownloaderFast would be to call fred's function for passing an edition hint to its USK
@@ -110,10 +120,9 @@ import freenet.support.io.ResumeFailedException;
  * it would continue trying to fetch lower editions if downloading the hint fails, which it may do
  * as the edition may not have been published yet.
  * It may actually not be necessary to do anything in IdentityDownloaderFast: Fred probably passes
- * the knowledge about an edition which was fetched by SSK to its USK code internally, though I am
- * not sure about that. It is possible it only does that if the USK code was already running a
- * request for that edition. This is something we should ask toad_ about - which I've done, I will
- * add his reply here once I have it.
+ * the knowledge about an edition which was fetched by SSK to its USK code internally, though that
+ * is not verified. It is possible it only does that if the USK code was already running a
+ * request for that edition.
  * 
  * Some of the storage policy of {@link EditionHint} objects:
  * - An Identity is eligible for download if {@link WebOfTrust#shouldFetchIdentity(Identity)} is
@@ -205,6 +214,16 @@ public final class IdentityDownloaderSlow implements
 		= IS_UNIT_TEST ? MILLISECONDS.toMillis(500) : SECONDS.toMillis(30);
 
 	/**
+	 * If a download fails temporarily, e.g. due to lack of disk space or network connectivity,
+	 * its {@link EditionHint} is kept, and the download is retried after this delay at the
+	 * earliest. This prevents the download scheduler {@link #run()} from busy-looping on downloads
+	 * which keep failing.
+	 * See {@link #onFailure(FetchException, ClientGetter)} and
+	 * {@link #mTemporarilyFailedDownloads}.
+	 * TODO: Code quality: Make configurable. */
+	public static final long TEMPORARY_FAILURE_RETRY_DELAY_MS = MINUTES.toMillis(1);
+
+	/**
 	 * Priority of network requests, relative to {@link IdentityDownloaderFast} as we use a single
 	 * {@link RequestClient} for that downloader and this one.
 	 * 
@@ -291,6 +310,15 @@ public final class IdentityDownloaderSlow implements
 		= MockDelayedBackgroundJob.DEFAULT;
 
 	private final HashMap<FreenetURI, ClientGetter> mDownloads;
+
+	/**
+	 * Key = {@link EditionHint#getURI()} of a download which failed temporarily, value =
+	 * {@link System#nanoTime()} until which {@link #run()} must not retry it, see
+	 * {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}.
+	 * Not stored in the database: After a restart retrying immediately is fine.
+	 * Entries are removed by run() once they have expired.
+	 * Guarded by {@link #mLock}. */
+	private final HashMap<FreenetURI, Long> mTemporarilyFailedDownloads = new HashMap<>();
 
 	/**
 	 * TODO: Code quality: This is incremented inside transactions but not decremented upon
@@ -671,11 +699,31 @@ public final class IdentityDownloaderSlow implements
 						IdentityID.constructAndValidateFromURI(u).toString());
 				}
 				
+				long now = System.nanoTime();
+				for(Iterator<Long> i = mTemporarilyFailedDownloads.values().iterator();
+						i.hasNext(); ) {
+					
+					if(i.next() - now <= 0)
+						i.remove();
+				}
+				
 				int ignoredHints = 0;
 				int ignoredIdentitysDueToOutputQueue = 0;
+				ArrayList<EditionHint> hintsOfIneligibleSources = new ArrayList<>();
 				for(EditionHint h : getQueue()) {
+					// The source of a hint can lose the right to give hints while it stays
+					// eligible for download, e.g. if its capacity drops to 0 but its Score stays
+					// >= 0. WoT doesn't call any of our callbacks then, so we cannot delete the
+					// hints immediately. Thus we skip them here, and delete them below.
+					// TODO: Code quality: Ask the IdentityDownloader interface to provide a
+					// callback for when the capacity of an Identity changes from > 0 to 0.
+					if(!shouldAcceptHintsOf(h.getSourceIdentity())) {
+						hintsOfIneligibleSources.add(h);
+						++ignoredHints;
+						continue;
+					}
+					
 					// Test if our logic of storing only eligible EditionHints is correct.
-					assert(shouldAcceptHintsOf(h.getSourceIdentity()));
 					assert(shouldDownload(h.getTargetIdentity()));
 					assert(h.getEdition() > h.getTargetIdentity().getLastFetchedEdition());
 					
@@ -694,6 +742,14 @@ public final class IdentityDownloaderSlow implements
 					// downloaded - but multiple EditionHints can point to the same URI if they
 					// point to the same edition of a single Identity.
 					if(identitiesToIgnore.contains(targetIdentityID)) {
+						++ignoredHints;
+						continue;
+					}
+					
+					// Back off from retrying a download which failed temporarily, see
+					// TEMPORARY_FAILURE_RETRY_DELAY_MS. (Other editions of the same Identity may
+					// be tried meanwhile.)
+					if(mTemporarilyFailedDownloads.containsKey(h.getURI())) {
 						++ignoredHints;
 						continue;
 					}
@@ -745,6 +801,9 @@ public final class IdentityDownloaderSlow implements
 					}
 				}
 				
+				if(hintsOfIneligibleSources.size() > 0)
+					deleteHintsOfIneligibleSourcesAndCommit(hintsOfIneligibleSources);
+				
 				if(logMINOR) {
 					// If this gets too large as compared to the number of started downloads we're
 					// doing excessive I/O:
@@ -766,18 +825,45 @@ public final class IdentityDownloaderSlow implements
 				mDownloadSchedulerThread.triggerExecution(QUEUE_BATCHING_DELAY_MS);
 			} finally {
 				assert(getRunningDownloadCount() <= getMaxRunningDownloadCount());
-				// TODO: Performance: Remove this after it has not failed for some time.
-				// FIXME: This will fail because onSuccess() removes the download from mDownloads
-				// *after* it calls deleteEditionHintsAndCommit(), and the two actions don't happen
-				// in a single synchronization block. It may be tempting to just remove this
-				// assert(), also because getQueue() is a large query - but onSuccess() won't call
-				// deleteEditionHintsAndCommit() anymore soon (see the FIXME in onSuccess()) - maybe
-				// that will resolve this problem?
-				assert(getRunningDownloadCount() <= getQueue().size());
+				// There is intentionally no assert(getRunningDownloadCount() <= getQueue().size()):
+				// A running download can legitimately have no hint in the queue anymore, so the
+				// number of running downloads can exceed the queue size: onNewEditionImported()
+				// deletes the hints of an edition which a different IdentityDownloader imported
+				// meanwhile, and it does not cancel our download of it (see the comment there).
+				// The assert() used to fail in practice. (Also getQueue() is an expensive query.)
 				
 				if(logMINOR) Logger.minor(this, "run() finished.");
 			}
 		}
+		}
+	}
+
+	/**
+	 * Deletes the given hints, whose source is not allowed to give hints anymore as per
+	 * {@link #shouldAcceptHintsOf(Identity)}, and cancels their running downloads unless a
+	 * different source gave a hint for the same edition.
+	 * For use by {@link #run()}, which explains why this is necessary.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+	private void deleteHintsOfIneligibleSourcesAndCommit(ArrayList<EditionHint> hints) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			try {
+				ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
+				for(EditionHint h : hints) {
+					Logger.normal(this, "Deleting hint of Identity which isn't allowed to give "
+						+ "hints anymore: " + h);
+					if(isDownloadInProgress(h))
+						withRunningDownload.add(h);
+					h.deleteWithoutCommit();
+					--mTotalQueuedDownloadsInSession;
+				}
+				cancelDownloadsOfDeletedHints(withRunningDownload);
+				Persistent.checkedCommit(mDB, this);
+			} catch(RuntimeException | Error e) {
+				Persistent.checkedRollback(mDB, this, e);
+				// The hints will be retried at the next run(), which our caller schedules
+				throw e;
+			}
 		}
 	}
 
@@ -871,6 +957,29 @@ public final class IdentityDownloaderSlow implements
 		return mWoT.shouldFetchIdentity(i);
 	}
 
+	/** True if a new {@link EditionHint} which has the given Identity as
+	 *  {@link EditionHint#getTargetIdentity()} shall be stored into our download queue.
+	 *  
+	 *  Same as {@link #shouldDownload(Identity)} except for {@link OwnIdentity}s:
+	 *  We are the authority about the editions of an OwnIdentity, we insert them, so hints about
+	 *  it from remote trust lists are not stored. Such a hint is only useful while the
+	 *  OwnIdentity is being restored by {@link WebOfTrust#restoreOwnIdentity(FreenetURI)}, i.e.
+	 *  until the edition it was restored with has been downloaded: Then its
+	 *  {@link Identity#getCurrentEditionFetchState()} is {@link FetchState#NotFetched}.
+	 *  (A created OwnIdentity is {@link FetchState#Fetched}, the edition of its URI is the one
+	 *  we will insert.)
+	 *  Hints which were stored while the OwnIdentity was being restored are not deleted once it
+	 *  is restored: Hints for newer editions than the one it was restored with may still be
+	 *  useful, as the user may have provided an outdated edition.
+	 *  
+	 *  Must be called while synchronized on {@link #mWoT}. */
+	private boolean shouldStoreHintsAbout(Identity i) {
+		if(i instanceof OwnIdentity && i.getCurrentEditionFetchState() != FetchState.NotFetched)
+			return false;
+		
+		return shouldDownload(i);
+	}
+
 	/**
 	 * Must be called while synchronized on {@link #mLock}.
 	 * Must not be called if {@link #isDownloadInProgress(EditionHint)} == true.*/
@@ -911,31 +1020,20 @@ public final class IdentityDownloaderSlow implements
 	}
 
 	@Override public void onSuccess(FetchResult result, ClientGetter state) {
-		// Count it before doing anything else to ensure breakage in the processing is apparent by
-		// mismatching numbers on the web interface.
-		// FIXME: This causes downloads to stall in memory while the IdentityFileProcessor is busy
-		// holding the lock for a long time. Avoiding that was the whole purpose of implementing
-		// the IdentityFile(Disk)Queue, its idiotic that I am voiding that whole large piece of work
-		// for the trivial purpose of counting this number!
-		// Instead do it after storing the download to the IdentityFileQueue, or use an
-		// AtomicInteger like IdentityDownloaderFast does in onFound() so we don't need a lock.
-		// And anyway: The proper approach to counting failures as well is to use the finally{}
-		// block!
-		synchronized(mLock) {
-			++mSucceededDownloads;
-		}
-		
 		FreenetURI uri = null;
 		Bucket bucket = null;
 		InputStream inputStream = null;
+		boolean queued = false;
 		
 		try {
+			// Must be the first statement in the try{} to ensure the Bucket is freed by the
+			// finally{} block even if anything else fails (Mantis 6947 / GitHub issue #10).
+			bucket = result.asBucket();
 			uri = state.getURI();
 			
 			if(logMINOR)
 				Logger.minor(this, "onSuccess(): Downloaded Identity: " + uri);
 			
-			bucket = result.asBucket();
 			inputStream = bucket.getInputStream();
 			
 			// Thanks to IdentityFileQueue we do NOT have to take mLock while consuming the
@@ -952,6 +1050,7 @@ public final class IdentityDownloaderSlow implements
 			// FIXME: It is very unsafe to assume the stream implementation won't be changed to
 			// need closure, just close it here anyway.
 			mOutputQueue.add(new IdentityFileStream(uri, inputStream));
+			queued = true;
 			
 			// Naively we now would delete any EditionHints from the download queue which are lower
 			// than or equal to the edition we've just downloaded:
@@ -1044,10 +1143,24 @@ public final class IdentityDownloaderSlow implements
 			Closer.close(bucket);
 			
 			synchronized(mLock) {
+				// The statistics are updated here instead of at the beginning of the function to
+				// not take mLock before the download is stored to the mOutputQueue: The
+				// IdentityFileProcessor may hold the lock for a long time, and the purpose of
+				// the IdentityFileQueue is to not stall downloads meanwhile.
+				// If storing failed, e.g. due to lack of disk space, the hint was kept so the
+				// download will be retried, so it is counted as a temporary failure, and the
+				// retry is delayed like for other temporary failures.
+				if(queued)
+					++mSucceededDownloads;
+				else
+					++mFailedTemporarilyDownloads;
+				
 				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
 				assert(state == removed);
 				
-				if(mDownloads.size() < getMinRunningDownloadCount())
+				if(!queued)
+					backOffFromRetrying(uri);
+				else if(mDownloads.size() < getMinRunningDownloadCount())
 					mDownloadSchedulerThread.triggerExecution(0);
 			}
 		}
@@ -1094,6 +1207,7 @@ public final class IdentityDownloaderSlow implements
 
 	@Override public void onFailure(FetchException e, ClientGetter state) {
 		FreenetURI uri = null;
+		boolean failedTemporarily = false;
 		
 		try {
 			uri = state.getURI();
@@ -1111,6 +1225,9 @@ public final class IdentityDownloaderSlow implements
 				dequeueNotDownloadableEdition(uri, e);
 				
 				// FIXME: Punish the publisher of the bogus hint
+				// NOTICE: Hints for edition 0 must not be punished: Old WoT versions (build0020,
+				// build0021 and branch "next") publish edition 0 for trustees which they never
+				// downloaded.
 			} else if(e.getMode() == FetchExceptionMode.CANCELLED) {
 				if(logMINOR)
 					Logger.minor(this, "Download cancelled: " + uri);
@@ -1131,6 +1248,7 @@ public final class IdentityDownloaderSlow implements
 				
 				// isFatal() includes temporary problems such as running out of disk space.
 				// Thus don't delete the hint so we can try downloading it again. 
+				failedTemporarily = true;
 				// FIXME: It probably would be more safe to replace usage of fred's isFatal(),
 				// and also the above usage of isDefinitelyFatal(), with code of our own which
 				// contains a switch() to handle *all* FetchException failure modes:
@@ -1147,6 +1265,7 @@ public final class IdentityDownloaderSlow implements
 				
 				// What remains here is problems such as lack of network connectivity so we must
 				// not delete the hint as retrying will likely work.
+				failedTemporarily = true;
 				
 				synchronized(mLock) {
 					++mFailedTemporarilyDownloads;
@@ -1159,40 +1278,57 @@ public final class IdentityDownloaderSlow implements
 				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
 				assert(state == removed);
 				
-				// Schedule new downloads. Intentionally don't not do that if the failure mode is
-				// CANCELLED, i.e. if we are shutting down:
-				// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
-				// so we don't need to introduce additional check here which would get executed
-				// during the whole uptime only for being useful for a finite amount of executions
-				// during shutdown.
-				// FIXME: Use a 60 second delay if the download failed temporarily due to e.g.
-				// no disk space to ensure the download scheduler doesn't busy-loop.
-				if(mDownloads.size() < getMinRunningDownloadCount())
+				if(failedTemporarily) {
+					backOffFromRetrying(uri);
+				} else if(mDownloads.size() < getMinRunningDownloadCount()) {
+					// Schedule new downloads. Intentionally don't not do that if the failure mode
+					// is CANCELLED, i.e. if we are shutting down:
+					// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
+					// so we don't need to introduce additional check here which would get executed
+					// during the whole uptime only for being useful for a finite amount of
+					// executions during shutdown.
 					mDownloadSchedulerThread.triggerExecution(0);
+				}
 			}
 		}
 	}
 
+	/**
+	 * Prevents {@link #run()} from retrying the download of the given URI, which failed
+	 * temporarily, for {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}, and schedules run() for when
+	 * that delay is over.
+	 * Without this the download scheduler would busy-loop on downloads which keep failing, e.g.
+	 * due to lack of disk space: Their hint is kept and thus would be at the head of the queue
+	 * again. Not triggering run() immediately is not enough as other downloads finishing trigger
+	 * it. Scheduling run() for when the delay is over is necessary even if many other downloads
+	 * are running as they may also be failing.
+	 * 
+	 * Must be called while synchronized on {@link #mLock}. */
+	private void backOffFromRetrying(FreenetURI uri) {
+		if(uri != null) {
+			long delay = MILLISECONDS.toNanos(TEMPORARY_FAILURE_RETRY_DELAY_MS);
+			mTemporarilyFailedDownloads.put(uri, System.nanoTime() + delay);
+		}
+		mDownloadSchedulerThread.triggerExecution(TEMPORARY_FAILURE_RETRY_DELAY_MS);
+	}
+
 	private void dequeueNotDownloadableEdition(FreenetURI uri, FetchException e) {
+		// deleteEditionHints() only deletes the hints for exactly the failed edition here, not
+		// the ones below it: Those are deleted only if a download succeeded, as having acquired
+		// a certain edition means we need not try downloading any of them below it. Since this
+		// download failed we haven't acquired an edition and thus *must* try the ones below it.
+		// There can be more than one hint for the failed edition: Multiple sources can each give
+		// a hint for the same edition of the target, see the class-level JavaDoc. All of them
+		// are bogus, so all are deleted.
+		// There can also be no hint anymore, see the JavaDoc of the return value of
+		// deleteEditionHints().
+		// (Thus there is no assert(deletedHints <= 1) anymore, it used to fail with 2.)
 		int deletedHints = deleteEditionHintsAndCommit(uri, false, e);
-		// Asserting deletedHints to be not more than 1 ensures the above function did not wrongly
-		// hit its codepath for deleting all hints below the given edition.
-		// That codepath is meant to only be executed when the download succeeded:
-		// Having downloaded a certain edition means we need not try downloading any of them below
-		// it because they're outdated.
-		// But since our download attempt failed we haven't acquired an edition and thus *must* try
-		// the ones below it.
-		// FIXME: In my test runs the assert failed with deletedHints == 2.
-		// This is likely because the reasoning behind the assert is wrong:
-		// I think there can be multiple EditionHint objects stored for the same edition because
-		// multiple different remote Identitys may each provide a hint for the same target Identity.
-		// That is necessary because the hint providers each may have a different trustworthiness
-		// and thus different download priority for their hints.
-		// I don't have time to look up the storage logic behind that now, do check it and if yes
-		// replace the assert & documentation with proper ones.
-		assert(deletedHints == 1
-		    || deletedHints == 0 /* See Javadoc of the deleteEditionHints() return value. */)
-		    : "deletedHints is: " + deletedHints;
+		
+		if(logMINOR) {
+			Logger.minor(this, "dequeueNotDownloadableEdition(): Deleted " + deletedHints
+				+ " hints for: " + uri);
+		}
 	}
 
 	/** @see #deleteEditionHints(FreenetURI, boolean, FetchException) */
@@ -1291,23 +1427,21 @@ public final class IdentityDownloaderSlow implements
 			h.deleteWithoutCommit();
 			++deleted;
 		}
-		// FIXME: Fails being 0, when called from onSuccess(), with
-		// downloadSucceeded == true, failureReason == null.
-		// The most likely explanation is that our caller onSuccess() was already running
-		// for the affected edition while the IdentityFileProcessor thread concurrently
-		// started to import a XML which resulted in the deletion of the hint(s) via
-		// e.g. storeNewEditionHintCommandWithoutCommit() or
-		// storeAbortFetchCommandWithoutCommit().
-		// The proper fix is to remove the assert and to replace it with
+		// There is intentionally no assert(deleted >= 1) here, 0 is a legitimate result:
+		// - onNewEditionImported() is called for *every* imported edition, also for those which
+		//   we did not download from a hint: Editions downloaded by the IdentityDownloaderFast,
+		//   editions of OwnIdentitys, editions of which the XMLTransformer marks the parsing as
+		//   failed, and editions which are imported again. Such an assert() made every one of
+		//   those imports fail and be rolled back if assertions were enabled.
+		// - dequeueNotDownloadableEdition(): The hints of the failed download may have been
+		//   deleted while it was running, e.g. by storeAbortFetchCommandWithoutCommit() if the
+		//   source or the target of the hint was distrusted, by
+		//   storeNewEditionHintCommandWithoutCommit() if the source published a newer hint, or by
+		//   onNewEditionImported() if a different IdentityDownloader fetched the same edition.
+		// That the stored hints are eligible is checked instead by the assert()s in the download
+		// scheduler loop of run(), for example:
 		//     assert(h.getEdition() > h.getTargetIdentity().getLastFetchedEdition());
-		// in the download scheduler loop so we have some level of checking if the stored
-		// hints are eligible.
-		// However for that assert to not fail the implementation of onNewEditionImported()
-		// needs to be done first to ensure that hints are always deleted once they become
-		// obsolete. Specifically we currently don't delete them if the
-		// IdentityDownloaderFast fetches an edition.
-		assert(deleted >= 1) : "deleted is: " + deleted;
-		
+
 		if(logMINOR)
 			Logger.minor(this, "deleteEditionHints() finished, deleted hints: " + deleted);
 		return deleted;
@@ -1323,186 +1457,208 @@ public final class IdentityDownloaderSlow implements
 	}
 
 	/**
-	 * In addition to the purpose as specified by the parent interface this is also safe to use
-	 * for the purpose of handling
-	 * {@link IdentityDownloader#storePostRestoreOwnIdentityCommand(OwnIdentity)}.
+	 * Enqueues {@link EditionHint}s for the given Identity from the
+	 * {@link Trust#getTrusteeEdition()} of its received {@link Trust}s.
 	 * 
-	 * Using this function for that purpose is handled by this class itself at
-	 * {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}, there is no need for outside
-	 * classes to call it for that purpose directly.
+	 * Callers, in addition to the cases specified by the parent interface:
+	 * - {@link WebOfTrust}'s Score computation also calls this when it has called
+	 *   {@link Identity#markForRefetch()}, i.e. for an Identity which already was eligible for
+	 *   download, in order to tell us that its {@link Identity#getLastFetchedEdition()} was
+	 *   decreased so the current edition is downloaded again. Currently this happens whenever the
+	 *   capacity of the Identity in the trust tree of *any* {@link OwnIdentity} changes from 0 to
+	 *   > 0 (Mantis 6471 / GitHub issue #3), e.g. for most identities when an OwnIdentity is
+	 *   created which trusts the same seeds as an existing one.
+	 * - {@link WebOfTrust#createOwnIdentity(FreenetURI, String, boolean, String)} calls it for the
+	 *   new OwnIdentity.
+	 * - This class itself calls it to handle {@link #storePostDeleteOwnIdentityCommand(Identity)}
+	 *   and {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}, there is no need for
+	 *   outside classes to call it for that purpose directly.
 	 * 
-	 * FIXME: There's other local stuff which uses this function as well, document that like
-	 * the above documentation. Also review IdentityDownloaderFast for similar lack of doc. */
+	 * Thus this function is idempotent, it may be called any number of times for an Identity
+	 * which is eligible for download:
+	 * - Existing hints which the Identity has received are kept, an existing hint of a given
+	 *   source is only replaced if the source's Trust carries a higher edition. Hints for editions
+	 *   <= {@link Identity#getLastFetchedEdition()} are never created. So if the caller did not
+	 *   decrease the last fetched edition by markForRefetch() no edition is downloaded again, and
+	 *   running downloads are not disturbed.
+	 * - Existing hints which the Identity has given to others are kept if it is still allowed to
+	 *   give hints ({@link #shouldAcceptHintsOf(Identity)}). If it is not they are deleted, which
+	 *   would have happened already if WoT told us when the capacity of an Identity goes from
+	 *   > 0 to 0 while it stays eligible for download. We do not create hints from its given
+	 *   Trusts: If it became eligible for giving hints then markForRefetch() was called on it and
+	 *   its hints will be imported from its trust list once it was downloaded again.
+	 *   (Previously both of these cases were treated as an error and all hints were deleted and
+	 *   re-created, which caused an assert(false) and an ERROR per hint, and lost the hints the
+	 *   Identity has given.)
+	 * 
+	 * Hints which an {@link OwnIdentity} gives to itself are only created by
+	 * {@link #storePostRestoreOwnIdentityCommand(OwnIdentity)}: We are the authority about the
+	 * editions of a created OwnIdentity, there is nothing to download about it. */
 	@Override public void storeStartFetchCommandWithoutCommit(final Identity identity) {
 		Logger.normal(this, "storeStartFetchCommandWithoutCommit(" + identity + ") ...");
 		
-		// FIXME: Performance: Remove these two debug loops, they're covered by assert()s in run().
-		// Keeping them for now as I think I added them to debug a specific bug which I have
-		// encountered but not yet fixed probably.
-		
-		for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
-			Logger.error(this, "Hint found for previously untrusted Identity: " + h,
-				new RuntimeException("Exception for stack trace only"));
-			assert(false);
-			h.deleteWithoutCommit();
+		if(!shouldAcceptHintsOf(identity)) {
+			ArrayList<EditionHint> withRunningDownload = new ArrayList<>();
+			for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
+				Logger.normal(this, "storeStartFetchCommandWithoutCommit(): Deleting hint of "
+					+ "Identity which isn't allowed to give hints anymore: " + h);
+				if(isDownloadInProgress(h))
+					withRunningDownload.add(h);
+				h.deleteWithoutCommit();
+				--mTotalQueuedDownloadsInSession;
+			}
+			cancelDownloadsOfDeletedHints(withRunningDownload);
 		}
 		
-		for(EditionHint h : getEditionHintsByTargetIdentity(identity)) {
-			// FIXME: This very likely happens because the Score computation algorithm calls
-			// storeStartFetchCommandWithoutCommit() when it wants to signal the IdentityDownloader
-			// that Identity.markForRefetch() was called for an Identity, i.e. the current edition
-			// of it must be downloaded again (to obtain its trust values which were previously
-			// ignored because the identity wasn't sufficiently trusted to allow their import).
-			// The decision to call this callback for that off-topic purpose happened a long time
-			// ago for the old identity downloading implementation IdentityFetcher and I think I
-			// didn't take it into account at all when writing the new IdentityDownloader*
-			// classes. The proper approach to fixing this is introducing a separate callback for
-			// that purpose.
-			Logger.error(this, "Hint found for previously untrusted Identity: " + h,
-				new RuntimeException("Exception for stack trace only"));
-			assert(false);
-			h.deleteWithoutCommit();
-		}
-		
+		int createdHints = 0;
 		for(Trust trust : mWoT.getReceivedTrusts(identity)) {
-			final long editionHint = trust.getTrusteeEdition();
-			if(editionHint < 0 || editionHint <= identity.getLastFetchedEdition())
-				continue;
-			
-			final Identity truster = trust.getTruster();
-			int trusterCapacity;
-			
-			try {
-				trusterCapacity = mWoT.getBestCapacity(truster);
-			} catch(NotInTrustTreeException e) { 
-				trusterCapacity = 0;
-			}
-			
-			if(trusterCapacity < EditionHint.MIN_CAPACITY)
-				continue;
-			
-			int trusterScore;
-			try {
-				trusterScore = mWoT.getBestScore(truster);
-			} catch(NotInTrustTreeException e) {
-				assert(EditionHint.MIN_CAPACITY > 0);
-				// This shouldn't happen as per the WoT Score computation rules:
-				// If the trusterCapacity was > 0, then the truster must have had a score.
-				// Thus it is an error in Score computation.
-				throw new RuntimeException(
-					"Illegal State: trusterCapacity > 0: " + trusterCapacity +
-					" - but truster has no Score. truster: " + truster);
-			}
-			
-			// We're using data from our database, not from the network, so we can use *Insecure().
-			EditionHint h = EditionHint.constructInsecure(
-				mWoT,
-				truster,
-				identity,
-				/* FIXME: Transfer across the network? If yes, validate before storing at Trust
-				 * or use constructSecure() above. */
-				trust.getDateOfLastChange(),
-				trusterCapacity,
-				trusterScore,
-				editionHint);
-
-			// FIXME: This will likely fail in the case of this function having been called merely
-			// to tell us that markForRefetch() was called upon the passed identity, i.e. if the
-			// Identity *was* already eligible for fetching before the call.
-			// This also applies to the similar assertDidThrow() below in this function.
-			//
-			// Further, in the case of this function having been called by
-			// storePostRestoreOwnIdentityCommand() the EditionHint may have also already been
-			// created because, as specified for that callback at IdentityDownloader,
-			// restoreOwnIdentity() might have called this function here for the trustees of the
-			// OwnIdentity. One of them might have provided the EditionHint we're trying to store
-			// here.
-			assertDidThrow(new Callable<EditionHint>() {
-				@Override public EditionHint call() throws Exception {
-					return getEditionHint(truster, identity);
-				}
-			}, UnknownEditionHintException.class);
-			
-			h.storeWithoutCommit();
-			++mTotalQueuedDownloadsInSession;
-			
-			if(logMINOR)
-				Logger.minor(this, "Created EditionHint from Trust database: " + h);
+			if(storeEditionHintFromTrustWithoutCommit(trust))
+				++createdHints;
 		}
 		
-		// No need to do the below: We do not store the given Trusts of an Identity while it is 
-		// not considered as trustworthy. Thus whenever the "is the trust list, and thus the edition
-		// hints, of the identity eligible for import?"-state of an Identity changes from false to
-		// true (which is also when this handler here is called), WoT calls
-		// Identity.markForRefetch() on the Identity. That will cause the trust list of the identity
-		// to be downloaded again, which causes the EditionHints to be imported from it later on.
+		// No need to create hints from the given Trusts of the Identity, see the JavaDoc.
 		// FIXME: Make the parent interface specification of this function document that it can
 		// rely on this behavior.
-		/*
-		for(Trust trust : mWoT.getGivenTrusts(identity)) {
-			... create EditionHints for trustees ... 
-		}
-		*/
 		
-		// When this is called by storePostRestoreOwnIdentityCommand() the given Identity is the
-		// restored OwnIdentity. The user may have provided an edition number in the URI of the
-		// OwnIdentity which is stored at identity.getNextEditionToFetch(). Thus we should create an
-		// EditionHint from that.
-		if(identity instanceof OwnIdentity) {
-			int sourceCapacity;
-			int sourceScore;
-			try {
-				Score selfScore = mWoT.getScore((OwnIdentity)identity, identity);
-				
-				sourceCapacity = selfScore.getCapacity();
-				sourceScore = selfScore.getValue();
-			} catch (NotInTrustTreeException e) {
-				// Non self-trusting OwnIdentitys aren't used by the codebase yet but may be used
-				// in the future for purposes such as temporarily disabling an OwnIdentity, so
-				// we will obey that by not causing a download if it doesn't trust itself.
-				// Log a warning nevertheless so whoever implements the usage of not having a
-				// self-assigned Score will notice the places in the code to review for whether they
-				// handle it as desired for whatever purpose is then chosen for it.
-				Logger.warning(this, "No self-assigned Score found for OwnIdentity: " + identity,
-					new RuntimeException("Exception not thrown, for stack trace only."));
-				
-				sourceCapacity = 0;
-				assert(0 < EditionHint.MIN_CAPACITY);
-				sourceScore = Integer.MIN_VALUE; // Just to prevent uninitialized variable error.
-			}
+		if(createdHints > 0)
+			mDownloadSchedulerThread.triggerExecution();
+		
+		Logger.normal(this, "storeStartFetchCommandWithoutCommit() finished, created hints: "
+			+ createdHints);
+	}
+
+	/**
+	 * Creates the {@link EditionHint} which the {@link Trust#getTruster()} of the given
+	 * {@link Trust} gives about its {@link Trust#getTrustee()} by {@link Trust#getTrusteeEdition()}
+	 * if the hint is eligible for our download queue:
+	 * - The edition is > {@link Identity#getLastFetchedEdition()} of the trustee.
+	 * - The trustee is eligible for download, see {@link #shouldStoreHintsAbout(Identity)}.
+	 * - The truster is allowed to give hints, see {@link #shouldAcceptHintsOf(Identity)}.
+	 * 
+	 * Idempotent: An existing hint of the truster about the trustee is kept if its edition is
+	 * the same or higher, it is only replaced if the Trust carries a higher edition.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction.
+	 * 
+	 * @return True if a hint was stored. */
+	@NeedsTransaction
+	private boolean storeEditionHintFromTrustWithoutCommit(Trust trust) {
+		final long edition = trust.getTrusteeEdition();
+		final Identity truster = trust.getTruster();
+		final Identity trustee = trust.getTrustee();
+		
+		if(edition < 0 || edition <= trustee.getLastFetchedEdition())
+			return false;
+		
+		if(!shouldStoreHintsAbout(trustee) || !shouldAcceptHintsOf(truster))
+			return false;
+		
+		try {
+			EditionHint existing = getEditionHint(truster, trustee);
+			if(existing.getEdition() >= edition)
+				return false;
 			
-			if(sourceCapacity > EditionHint.MIN_CAPACITY) {
-				// Don't use identity.getLastChangeDate() because if the restored OwnIdentity
-				// replaced a non-own Identity it may be far in the past - the time is the most
-				// significant factor in the download priority EditionHint.getPriority() so using
-				// the current time is a good idea:
-				// Restoring an OwnIdentity is something which the user will like to be fast.
-				// Also factually it is correct to use the current time as the user did just provide
-				// the hint to us by using restoreOwnIdentity().
-				Date hintDate = CurrentTimeUTC.get();
-				
-				EditionHint h = EditionHint.constructInsecure(mWoT, identity, identity, hintDate,
-					sourceCapacity, sourceScore, identity.getNextEditionToFetch());
-				
-				AssertUtil.assertDidThrow(new Callable<EditionHint>() {
-					@Override public EditionHint call() throws Exception {
-						return getEditionHint(identity, identity);
-					}
-				}, UnknownEditionHintException.class);
-				
-				h.storeWithoutCommit();
-				++mTotalQueuedDownloadsInSession;
-				
-				if(logMINOR) {
-					Logger.minor(this,
-						"Created EditionHint from OwnIdentity.getNextEditionToFetch(): " + h);
-				}
-			}
+			// The Trust and the hint are updated together by the XMLTransformer, so this should
+			// not happen, but replacing the lower hint is the right thing to do anyway.
+			Logger.warning(this, "Trust has higher edition than its EditionHint: " + trust
+				+ "; replacing " + existing);
+			existing.deleteWithoutCommit();
+			--mTotalQueuedDownloadsInSession;
+		} catch(UnknownEditionHintException e) {}
+		
+		int trusterCapacity;
+		int trusterScore;
+		try {
+			trusterCapacity = mWoT.getBestCapacity(truster);
+			trusterScore = mWoT.getBestScore(truster);
+		} catch(NotInTrustTreeException e) {
+			// shouldAcceptHintsOf() returned true so the truster has a capacity > 0, and thus
+			// must have a Score as per the WoT Score computation rules.
+			throw new RuntimeException("Illegal State: truster is allowed to give hints but has "
+				+ "no Score: " + truster, e);
 		}
 		
+		// We're using data from our database, not from the network, so we can use *Insecure().
+		EditionHint h = EditionHint.constructInsecure(
+			mWoT,
+			truster,
+			trustee,
+			/* FIXME: Transfer across the network? If yes, validate before storing at Trust
+			 * or use constructSecure() above. */
+			trust.getDateOfLastChange(),
+			trusterCapacity,
+			trusterScore,
+			edition);
+		
+		h.storeWithoutCommit();
+		++mTotalQueuedDownloadsInSession;
+		
+		if(logMINOR)
+			Logger.minor(this, "Created EditionHint from Trust database: " + h);
+		
+		return true;
+	}
+
+	/**
+	 * Creates the hint which a restored {@link OwnIdentity} gives to itself, so the edition
+	 * which the user may have provided in the URI when restoring it, which is stored as
+	 * {@link Identity#getNextEditionToFetch()}, is downloaded.
+	 * Idempotent like {@link #storeEditionHintFromTrustWithoutCommit(Trust)}.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	@NeedsTransaction
+	private void storeSelfEditionHintWithoutCommit(final OwnIdentity identity) {
+		int sourceCapacity;
+		int sourceScore;
+		try {
+			Score selfScore = mWoT.getScore(identity, identity);
+			
+			sourceCapacity = selfScore.getCapacity();
+			sourceScore = selfScore.getValue();
+		} catch (NotInTrustTreeException e) {
+			// Non self-trusting OwnIdentitys aren't used by the codebase yet but may be used
+			// in the future for purposes such as temporarily disabling an OwnIdentity, so
+			// we will obey that by not causing a download if it doesn't trust itself.
+			// Log a warning nevertheless so whoever implements the usage of not having a
+			// self-assigned Score will notice the places in the code to review for whether they
+			// handle it as desired for whatever purpose is then chosen for it.
+			Logger.warning(this, "No self-assigned Score found for OwnIdentity: " + identity,
+				new RuntimeException("Exception not thrown, for stack trace only."));
+			return;
+		}
+		
+		if(sourceCapacity < EditionHint.MIN_CAPACITY)
+			return;
+		
+		long edition = identity.getNextEditionToFetch();
+		
+		try {
+			EditionHint existing = getEditionHint(identity, identity);
+			if(existing.getEdition() >= edition)
+				return;
+			
+			existing.deleteWithoutCommit();
+			--mTotalQueuedDownloadsInSession;
+		} catch(UnknownEditionHintException e) {}
+		
+		// Don't use identity.getLastChangeDate() because if the restored OwnIdentity
+		// replaced a non-own Identity it may be far in the past - the time is the most
+		// significant factor in the download priority EditionHint.getPriority() so using
+		// the current time is a good idea:
+		// Restoring an OwnIdentity is something which the user will like to be fast.
+		// Also factually it is correct to use the current time as the user did just provide
+		// the hint to us by using restoreOwnIdentity().
+		Date hintDate = CurrentTimeUTC.get();
+		
+		EditionHint h = EditionHint.constructInsecure(mWoT, identity, identity, hintDate,
+			sourceCapacity, sourceScore, edition);
+		
+		h.storeWithoutCommit();
+		++mTotalQueuedDownloadsInSession;
 		mDownloadSchedulerThread.triggerExecution();
 		
-		Logger.normal(this, "storeStartFetchCommandWithoutCommit() finished.");
+		if(logMINOR)
+			Logger.minor(this, "Created EditionHint from getNextEditionToFetch(): " + h);
 	}
 
 	/**
@@ -1584,16 +1740,62 @@ public final class IdentityDownloaderSlow implements
 		// would only risk a constant amount of bogus fetches if we didn't do this - but this
 		// function is also used for the purpose of handling deletion of an identity so we must
 		// delete all object references to it in the db4o database by deleting all its given hints.
-		// FIXME: Also cancel the downloads of those hints.
+		// Running downloads of the deleted hints are cancelled below.
+		ArrayList<EditionHint> deletedHintsWithRunningDownload = new ArrayList<>();
 		for(EditionHint h : getEditionHintsBySourceIdentity(identity)) {
 			if(logMINOR)
 				Logger.minor(this, "storeAbortFetchCommandWithoutCommit(): Deleting " + h);
 			
+			if(isDownloadInProgress(h))
+				deletedHintsWithRunningDownload.add(h);
+			
 			h.deleteWithoutCommit();
 			--mTotalQueuedDownloadsInSession;
 		}
+		
+		// Cancel the running downloads of the hints the Identity has given, unless a different
+		// source has given a hint for the same edition: Then it is still in the queue and
+		// downloading it is still desired.
+		// (The download of the given Identity itself, if any, was already cancelled above.)
+		cancelDownloadsOfDeletedHints(deletedHintsWithRunningDownload);
 
 		Logger.normal(this, "storeAbortFetchCommandWithoutCommit() finished");
+	}
+
+	/**
+	 * Cancels the running downloads of the given hints, which must have been deleted from the
+	 * database in the current transaction, unless a different hint still exists for the same
+	 * edition: Then downloading it is still desired.
+	 * 
+	 * Like explained in {@link #storeAbortFetchCommandWithoutCommit(Identity)} this is safe even
+	 * though the transaction may be rolled back afterwards: We trigger the download scheduler,
+	 * which will restart the downloads if their hints still exist after the transaction.
+	 * 
+	 * Must be called while synchronized on {@link #mWoT} and {@link #mLock}, in a transaction. */
+	@NeedsTransaction
+	private void cancelDownloadsOfDeletedHints(ArrayList<EditionHint> deletedHints) {
+		boolean downloadSchedulingTriggered = false;
+		for(EditionHint h : deletedHints) {
+			FreenetURI uri = h.getURI();
+			ClientGetter download = mDownloads.get(uri);
+			if(download == null) // Cancelled already, e.g. two hints with the same URI
+				continue;
+			
+			if(getEditionHints(h.getTargetIdentity(), h.getEdition(), false).size() > 0)
+				continue;
+			
+			if(logMINOR)
+				Logger.minor(this, "cancelDownloadsOfDeletedHints(): Cancelling download: " + uri);
+			
+			if(!downloadSchedulingTriggered) {
+				// Must be called before cancel() to ensure the assumption about transaction
+				// rollback applies!
+				mDownloadSchedulerThread.triggerExecution();
+				downloadSchedulingTriggered = true;
+			}
+			
+			download.cancel(mClientContext);
+		}
 	}
 
 	@Override public void storePreDeleteOwnIdentityCommand(OwnIdentity oldIdentity) {
@@ -1610,12 +1812,28 @@ public final class IdentityDownloaderSlow implements
 		if(mWoT.shouldFetchIdentity(newIdentity)) {
 			// Enqueues EditionHints for the Identity from its received Trusts
 			storeStartFetchCommandWithoutCommit(newIdentity);
-			// No need to enqueue EditionHints for other Identitys from the given Trusts of the
-			// newIdentity: An OwnIdentity only updates its edition hint when an edition of a remote
-			// identity is actually downloaded. The Identity was previously an OwnIdentity which
-			// means that its hinted editions have all been downloaded locally already and thus
-			// they won't be useful.
-			// FIXME: This might not apply to seed identities?
+			
+			// Enqueue EditionHints for other Identitys from the given Trusts of the newIdentity.
+			// For most of them this won't do anything: An OwnIdentity only updates the edition of
+			// its given Trusts when an edition of the trustee was actually downloaded, so those
+			// editions have been downloaded locally already.
+			// But this doesn't apply to the Trusts which createOwnIdentity() gives to the seed
+			// identities: They carry the edition of the seed's URI as hard-coded in WoT, which
+			// may not have been downloaded. And while the OwnIdentity existed the seeds were
+			// downloaded thanks to the hints it gave about them, which
+			// storePreDeleteOwnIdentityCommand() has deleted.
+			// storeEditionHintFromTrustWithoutCommit() only stores eligible hints which
+			// don't exist yet, so this is safe for all given Trusts.
+			// NOTICE: Currently WebOfTrust.deleteOwnIdentity() re-creates the given Trusts
+			// without their Trust.getTrusteeEdition(), so this has no effect yet.
+			if(shouldAcceptHintsOf(newIdentity)) {
+				boolean createdHints = false;
+				for(Trust trust : mWoT.getGivenTrusts(newIdentity))
+					createdHints |= storeEditionHintFromTrustWithoutCommit(trust);
+				
+				if(createdHints)
+					mDownloadSchedulerThread.triggerExecution();
+			}
 		} else {
 			// No need to create any EditionHints: An Identity which is not trustworthy enough for
 			// download is also not trustworthy enough for accepting its hints (and we'd have to
@@ -1646,9 +1864,13 @@ public final class IdentityDownloaderSlow implements
 
 	@Override public void storePostRestoreOwnIdentityCommand(OwnIdentity newIdentity) {
 		// Enqueues EditionHints for the OwnIdentity from its received Trusts.
-		// Also deals with storing an EditionHint for the newIdentity.getNextEditionToFetch() as
-		// that was potentially supplied by the user.
+		// The Score computation of restoreOwnIdentity() may have called this already, which is
+		// fine as it is idempotent.
 		storeStartFetchCommandWithoutCommit(newIdentity);
+		
+		// Store an EditionHint for the newIdentity.getNextEditionToFetch() as that was
+		// potentially supplied by the user.
+		storeSelfEditionHintWithoutCommit(newIdentity);
 	}
 
 	/** This callback is not used by this class. */
@@ -1676,9 +1898,11 @@ public final class IdentityDownloaderSlow implements
 		// the input isn't its job, and deciding whether to download the target is
 		// interpretation.)
 		assert(shouldAcceptHintsOf(newHint.getSourceIdentity()));
-		if(!shouldDownload(target)) {
-			if(logMINOR)
-				Logger.minor(this, "EditionHint has non-trusted target, ignoring: " + newHint);
+		if(!shouldStoreHintsAbout(target)) {
+			if(logMINOR) {
+				Logger.minor(this, "EditionHint has non-trusted target or is about an "
+					+ "OwnIdentity which isn't being restored, ignoring: " + newHint);
+			}
 			return;
 		}
 		
@@ -1692,6 +1916,8 @@ public final class IdentityDownloaderSlow implements
 			
 			if(newEdition < oldEdition) {
 				// FIXME: Track this in a counter and punish hint publishers if they do it too often
+				// NOTICE: Don't punish hints for edition 0: Old WoT versions (build0020, build0021
+				// and branch "next") publish edition 0 for trustees which they never downloaded.
 				// EDIT: It probably can happen due to Identity.markForRefetch() having been called
 				// multiple times at our remote peers.
 				Logger.warning(this, "Received EditionHint older than current hint, ignoring:");
