@@ -628,16 +628,6 @@ public final class XMLTransformer {
 								hasCapacity = bestCapacity > 0;
 							} else
 								assert(bestCapacity == null);
-							
-							// FIXME: This is a copy of the old version of the code above code
-							// amended with assert()s. It serves as a paranoia check to figure out
-							// whether I refactored the above code correctly.
-							// Please remove if the assertions never fail.
-							try {
-								assert(positiveScore == mWoT.getBestScore(identity) > 0);
-								assert(hasCapacity == mWoT.getBestCapacity(identity) > 0);
-							}
-							catch(NotInTrustTreeException e) { }
 						}
 						
 						// Key = Identity which the hint is about.
