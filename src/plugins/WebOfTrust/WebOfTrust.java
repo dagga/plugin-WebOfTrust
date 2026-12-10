@@ -5152,7 +5152,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 					if(!scoreExistedBefore)
 						currentStoredTrusteeScore = new Score(this, treeOwner, trustee, 0, -1, 0);
 
-					final Score oldScore = currentStoredTrusteeScore.clone();
+					final int oldValue = currentStoredTrusteeScore.getScore();
+					final int oldRank = currentStoredTrusteeScore.getRank();
+					final int oldCapacity = currentStoredTrusteeScore.getCapacity();
 					// Must be called before any Score of the trustee is changed. If we break out of
 					// the loop to do a full computation instead, the full computation will use it.
 					storeFetchStateBeforeScoreChange(trustee);
@@ -5162,17 +5164,26 @@ public final class WebOfTrust extends WebOfTrustInterface
 					// Normally we couldn't detect the following two cases due to circular trust values. However, if an own identity assigns a trust value,
 					// the rank and capacity are always computed based on the trust value of the own identity so we must also check this here:
 
-					if((oldScore.getRank() >= 0 && oldScore.getRank() < Integer.MAX_VALUE) // It had an inheritable rank
+					if((oldRank >= 0 && oldRank < Integer.MAX_VALUE) // It had an inheritable rank
 							&& (newScore.getRank() == -1 || newScore.getRank() == Integer.MAX_VALUE)) { // It has no inheritable rank anymore
 						mFullScoreComputationNeeded = true;
 						break;
 					}
 					
-					if(oldScore.getCapacity() > 0 && newScore.getCapacity() == 0) {
+					if(oldCapacity > 0 && newScore.getCapacity() == 0) {
 						mFullScoreComputationNeeded = true;
 						break;
 					}
-					
+
+					final boolean scoreChanged = oldValue != newScore.getScore()
+						|| oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity();
+
+					// The state before the change, for the SubscriptionManager. Only if it is
+					// needed: Score.clone() is expensive, it clones the OwnIdentity, which derives
+					// its request URI from its insert URI.
+					final Score oldScore = scoreExistedBefore && scoreChanged
+						? currentStoredTrusteeScore.clone() : null;
+
 					// We are OK to update it now. We must not update the values of the stored score object before determining whether we need
 					// a full score computation - the full computation needs the old values of the object.
 					
@@ -5187,8 +5198,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 						currentStoredTrusteeScore.storeWithoutCommit();
 						if(!scoreExistedBefore)
 							scores.put(trustee, currentStoredTrusteeScore);
-						if(!scoreExistedBefore || !oldScore.equals(currentStoredTrusteeScore))
-							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(scoreExistedBefore ? oldScore : null, currentStoredTrusteeScore);
+						if(!scoreExistedBefore || scoreChanged)
+							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, currentStoredTrusteeScore);
 					}
 					
 					// Whether the fetch state changed is decided once all Scores are updated, by
@@ -5198,7 +5209,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 					// the tree of a different one: The decision now uses the best capacity.
 					
 					// If the rank or capacity changed then the trustees might be affected because the could have inherited theirs
-					if(oldScore.getRank() != newScore.getRank() || oldScore.getCapacity() != newScore.getCapacity()) {
+					if(oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity()) {
 						// If this identity has no capacity or no rank then it cannot affect its trustees:
 						// (- If it had none and it has none now then there is none which can be inherited, this is obvious)
 						// - If it had one before and it was removed, this algorithm will have aborted already because a full computation is needed
