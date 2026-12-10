@@ -864,21 +864,22 @@ public final class XMLTransformer {
 			synchronized(Persistent.transactionLock(mDB) ) {
 				StopWatch markAsParsingFailedTime = new StopWatch();
 				
-				// FIXME: build0020 lacked a try/catch block to rollback the transaction upon error
-				// even though the old version of this code block also did multiple modifications to
-				// the Identity object and thus the database could become inconsistent if something
-				// threw in between!
-				// Do a test run of fetching the whole WoT with the old build and see if it threw
-				// in practice. If yes we'll have to write code to repair old databases. If not we
-				// may choose to neglect that.
-				// build0020 also lacked the synchronized(Persistent.transactionLock(mDB)), probably
-				// because Identity.storeAndCommit() contains one. Think about whether that was
-				// sufficient - though the random havoc this could have caused if it weren't
-				// probably isn't fixable by database repair code because it would be too random.
-				// It's likely that the lack of locking wasn't a big issue anyway because IIRC the
-				// only thread of build0020 which isn't synchronized(mWoT) during transactions is
-				// the SubscriptionManager, and AFAIK there are no client apps using it yet so its
-				// thread typically doesn't do anything.
+				// NOTE: build0020 (same code as build0021) lacked a try/catch block to rollback
+				// the transaction upon error in this error handling block, and the
+				// synchronized(Persistent.transactionLock(mDB)).
+				// It could NOT corrupt databases though, so no repair code is needed:
+				// Its only database write was a single Identity.storeAndCommit(), which takes the
+				// transaction lock and rolls back if it throws. The modifications before it,
+				// setEdition() and onParsingFailed(), only changed the Identity object in memory
+				// and could not throw for the edition it had validated. So the database either
+				// got the whole modified Identity or nothing.
+				// What it did store is the bug which the refresh() in the above catch() fixes:
+				// The db4o rollback had not reverted the object in memory, so the nickname,
+				// contexts, properties and PublishesTrustList of the failed edition were stored
+				// along with ParsingFailed (pinned by XmlImportGoldenTest on branch "next").
+				// That is not structural damage: upgradeDatabaseFormatVersion7() refetches
+				// ParsingFailed identities, and the next successfully imported edition replaces
+				// those attributes - except the nickname, which cannot change.
 				try {
 					final Identity identity = mWoT.getIdentityByURI(identityURI);
 					final long newEdition = identityURI.getEdition();
