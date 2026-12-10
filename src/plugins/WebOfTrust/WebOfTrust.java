@@ -16,6 +16,7 @@ import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -214,6 +215,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * review the other code which uses this variable for whether it uses incremental computation
 	 * already. */
 	private boolean mFullScoreComputationNeeded = false;
+	
+	/**
+	 * The fetch state of each {@link Identity} whose {@link Score}s the Score computation changed
+	 * as it was before the changes. Key = {@link Identity#getID()}.
+	 * Filled by {@link #storeFetchStateBeforeScoreChange(Identity)}, and processed and cleared by
+	 * {@link #storeFetchCommandsAfterScoreChangesWithoutCommit()} once the Score computation is
+	 * finished.
+	 * 
+	 * It is a member variable, not a local one of the Score computation functions, because
+	 * {@link #updateScoresWithoutCommit(Trust, Trust)} may change some Scores and then decide that
+	 * {@link #mFullScoreComputationNeeded}: The following computation must then know the state
+	 * before the changes of the aborted one. Hence it has the same lifecycle as
+	 * {@link #mFullScoreComputationNeeded}. */
+	private final HashMap<String, FetchStateBeforeScoreChange> mFetchStatesBeforeScoreChange
+		= new HashMap<>();
 	
 	private boolean mTrustListImportInProgress = false;
 	
@@ -1869,6 +1885,158 @@ public final class WebOfTrust extends WebOfTrustInterface
 		return (rank < capacities.length) ? capacities[rank] : 1;
 	}
 	
+	/** @see WebOfTrust#mFetchStatesBeforeScoreChange */
+	private static final class FetchStateBeforeScoreChange {
+		/** {@link WebOfTrust#shouldFetchIdentity(Identity)} */
+		final boolean shouldFetch;
+		
+		/** {@link WebOfTrust#getBestCapacity(Identity)}, 0 if the Identity had no Score. */
+		final int bestCapacity;
+		
+		FetchStateBeforeScoreChange(boolean shouldFetch, int bestCapacity) {
+			this.shouldFetch = shouldFetch;
+			this.bestCapacity = bestCapacity;
+		}
+	}
+
+	/** Same as {@link #getBestCapacity(Identity)} but returns 0 if there is no {@link Score}. */
+	private int getBestCapacityOrZero(Identity identity) {
+		try {
+			return getBestCapacity(identity);
+		} catch(NotInTrustTreeException e) {
+			return 0;
+		}
+	}
+
+	/**
+	 * Must be called by the Score computation before it changes, creates or deletes a
+	 * {@link Score} of the given {@link Identity}. Remembers the current fetch state of the
+	 * Identity for {@link #storeFetchCommandsAfterScoreChangesWithoutCommit()}, unless it was
+	 * remembered already since the last call to that, i.e. before an earlier change. */
+	private void storeFetchStateBeforeScoreChange(Identity identity) {
+		if(mFetchStatesBeforeScoreChange.containsKey(identity.getID()))
+			return;
+		
+		mFetchStatesBeforeScoreChange.put(identity.getID(), new FetchStateBeforeScoreChange(
+			shouldFetchIdentity(identity), getBestCapacityOrZero(identity)));
+	}
+
+	/**
+	 * Same as {@link #storeFetchStateBeforeScoreChange(Identity)} for an Identity whose Scores were
+	 * correct but whose fetch state at {@link #mFetcher} was not: Pretends the given
+	 * shouldFetch state so the fetcher is told about the correct one. */
+	private void storeWrongFetcherStateOfUnchangedScores(Identity identity, boolean shouldFetch) {
+		if(mFetchStatesBeforeScoreChange.containsKey(identity.getID()))
+			return;
+		
+		mFetchStatesBeforeScoreChange.put(identity.getID(),
+			new FetchStateBeforeScoreChange(shouldFetch, getBestCapacityOrZero(identity)));
+	}
+
+	/**
+	 * Must be called by the Score computation once it has finished changing the {@link Score}s.
+	 * For each {@link Identity} which was passed to
+	 * {@link #storeFetchStateBeforeScoreChange(Identity)}, compares its fetch state before the
+	 * Score changes with the current one, and:
+	 * - If {@link #shouldFetchIdentity(Identity)} changed from true to false, calls
+	 *   {@link IdentityDownloader#storeAbortFetchCommandWithoutCommit(Identity)}.
+	 * - If its best capacity among all {@link OwnIdentity}s changed from 0 to &gt; 0, calls
+	 *   {@link Identity#markForRefetch()}: Identities with capacity 0 cannot introduce new
+	 *   identities by their trust list, capacity &gt; 0 allows this, so the current trust list
+	 *   must be imported again. This is the rule which {@link XMLTransformer} uses for deciding
+	 *   whether to create the trustees of a trust list: It uses the best capacity, so it is not
+	 *   necessary to refetch an Identity if only its capacity in the trust tree of a single
+	 *   OwnIdentity changed from 0 to &gt; 0 while another OwnIdentity already gave it
+	 *   capacity &gt; 0. In particular, creating a new OwnIdentity which trusts the same seed
+	 *   identities as an existing one must not refetch the whole trust tree, see
+	 *   https://bugs.freenetproject.org/view.php?id=6471
+	 *   It is never called on an {@link OwnIdentity}: Its capacity is always 100, and
+	 *   {@link OwnIdentity#markForRefetch()} must not be used, see
+	 *   https://bugs.freenetproject.org/view.php?id=6475
+	 * - If shouldFetchIdentity() changed from false to true, or markForRefetch() was called, calls
+	 *   {@link IdentityDownloader#storeStartFetchCommandWithoutCommit(Identity)}.
+	 * 
+	 * Afterwards it forgets the remembered fetch states.
+	 * 
+	 * The Score database must be valid when calling this as the IdentityDownloader demands
+	 * that. */
+	private void storeFetchCommandsAfterScoreChangesWithoutCommit() {
+		// We process the identities by ID, sorted, to make the order of the callbacks
+		// deterministic.
+		final ArrayList<String> ids = new ArrayList<>(mFetchStatesBeforeScoreChange.keySet());
+		Collections.sort(ids);
+		
+		final ArrayList<Identity> needAbortFetchCommand = new ArrayList<>();
+		final ArrayList<Identity> needStartFetchCommand = new ArrayList<>();
+		
+		for(String id : ids) {
+			final FetchStateBeforeScoreChange before = mFetchStatesBeforeScoreChange.get(id);
+			
+			// Query the Identity by ID instead of having stored the object: The callers may have
+			// had clone()s, and the Identity may have been replaced by a different object of the
+			// same ID meanwhile, e.g. by deleteOwnIdentity().
+			final Identity identity;
+			try {
+				identity = getIdentityByID(id);
+			} catch(UnknownIdentityException e) {
+				// Deleted meanwhile: Deletion notifies the IdentityDownloader on its own.
+				continue;
+			}
+			
+			final boolean shouldFetch = shouldFetchIdentity(identity);
+			
+			if(!shouldFetch) {
+				if(before.shouldFetch) {
+					if(logMINOR) {
+						Logger.minor(this,
+							"Fetch status changed from true to false, aborting fetch of "
+							+ identity);
+					}
+					needAbortFetchCommand.add(identity);
+				}
+				continue;
+			}
+			
+			final boolean refetch = before.bestCapacity == 0
+				&& getBestCapacityOrZero(identity) > 0
+				&& !(identity instanceof OwnIdentity);
+			
+			if(refetch) {
+				if(logMINOR)
+					Logger.minor(this, "Best capacity changed from 0 to > 0, refetching " + identity);
+				
+				final Identity oldIdentity = identity.clone();
+				
+				identity.markForRefetch();
+				identity.storeWithoutCommit();
+				
+				// Clients shall determine shouldFetch from the scores of an identity on their own
+				// so there is no need to notify the client about that - but we do tell the client
+				// the state of Identity.getCurrentEditionFetchState() which is changed by
+				// markForRefetch(). Therefore we me must store a notification nevertheless.
+				// (markForRefetch() will not change anything if the current edition had not been
+				// fetched yet.)
+				if(!oldIdentity.equals(identity)) {
+					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
+						oldIdentity, identity);
+				}
+			} else if(logMINOR && !before.shouldFetch) {
+				Logger.minor(this, "Fetch status changed from false to true, fetching " + identity);
+			}
+			
+			if(refetch || !before.shouldFetch)
+				needStartFetchCommand.add(identity);
+		}
+		
+		mFetchStatesBeforeScoreChange.clear();
+		
+		for(Identity i : needAbortFetchCommand)
+			mFetcher.storeAbortFetchCommandWithoutCommit(i);
+		
+		for(Identity i : needStartFetchCommand)
+			mFetcher.storeStartFetchCommandWithoutCommit(i);
+	}
+
 	/**
 	 * Reference-implementation of score computation. This means:<br />
 	 * - It is used by unit tests (and WoT) to check whether the real implementation works<br />
@@ -1907,15 +2075,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		boolean returnValue = true;
 		
-		// Identitys for which we have to call mFetcher.storeStartFetchCommandWithoutCommit()
-		// We store them for being able to do this *after* updating the Scores as the fetcher
-		// demands the Score db to be valid.
-		// (Notice: the "Identity" in IdentityHashSet refers to object equality, not to class
-		// Identity. See class IdentifierHashSet for why we must use this instead of HashSet and for
-		// why we can use it instead of IdentifierHashSet.)
-		IdentityHashSet<Identity> needStartFetchCommand = new IdentityHashSet<>();
-		// Same for mFetcher.storeAbortFetchCommandWithoutCommit()
-		IdentityHashSet<Identity> needAbortFetchCommand = new IdentityHashSet<>();
+		// The IdentityDownloader callbacks are called *after* updating the Scores as the fetcher
+		// demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
+		// storeFetchCommandsAfterScoreChangesWithoutCommit().
 		
 		// Scores are a rating of an identity from the view of an OwnIdentity so we compute them per OwnIdentity.
 		for(OwnIdentity treeOwner : getAllOwnIdentities()) {
@@ -2072,13 +2234,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 				}
 				
 				boolean needToCheckFetchStatus = false;
-				boolean oldShouldFetch = false;
-				int oldCapacity = 0;
 				
 				// Now we have the rank and the score of the target computed and can check whether the database-stored score object is correct.
 				try {
 					Score currentStoredScore = getScore(treeOwner, target);
-					oldCapacity = currentStoredScore.getCapacity();
 					
 					if(newScore == null) {
 						returnValue = false;
@@ -2086,7 +2245,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 							Logger.error(this, "Correcting wrong score: The identity has no rank and should have no score but score was " + currentStoredScore, new RuntimeException());
 						
 						needToCheckFetchStatus = true;
-						oldShouldFetch = shouldFetchIdentity(target);
+						storeFetchStateBeforeScoreChange(target);
 						
 						currentStoredScore.deleteWithoutCommit();
 						mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(currentStoredScore, null);
@@ -2098,7 +2257,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 								Logger.error(this, "Correcting wrong score: Should have been " + newScore + " but was " + currentStoredScore, new RuntimeException());
 							
 							needToCheckFetchStatus = true;
-							oldShouldFetch = shouldFetchIdentity(target);
+							storeFetchStateBeforeScoreChange(target);
 							
 							final Score oldScore = currentStoredScore.clone();
 							
@@ -2111,22 +2270,25 @@ public final class WebOfTrust extends WebOfTrustInterface
 						}
 					}
 				} catch(NotInTrustTreeException e) {
-					oldCapacity = 0;
-					
 					if(newScore != null) {
 						returnValue = false;
 						if(!mFullScoreComputationNeeded)
 							Logger.error(this, "Correcting wrong score: No score was stored for the identity but it should be " + newScore, new RuntimeException());
 						
 						needToCheckFetchStatus = true;
-						oldShouldFetch = shouldFetchIdentity(target);
+						storeFetchStateBeforeScoreChange(target);
 						
 						newScore.storeWithoutCommit();
 						mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(null, newScore);
 					}
 				}
 
-				if(!needToCheckFetchStatus) {
+				// If the fetch state of the target was already remembered, e.g. by a previous
+				// tree owner of this loop or by an aborted incremental Score computation, the
+				// IdentityDownloader will be notified about it anyway, and its state at the
+				// IdentityDownloader may legitimately lag behind until then.
+				if(!needToCheckFetchStatus
+						&& !mFetchStatesBeforeScoreChange.containsKey(target.getID())) {
 					// The Score database was correct, and thus shouldFetchIdentity() cannot have
 					// changed its value since no Score changed - which is why
 					// needToCheckFetchStatus == false is false yet.
@@ -2141,7 +2303,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 					if(realOldShouldFetch != newShouldFetch) {
 						needToCheckFetchStatus = true;
 						returnValue = false;
-						oldShouldFetch = realOldShouldFetch;
+						storeWrongFetcherStateOfUnchangedScores(target, realOldShouldFetch);
 						
 						// We purposely always log an error even if mFullScoreComputationNeeded is
 						// false: needToCheckFetchStatus was false when we entered this branch
@@ -2178,56 +2340,18 @@ public final class WebOfTrust extends WebOfTrustInterface
 					// exists (and whether should be fetched).
 				}
 				
-				if(needToCheckFetchStatus) {
-					// If fetch status changed from false to true, we need to start fetching it
-					// If the capacity changed from 0 to positive, we need to refetch the current edition: Identities with capacity 0 cannot
-					// cause new identities to be imported from their trust list, capacity > 0 allows this.
-					// If the fetch status changed from true to false, we need to stop fetching it
-					if((!oldShouldFetch || (oldCapacity == 0 && newScore != null && newScore.getCapacity() > 0)) && shouldFetchIdentity(target) ) {
-						returnValue = false;
-						
-						if(logMINOR) {
-							if(!oldShouldFetch)
-								Logger.minor(this, "Fetch status changed from false to true, refetching " + target);
-							else
-								Logger.minor(this, "Capacity changed from 0 to " + newScore.getCapacity() + ", refetching" + target);
-						}
-
-						final Identity oldTarget = target.clone();
-						
-						target.markForRefetch();
-						target.storeWithoutCommit();
-						
-						// Clients shall determine shouldFetch from the scores of an identity on their own so there is no need to notify the client about that
-						// - but we do tell the client the state of Identity.getCurrentEditionFetchState() which is changed by markForRefetch().
-						// Therefore we me must store a notification nevertheless.
-						if(!oldTarget.equals(target)) // markForRefetch() will not change anything if the current edition had not been fetched yet
-							mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldTarget, target);
-						
-						needAbortFetchCommand.remove(target);
-						needStartFetchCommand.add(target);
-					}
-					else if(oldShouldFetch && !shouldFetchIdentity(target)) {
-						returnValue = false;
-						
-						if(logMINOR) Logger.minor(this, "Fetch status changed from true to false, aborting fetch of " + target);
-						
-						needStartFetchCommand.remove(target);
-						needAbortFetchCommand.add(target);
-					}
-				}
+				// The IdentityDownloader is notified about the changes of the fetch state of
+				// target, if any, by storeFetchCommandsAfterScoreChangesWithoutCommit() below.
+				// needToCheckFetchStatus is true if it may have changed.
+				assert(!needToCheckFetchStatus
+					|| mFetchStatesBeforeScoreChange.containsKey(target.getID()));
 			}
 		}
 		
-		for(Identity i : needAbortFetchCommand) {
-			assert(!shouldFetchIdentity(i));
-			mFetcher.storeAbortFetchCommandWithoutCommit(i);
-		}
-		
-		for(Identity i : needStartFetchCommand) {
-			assert(shouldFetchIdentity(i));
-			mFetcher.storeStartFetchCommandWithoutCommit(i);
-		}
+		// The comparison of the fetch state to the one before the Score changes must happen
+		// after all Scores were computed: The decisions depend on the Scores in the trees of all
+		// OwnIdentitys, see the function.
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
 
 		mFullScoreComputationNeeded = false;
 		
@@ -4427,6 +4551,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		assert(mTrustListImportInProgress);
 		mTrustListImportInProgress = false;
 		mFullScoreComputationNeeded = false;
+		mFetchStatesBeforeScoreChange.clear();
 		Persistent.checkedRollback(mDB, this, t, logLevel);
 		assert(computeAllScoresWithoutCommit()); // Test rollback.
 	}
@@ -4539,6 +4664,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 			return;
 		}
+		
+		// No full computation is pending, so no fetch states of a previous computation can be
+		// pending. If there are any, they are leftovers of a computation whose transaction was
+		// rolled back (outside of a trust list import, so abortTrustListImport() didn't clear
+		// them), and thus invalid.
+		mFetchStatesBeforeScoreChange.clear();
 
 		StopWatch time = new StopWatch();
 		
@@ -4571,15 +4702,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// We've determined that the conditions are met for this function to be able to do its
 			// main job of updating the Scores so we do that now.
 			
-			// Identitys for which we have to call mFetcher.storeStartFetchCommandWithoutCommit()
-			// We store them for being able to do this *after* updating the Scores as the fetcher
-			// demands the Score db to be valid.
-			// (Notice: the "Identity" in IdentityHashSet refers to object equality, not to class
-			// Identity. See class IdentifierHashSet for why we must use this instead of HashSet and
-			// for why we can use it instead of IdentifierHashSet.)
-			IdentityHashSet<Identity> needStartFetchCommand = new IdentityHashSet<>();
-			// Same for mFetcher.storeAbortFetchCommandWithoutCommit()
-			IdentityHashSet<Identity> needAbortFetchCommand = new IdentityHashSet<>();
+			// The IdentityDownloader callbacks are called *after* updating the Scores as the
+			// fetcher demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
+			// storeFetchCommandsAfterScoreChangesWithoutCommit().
 			
 			for(OwnIdentity treeOwner : getAllOwnIdentities()) {
 				try {
@@ -4621,7 +4746,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 					}
 					
 					final Score oldScore = currentStoredTrusteeScore.clone();
-					boolean oldShouldFetch = shouldFetchIdentity(trustee);
+					// Must be called before any Score of the trustee is changed. If we break out of
+					// the loop to do a full computation instead, the full computation will use it.
+					storeFetchStateBeforeScoreChange(trustee);
 					
 					final int newScoreValue = computeScoreValue(treeOwner, trustee); 
 					final int newRank = computeRank(treeOwner, trustee);
@@ -4658,53 +4785,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(scoreExistedBefore ? oldScore : null, currentStoredTrusteeScore);
 					}
 					
-					// If fetch status changed from false to true, we need to start fetching it
-					// If the capacity changed from 0 to positive, we need to refetch the current edition: Identities with capacity 0 cannot
-					// cause new identities to be imported from their trust list, capacity > 0 allows this.
-					// If the fetch status changed from true to false, we need to stop fetching it
-					// FIXME: Performance: This if() has the following inefficiency probably:
-					// Its condition can be true if the following is true:
-					// oldScore.getCapacity()== 0 && newScore.getCapacity() > 0
-					//      && shouldFetchIdentity(trustee)
-					// This CAN be the case if the identity already HAS a positive capacity in the
-					// trust tree of a different tree owner. In that case, we will already have
-					// imported the trustees of the identity because the other tree owner's given
-					// capacity allows it, so there is no real need to refetch the trust list it.
-					// BUT it has been a long time since I worked on the score computation so please
-					// think about this very carefully before you change it.
-					if((!oldShouldFetch || (oldScore.getCapacity()== 0 && newScore.getCapacity() > 0)) && shouldFetchIdentity(trustee)) {
-						if(logMINOR) {
-							if(!oldShouldFetch)
-								Logger.minor(this, "Fetch status changed from false to true, refetching " + trustee);
-							else
-								Logger.minor(this, "Capacity changed from 0 to " + newScore.getCapacity() + ", refetching" + trustee);
-						}
-
-						final Identity oldTrustee = trustee.clone();
-						
-						trustee.markForRefetch();
-						trustee.storeWithoutCommit();
-						
-						// Clients shall determine shouldFetch from the scores of an identity on their own so there is no need to notify the client about that
-						// - but we do tell the client the state of Identity.getCurrentEditionFetchState() which is changed by markForRefetch().
-						// Therefore we me must store a notification nevertheless.
-						if(!oldTrustee.equals(trustee)) // markForRefetch() will not change anything if the current edition had not been fetched yet
-							mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldTrustee, trustee);
-						
-						// TODO: Performance: Can this function's core assumption of only a single
-						// Trust having changed actually result in multiple changes of the
-						// shouldFetch state? If not then we don't need to remove() and we also
-						// could change the need* variables from IdentifierHashSet to LinkedList.
-						// This also applies to the below usage of the same variables.
-						needAbortFetchCommand.remove(trustee);
-						needStartFetchCommand.add(trustee);
-					}
-					else if(oldShouldFetch && !shouldFetchIdentity(trustee)) {
-						if(logMINOR) Logger.minor(this, "Fetch status changed from true to false, aborting fetch of " + trustee);
-						
-						needStartFetchCommand.remove(trustee);
-						needAbortFetchCommand.add(trustee);
-					}
+					// Whether the fetch state changed is decided once all Scores are updated, by
+					// storeFetchCommandsAfterScoreChangesWithoutCommit() below. This resolves the
+					// former FIXME here about refetching an identity whose capacity changed from 0
+					// to > 0 in the tree of one OwnIdentity while it already had capacity > 0 in
+					// the tree of a different one: The decision now uses the best capacity.
 					
 					// If the rank or capacity changed then the trustees might be affected because the could have inherited theirs
 					if(oldScore.getRank() != newScore.getRank() || oldScore.getCapacity() != newScore.getCapacity()) {
@@ -4724,17 +4809,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 					break;
 			}
 			
-			if(!mFullScoreComputationNeeded) {
-				for(Identity i : needAbortFetchCommand) {
-					assert(!shouldFetchIdentity(i));
-					mFetcher.storeAbortFetchCommandWithoutCommit(i);
-				}
-				
-				for(Identity i : needStartFetchCommand) {
-					assert(shouldFetchIdentity(i));
-					mFetcher.storeStartFetchCommandWithoutCommit(i);
-				}
-			}
+			// If a full computation is needed, the Scores are not valid yet, and the full
+			// computation will process the fetch states which we remembered.
+			if(!mFullScoreComputationNeeded)
+				storeFetchCommandsAfterScoreChangesWithoutCommit();
 		}
 
 		if(!mFullScoreComputationNeeded) {
@@ -4942,18 +5020,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// of IdentityFetcher, we anyway must do this *after* fully updating the Scores as the
 		// fetcher demands the Score db to be valid.)
 		
-		// Identitys for which we have to call the event handler
-		// mFetcher.storeStartFetchCommandWithoutCommit().
-		// We store them instead of calling the handler right away for being able to deduplicate
-		// multiple events per Identity to one for each.
-		// (This deduplication is not needed for Score events as those are deduplicated by a
-		// HashMap already.)
-		// (Notice: The "Identity" in IdentityHashSet refers to object equality, not to class
-		// Identity. See class IdentifierHashSet for why we must use this instead of HashSet and for
-		// why we can use it instead of IdentifierHashSet.)
-		IdentityHashSet<Identity> needStartFetchCommand = new IdentityHashSet<>();
-		// Same for mFetcher.storeAbortFetchCommandWithoutCommit()
-		IdentityHashSet<Identity> needAbortFetchCommand = new IdentityHashSet<>();
+		// Key = Identity.getID() of the trustee of the changed Scores.
+		// Value = Map of the changed Scores of that Identity before the change, key = Score.getID(),
+		// value = null if the Score was created.
+		final HashMap<String, HashMap<String, Score>> oldScoresByTrustee = new HashMap<>();
 		
 		for(ChangeSet<Score> changeSet : scoresWhichNeedEventNotification.values()) {
 			Score oldScore = changeSet.beforeChange;
@@ -4963,96 +5033,71 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, newScore);
 			
-			// Update IdentityFetcher
+			// Collect the old Scores for updating the IdentityDownloader below
 			
-			boolean shouldFetchIdentity_maybeChanged = false;
-			
-			if(oldScore == null ^ newScore == null) {
-				// Score was created or deleted
-				shouldFetchIdentity_maybeChanged = true;
-			} else if(shouldMaybeFetchIdentity(oldScore) != shouldMaybeFetchIdentity(newScore)) {
-				shouldFetchIdentity_maybeChanged = true;
+			final Score anyScore = newScore != null ? newScore : oldScore;
+			// Key by the ID, not by the Identity objects of the Scores: If the Score was changed,
+			// oldScore is a clone() and thus its getTrustee() value also is, see
+			// https://bugs.freenetproject.org/view.php?id=6938
+			// (If the Score was deleted, oldScore is the deleted Score object itself, so the
+			// getTrustee() of the old code before this rewrite never was a clone. Thus it never
+			// stored a clone of an Identity, and databases of old versions need no repair.)
+			final String trusteeID = anyScore.getTrustee().getID();
+			HashMap<String, Score> oldScores = oldScoresByTrustee.get(trusteeID);
+			if(oldScores == null) {
+				oldScores = new HashMap<>();
+				oldScoresByTrustee.put(trusteeID, oldScores);
 			}
-			
-			// TODO: Performance: I am not sure whether a score having been created can cause any
-			// change to shouldFetchIdentity() in this function: I feel like the Score can only be
-			// a distrusting one and thus not cause an Identity to suddenly be wanted.
-			// Thus, if the Score was created, you might avoid executing this branch.
-			if(shouldFetchIdentity_maybeChanged) {
-				Identity target;
-				
-				// TODO: Performance: Use an IdentifierHashSet<Identity> to only do this once for
-				// every Identity, i.e. not repeat it for every OwnIdentity's Score tree.
-				// (Use IdentifierHashSet instead of IdentityHashSet to be able to avoid the
-				// getIdentityByID() before we check the set for whether we even need to do
-				// anything.)
-				// On the other hand, keeping all Identitys in memory might cause OOM, and the
-				// amount of hits this would cause is likely small: As long as WOT doesn't have
-				// a public gateway mode, the amount of OwnIdentitys can be assumed to be very small
-				// as only one real user is using WOT.
-				// Hence another possible fix may be to have the containing loop process the Scores
-				// *sorted* by Identity and keep track of the last processed Identity ID in a
-				// variable so we can avoid having to do this if() by checking whether the current
-				// identity is equal to the previous one.
-				
-				// FIXME: This if/else already prepones part of the fixes for
-				// https://bugs.freenetproject.org/view.php?id=6938
-				// - but what I did *NOT* do yet is checking whether the bug could result in
-				// corruption in practice and hence I also did NOT yet write code to repair
-				// old databases. This MUST be further investigated before release!
-				if(newScore != null)
-					target = newScore.getTrustee();
-				else {
-					try {
-						// Must re-query the identity since oldScore is a clone() and thus the
-						// getTrustee() value also is.
-						target = getIdentityByID(oldScore.getTrustee().getID());
-					} catch(UnknownIdentityException e) {
-						throw new RuntimeException(e);
-					}
-				}
-				
-				if(shouldFetchIdentity(target)) {
-					// If the capacity changed from 0 to > 0, we have to call markForRefetch(), see
-					// WoTTest.testRefetchDueToCapacityChange().
-					// Currently, we also call it for any changy of shouldFetchIdentity() even if
-					// there was no Score and thus no capacity before - the old Score computation
-					// implementation did this, and I have no time checking whether it is needed.
-					// TODO: Performance: Figure out if this is necessary.
-					Identity oldTarget = target.clone();
-					target.markForRefetch();
-					target.storeWithoutCommit();
-					
-					if(!target.equals(oldTarget)) { // markForRefetch() does nothing on OwnIdentity
-						mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
-							oldTarget, target);
-					}
-					
-					// FIXME: Performance / Code quality: Also deduplicate the above code related
-					// to markForRefetch() by moving it to the processing of needStartFetchCommand.
-					// Also check updateScoresWithoutCommit() and computeAllScoresWithoutCommit()
-					// for whether this can be done there as well.
-					
-					assert(!needAbortFetchCommand.contains(target))
-						: "shouldFetchIdentity() shouldn't change as Score computation is finished";
-					needStartFetchCommand.add(target);
-				} else {
-					assert(!needStartFetchCommand.contains(target))
-						: "shouldFetchIdentity() shouldn't change as Score computation is finished";
-					needAbortFetchCommand.add(target);
-				}
-			}
+			oldScores.put(anyScore.getID(), oldScore);
 		}
 		
-		for(Identity i : needAbortFetchCommand) {
-			assert(!shouldFetchIdentity(i));
-			mFetcher.storeAbortFetchCommandWithoutCommit(i);
+		// Update IdentityDownloader: Reconstruct the fetch state of each Identity with changed
+		// Scores as it was before the changes, from its Scores before the changes, and then let
+		// storeFetchCommandsAfterScoreChangesWithoutCommit() compare it with the current one.
+		// This is done *after* fully updating the Scores as the fetcher demands the Score db to be
+		// valid, and to deduplicate the callbacks to one per Identity.
+		for(Map.Entry<String, HashMap<String, Score>> entry : oldScoresByTrustee.entrySet()) {
+			final String trusteeID = entry.getKey();
+			
+			// If updateScoresWithoutCommit() changed Scores before it decided to call us then it
+			// has stored the state before its changes already, which is the one we must use.
+			if(mFetchStatesBeforeScoreChange.containsKey(trusteeID))
+				continue;
+			
+			final HashMap<String, Score> changedOldScores = entry.getValue();
+			final ArrayList<Score> oldScores = new ArrayList<>();
+			try {
+				for(Score current : getScores(getIdentityByID(trusteeID))) {
+					if(!changedOldScores.containsKey(current.getID()))
+						oldScores.add(current); // Unchanged
+				}
+			} catch(UnknownIdentityException e) {
+				throw new RuntimeException(e);
+			}
+			for(Score old : changedOldScores.values()) {
+				if(old != null) // Null if the Score was created
+					oldScores.add(old);
+			}
+			
+			// shouldFetchIdentity() is the logical OR of shouldMaybeFetchIdentity() of all Scores,
+			// see the JavaDoc of the latter.
+			boolean oldShouldFetch = false;
+			int oldBestCapacity = 0;
+			for(Score old : oldScores) {
+				oldShouldFetch |= shouldMaybeFetchIdentity(old);
+				oldBestCapacity = Math.max(oldBestCapacity, old.getCapacity());
+			}
+			
+			mFetchStatesBeforeScoreChange.put(trusteeID,
+				new FetchStateBeforeScoreChange(oldShouldFetch, oldBestCapacity));
 		}
 		
-		for(Identity i : needStartFetchCommand) {
-			assert(shouldFetchIdentity(i));
-			mFetcher.storeStartFetchCommandWithoutCommit(i);
-		}
+		// This resolves the former FIXMEs here about deduplicating the markForRefetch() code and
+		// about only calling it if the capacity changed from 0 to > 0, and fixes the case of the
+		// capacity changing from 0 to > 0 without a change of shouldFetchIdentity(), e.g. when the
+		// distrust of an OwnIdentity is removed and the identity gets capacity by the trust of
+		// another identity.
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
 	}
 
 	private HashMap<String, ChangeSet<Score>>
