@@ -12,7 +12,8 @@ Tests: `ScoreGoldenGraphTest` (T2.1), `ScoreOrderIndependenceTest` (T2.2),
 The functions which compute Score values, ranks and capacities are identical on both branches:
 `capacities[]` (public on the rewrite, protected on `next`), `computeCapacity`,
 `computeScoreValue`, `computeRankFromScratch_Caching`, `updateRanksAfterDistrustWithoutCommit`,
-`updateCapacitiesAfterDistrustWithoutCommit`.
+`updateCapacitiesAfterDistrustWithoutCommit` (except for the fix of issue #36 in
+`updateRanksAfterDistrustWithoutCommit`, see below, until the rewrite gets it too).
 
 `computeAllScoresWithoutCommit`, `updateScoresWithoutCommit` and
 `updateScoresAfterDistrustWithoutCommit` differ only in how they notify the fetcher: the rewrite
@@ -38,20 +39,23 @@ longer throws an `AssertionError` at the faulty step, wrong Scores are committed
 by `verifyAndCorrectStoredScores()`.
 
 The Score TNR don't depend on these asserts: they compare dumps and call
-`verifyAndCorrectStoredScores()` themselves. `ScoreRemoveOwnDistrustTest` accepts both outcomes
-of the known defect below (`AssertionError` on `next`, wrong Scores committed on the rewrite).
+`verifyAndCorrectStoredScores()` themselves.
+
+## Fixed on `next`, still present on the rewrite
+
+`ScoreRemoveOwnDistrustTest` (issue #36): removing a trust <= 0 given by an OwnIdentity to an
+identity which others trust positively gives that identity a rank, but its trustees got no Score
+until the next full recomputation. `updateScoresWithoutCommit()` treats every removed trust as a
+distrust and `updateRanksAfterDistrustWithoutCommit()` only created the Score of the "distrusted"
+identity. On `next` with assertions enabled the removal threw an `AssertionError`; on the rewrite
+it silently commits the wrong Scores (see above). It is fixed on `next` by creating the missing
+Scores of the trustees in `updateRanksAfterDistrustWithoutCommit()`, which is identical on both
+branches: the same change fixes the rewrite. Until then `ScoreRemoveOwnDistrustTest`,
+`ScoreOrderIndependenceTest` and `RandomEventsVsRebuildTest` (depending on the seed) fail there.
 
 ## Known defect present on both branches
 
-`ScoreRemoveOwnDistrustTest`: removing a trust <= 0 given by an OwnIdentity to an identity which
-others trust positively gives that identity a rank, but its trustees get no Score until the next
-full recomputation. `updateScoresWithoutCommit()` treats every removed trust as a distrust and
-`updateRanksAfterDistrustWithoutCommit()` (identical on both branches) only creates the Score of
-the "distrusted" identity. On `next` with assertions enabled the removal throws an
-`AssertionError`; on the rewrite it silently commits the wrong Scores (see above).
-`ScoreOrderIndependenceTest` works around it (`isOwnDistrust()`).
-
-Also on both branches (`RefetchSemanticsTest`, row "H: 100, O: 0 -> removed"): a capacity change
+On both branches (`RefetchSemanticsTest`, row "H: 100, O: 0 -> removed"): a capacity change
 from 0 to > 0 caused by a removed trust does not call `markForRefetch()` in the incremental
 computation, only in the full one.
 
