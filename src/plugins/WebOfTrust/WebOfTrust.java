@@ -5529,6 +5529,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 					try {
 						newReceivedTrust = new Trust(this, oldReceivedTrust.getTruster(), newIdentity,
 								oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
+						// IdentityDownloaderSlow re-creates its EditionHints from it.
+						newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -5586,6 +5588,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 					try {
 						newGivenTrust = new Trust(this, newIdentity, oldGivenTrust.getTrustee(),
 								oldGivenTrust.getValue(), oldGivenTrust.getComment());
+						// IdentityDownloaderSlow re-creates its EditionHints from it.
+						newGivenTrust.setTrusteeEdition(oldGivenTrust.getTrusteeEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -5691,6 +5695,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 				edition = max(edition, oldIdentity.getLastFetchedEdition());
 				identity.restoreEdition(edition, oldIdentity.getLastFetchedDate());
 				
+				// Keep the edition hint which other identities gave us, as deleteOwnIdentity() does:
+				// The received Trusts below keep their getTrusteeEdition(), from which
+				// IdentityDownloaderSlow re-creates its EditionHints, and the integrity test of
+				// these requires the legacy hint not to be lower.
+				if(oldIdentity.getLatestEditionHint() > identity.getLatestEditionHint())
+					identity.forceSetNewEditionHint(oldIdentity.getLatestEditionHint());
+				
 				identity.setContexts(oldIdentity.getContexts());
 				identity.setProperties(oldIdentity.getProperties());
 				
@@ -5726,6 +5737,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 				for(Trust oldReceivedTrust : getReceivedTrusts(oldIdentity)) {
 					Trust newReceivedTrust = new Trust(this, oldReceivedTrust.getTruster(), identity,
 							oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
+					// IdentityDownloaderSlow re-creates its EditionHints from it.
+					newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
 					
 					// The following assert() cannot be added because it would always fail:
 					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
