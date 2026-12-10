@@ -2107,17 +2107,36 @@ public final class WebOfTrust extends WebOfTrustInterface
 	private int computeCapacity(OwnIdentity truster, Identity trustee, int rank) {
 		if(truster == trustee)
 			return 100;
-		 
+
+		Trust trusterTrust;
 		try {
-            // TODO: Performance: The comment "Security check, if rank computation breaks this will
-            // hit." below sounds like we don't actually need to execute this because the callers
-            // probably do it implicitly. Check if this is true and if yes, convert it to an assert.
-			if(getTrust(truster, trustee).getValue() <= 0) { // Security check, if rank computation breaks this will hit.
-				assert(rank == Integer.MAX_VALUE);
-				return 0;
-			}
-		} catch(NotTrustedException e) { }
-		
+			trusterTrust = getTrust(truster, trustee);
+		} catch(NotTrustedException e) {
+			trusterTrust = null;
+		}
+		return computeCapacity(truster, trustee, rank, trusterTrust);
+	}
+
+	/**
+	 * Same as {@link #computeCapacity(OwnIdentity, Identity, int)} for callers which have
+	 * queried the {@link Trust} of the truster to the trustee already.
+	 *
+	 * @param trusterTrust The return value of getTrust(truster, trustee), null if it threw
+	 *     {@link NotTrustedException}. */
+	private int computeCapacity(OwnIdentity truster, Identity trustee, int rank,
+			Trust trusterTrust) {
+
+		if(truster == trustee)
+			return 100;
+
+		// TODO: Performance: The comment "Security check, if rank computation breaks this will
+		// hit." below sounds like we don't actually need to execute this because the callers
+		// probably do it implicitly. Check if this is true and if yes, convert it to an assert.
+		if(trusterTrust != null && trusterTrust.getValue() <= 0) { // Security check, if rank computation breaks this will hit.
+			assert(rank == Integer.MAX_VALUE);
+			return 0;
+		}
+
 		if(rank == -1 || rank == Integer.MAX_VALUE)
 			return 0;
 		 
@@ -4703,8 +4722,62 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 
 	/**
-	 * Computes the trustees's rank in the trust tree of the truster.
-	 * It gets its best ranked non-zero-capacity truster's rank, plus one.
+	 * In-memory cache of the {@link Score}s of the trust tree of a single {@link OwnIdentity}, for
+	 * the incremental Score computation: Computing the Score of an {@link Identity} needs the
+	 * Scores of all its trusters, so without the cache an incremental computation which computes
+	 * the Scores of many identities queries the Score of each popular truster from the database
+	 * once for each of its trustees, see GitHub issue #35.
+	 *
+	 * It contains the Score objects of the database, so it sees the changes of their values.
+	 * It is only valid as long as no Score of the tree is created or deleted, except by its user,
+	 * who must then {@link #put(Identity, Score)} the created Score. Thus, use a new one for each
+	 * computation.
+	 *
+	 * Synchronization: Same as the Score computation which uses it. */
+	private final class TreeScoreCache {
+		final OwnIdentity treeOwner;
+
+		/** Key = {@link Identity#getID()} of the trustee of the Score, value = the Score, null
+		 *  if the trustee has no Score in the tree. */
+		private final HashMap<String, Score> mScores = new HashMap<>();
+
+		TreeScoreCache(OwnIdentity treeOwner) {
+			this.treeOwner = treeOwner;
+		}
+
+		/** @return Same as {@link WebOfTrust#getScore(OwnIdentity, Identity)} with
+		 *      {@link #treeOwner}, but null instead of throwing {@link NotInTrustTreeException}.
+		 *  @throws DuplicateScoreException Same as getScore(). */
+		Score get(Identity trustee) {
+			final String trusteeID = trustee.getID();
+			Score score = mScores.get(trusteeID);
+			if(score == null && !mScores.containsKey(trusteeID)) {
+				try {
+					score = getScore(treeOwner, trustee);
+				} catch(NotInTrustTreeException e) {
+					score = null;
+				}
+				mScores.put(trusteeID, score);
+			}
+			return score;
+		}
+
+		/** Must be called with each Score of the tree which the user of the cache stores. */
+		void put(Identity trustee, Score score) {
+			assert(score.getTruster() == treeOwner);
+			assert(score.getTrustee() == trustee);
+			mScores.put(trustee.getID(), score);
+		}
+	}
+
+	/**
+	 * Computes the {@link Score} of the trustee in the trust tree of
+	 * {@link TreeScoreCache#treeOwner}: Its value as {@link #computeScoreValue(OwnIdentity,
+	 * Identity)}, its rank as follows and its capacity as {@link #computeCapacity(OwnIdentity,
+	 * Identity, int)}. It gets the Scores of the trusters from the given cache, and computes the
+	 * value and the rank with a single pass over the received {@link Trust}s of the trustee.
+	 * 
+	 * Rank: The trustee gets its best ranked non-zero-capacity truster's rank, plus one.
 	 * If it has only received negative trust values from identities which have a non-zero-capacity it gets a rank of Integer.MAX_VALUE (infinite).
 	 * If it has only received trust values from identities with rank of Integer.MAX_VALUE it gets a rank of -1.
 	 * 
@@ -4724,56 +4797,74 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Synchronization:
 	 * You have to synchronize on this WebOfTrust object when using this function.
 	 * 
-	 * TODO: Code quality: Move the documentation to {@link #computeRankFromScratch(OwnIdentity,
-	 * Identity)} and document that this function here only works if the database content is up to
-	 * date in certain areas.
+	 * TODO: Code quality: Move the documentation of the rank to
+	 * {@link #computeRankFromScratch(OwnIdentity, Identity)} and document that this function here
+	 * only works if the database content is up to date in certain areas.
 	 * 
-	 * @param truster The OwnIdentity that owns the trust tree
-	 * @return The new Rank if this Identity
-	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for the trustee (should never happen)
+	 * @return A new Score object with the computed value, rank and capacity. It is not stored
+	 *     in the database.
+	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for a truster (should never happen)
 	 */
-	private int computeRank(OwnIdentity truster, Identity trustee) throws DuplicateScoreException {
-		if(trustee == truster)
-			return 0;
-		
-		int rank = -1;
-		
-		try {
-			Trust treeOwnerTrust = getTrust(truster, trustee);
-			
-			if(treeOwnerTrust.getValue() > 0)
-				return 1;
-			else
-				return Integer.MAX_VALUE;
-		} catch(NotTrustedException e) { }
-		
-		for(Trust trust : getReceivedTrusts(trustee)) {
-			try {
-				Score score = getScore(truster, trust.getTruster());
+	private Score computeScore(TreeScoreCache scores, Identity trustee)
+			throws DuplicateScoreException {
 
-				if(score.getCapacity() != 0) { // If the truster has no capacity, he can't give his rank
-					// A truster only gives his rank to a trustee if he has assigned a strictly positive trust value
-					if(trust.getValue() > 0 ) {
-						// We give the rank to the trustee if it is better than its current rank or he has no rank yet. 
-						if(rank == -1 || score.getRank() < rank)  
-							rank = score.getRank();						
+		final OwnIdentity treeOwner = scores.treeOwner;
+
+		Trust treeOwnerTrust;
+		try {
+			treeOwnerTrust = trustee != treeOwner ? getTrust(treeOwner, trustee) : null;
+		} catch(NotTrustedException e) {
+			treeOwnerTrust = null;
+		}
+
+		int value;
+		int rank;
+
+		if(trustee == treeOwner) {
+			value = Integer.MAX_VALUE;
+			rank = 0;
+		} else if(treeOwnerTrust != null) {
+			// The decision of the tree owner overrides the trusts of the others, see the
+			// JavaDoc and computeScoreValue().
+			value = treeOwnerTrust.getValue();
+			rank = value > 0 ? 1 : Integer.MAX_VALUE;
+		} else {
+			value = 0;
+			rank = -1;
+
+			for(Trust trust : getReceivedTrusts(trustee)) {
+				final Score trusterScore = scores.get(trust.getTruster());
+				if(trusterScore == null)
+					continue;
+
+				final int trusterCapacity = trusterScore.getCapacity();
+				value += (trust.getValue() * trusterCapacity) / 100;
+
+				if(trusterCapacity != 0) { // If the truster has no capacity, he can't give his rank
+					// A truster only gives his rank to a trustee if he has assigned a strictly
+					// positive trust value
+					if(trust.getValue() > 0) {
+						// We give the rank to the trustee if it is better than its current rank or
+						// he has no rank yet.
+						if(rank == -1 || trusterScore.getRank() < rank)
+							rank = trusterScore.getRank();
 					} else {
-						// If the trustee has no rank yet we give him an infinite rank. because he is distrusted by the truster.
+						// If the trustee has no rank yet we give him an infinite rank because he
+						// is distrusted by the truster.
 						if(rank == -1)
 							rank = Integer.MAX_VALUE;
 					}
 				}
-			} catch (NotInTrustTreeException e) {}
+			}
+
+			if(rank != -1 && rank != Integer.MAX_VALUE)
+				rank = rank + 1;
 		}
-		
-		if(rank == -1)
-			return -1;
-		else if(rank == Integer.MAX_VALUE)
-			return Integer.MAX_VALUE;
-		else
-			return rank+1;
+
+		final int capacity = computeCapacity(treeOwner, trustee, rank, treeOwnerTrust);
+		return new Score(this, treeOwner, trustee, value, rank, capacity);
 	}
-	
+
 	/**
 	 * Begins the import of a trust list. This sets a flag on this WoT which signals that the import of a trust list is in progress.
 	 * This speeds up setTrust/removeTrust as the score calculation is only performed when {@link #finishTrustListImport()} is called.
@@ -5011,13 +5102,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// storeFetchCommandsAfterScoreChangesWithoutCommit().
 			
 			for(OwnIdentity treeOwner : getAllOwnIdentities()) {
-				try {
-					// Throws to abort the update of the trustee's score: If the truster has no rank or capacity in the tree owner's view then we don't need to update the trustee's score.
-					if(getScore(treeOwner, newTrust.getTruster()).getCapacity() == 0)
-						continue;
-				} catch(NotInTrustTreeException e) {
+				final TreeScoreCache scores = new TreeScoreCache(treeOwner);
+
+				// If the truster has no rank or capacity in the tree owner's view then we don't
+				// need to update the trustee's score.
+				final Score trusterScore = scores.get(newTrust.getTruster());
+				if(trusterScore == null || trusterScore.getCapacity() == 0)
 					continue;
-				}
 				
 				// FIXME: Performance: Why is this inside the loop, it doesn't depend on anything
 				// which changes during the loop?
@@ -5033,31 +5124,24 @@ public final class WebOfTrust extends WebOfTrustInterface
 				while(!unprocessedEdges.isEmpty()) {
 					final Trust trust = unprocessedEdges.removeFirst();
 					final Identity trustee = trust.getTrustee();
-					
+
 					if(trustee == treeOwner)
 						continue;
 
-					Score currentStoredTrusteeScore;
 
-					boolean scoreExistedBefore;
-					
-					try {
-						currentStoredTrusteeScore = getScore(treeOwner, trustee);
-						scoreExistedBefore = true;
-					} catch(NotInTrustTreeException e) {
-						scoreExistedBefore = false;
+					Score currentStoredTrusteeScore = scores.get(trustee);
+
+					final boolean scoreExistedBefore = (currentStoredTrusteeScore != null);
+
+					if(!scoreExistedBefore)
 						currentStoredTrusteeScore = new Score(this, treeOwner, trustee, 0, -1, 0);
-					}
-					
+
 					final Score oldScore = currentStoredTrusteeScore.clone();
 					// Must be called before any Score of the trustee is changed. If we break out of
 					// the loop to do a full computation instead, the full computation will use it.
 					storeFetchStateBeforeScoreChange(trustee);
-					
-					final int newScoreValue = computeScoreValue(treeOwner, trustee); 
-					final int newRank = computeRank(treeOwner, trustee);
-					final int newCapacity = computeCapacity(treeOwner, trustee, newRank);
-					final Score newScore = new Score(this, treeOwner, trustee, newScoreValue, newRank, newCapacity);
+
+					final Score newScore = computeScore(scores, trustee);
 
 					// Normally we couldn't detect the following two cases due to circular trust values. However, if an own identity assigns a trust value,
 					// the rank and capacity are always computed based on the trust value of the own identity so we must also check this here:
@@ -5085,6 +5169,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 					
 					if(currentStoredTrusteeScore.getRank() >= 0) {
 						currentStoredTrusteeScore.storeWithoutCommit();
+						if(!scoreExistedBefore)
+							scores.put(trustee, currentStoredTrusteeScore);
 						if(!scoreExistedBefore || !oldScore.equals(currentStoredTrusteeScore))
 							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(scoreExistedBefore ? oldScore : null, currentStoredTrusteeScore);
 					}
