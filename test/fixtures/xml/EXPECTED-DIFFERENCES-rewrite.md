@@ -102,3 +102,33 @@ export tests without trust list pass unchanged, as expected.
    `XmlCrossVersionCompatTest` imports the real export of the rewrite into `next`. Batch 1
    (commit 5a7c992d "XMLTransformer: Keep exporting -1 for trustees which were never fetched")
    kept `-1`.
+
+### Import (`import-results/*.rewrite.txt`)
+
+2. **Edition hints not stored in `latestEditionHint`** (expected above), in `a-v1`, `a-v1-at-5`,
+   `a-v1-then-v2`, `a-v1-then-malformed-at-2`, `a-v1-then-no-trustlist`,
+   `a-v1-then-chk-trustee-at-2`, `a-no-name`: S stays 0 (`next`: 3, 6 after `a-v2-changed`,
+   1 in `a-no-name`), M2 stays 0 (`next`: 1), the receiver's OwnIdentity O stays 0
+   (`next`: 2). Created trustees (C 4, M1 0) and the publisher are unchanged.
+3. **Same edition when ParsingFailed is ignored** (expected above): A stays ParsingFailed at 5.
+   `testSameEditionReimportedIfParsingFailed()` of `next` (A becomes Fetched at 5, dump
+   `a-v1-at-5`) is called `testSameEditionIgnoredIfParsingFailed()` on the rewrite and checks
+   that the second import changes nothing.
+4. **Failed imports are rolled back entirely** (batch 1, commit e2f4eee4 "XMLTransformer: Roll
+   back failed trust list imports entirely", doc 09 finding 18). The publisher is ParsingFailed
+   at the new edition with the attributes of the previous edition, nothing of the failed file
+   is stored. The suspected regression of the section "Failed imports which modified the
+   identity first" (publisher stored as Fetched at the failed edition) does not happen.
+   - `a-invalid-usk-trustee-at-2`, `a-short-routing-key-trustee-at-2`: A has
+     `nickname=null publishesTrustList=false contexts=[]` (`next`: `"Alice"`, `true`,
+     `[Changed]` from the failed file).
+   - `a-v1-then-chk-trustee-at-2`: A keeps the contexts `[Freetalk, Introduction]` and
+     properties of edition 1 (`next`: `[Changed]`, `{Other=x}` of the failed edition 2).
+   - `o-imports-a-v1`: the OwnIdentity O keeps `contexts=[Introduction, TNR]` and its properties
+     (`next`: `[Freetalk, Introduction]` and the properties of the file, context `TNR` lost);
+     its `latestEditionHint` is 1, the failed edition (`next`: 2, the hint for O in the failed
+     trust list). O is still marked ParsingFailed at raw edition 1, as on `next`:
+     `XMLTransformer` does not refuse the file of an OwnIdentity which isn't being restored;
+     batch 1 (commit 12803c94 "IdentityDownloaderSlow: Ignore hints about OwnIdentitys which
+     aren't being restored") only keeps `IdentityDownloaderSlow` from downloading it because of
+     remote hints.
