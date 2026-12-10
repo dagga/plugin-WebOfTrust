@@ -89,3 +89,22 @@ So with assertions enabled (unit tests) an FCP client subscribed to Trusts doesn
 events of a trust list import which changes or removes trusts, and its failure counter grows;
 without assertions the integrity test isn't run and the events are sent. Suspected bug of the
 rewrite, not of the test: the golden file is not updated.
+
+Status after the fixes of batch 2 (item 2D):
+
+- `SubscriptionManager` doesn't throw a second `AssertionError` any more: an `Error` while
+  deploying a Notification is logged as "Bug in sendNotifications()!" with its stack trace and
+  counted like a `RuntimeException` (commit "SubscriptionManager: Don't replace an Error of a
+  Notification deployment with a misleading AssertionError"). So the test now gets to its
+  golden file and fails there: "Events of the import: 0 messages" instead of 8, and the client
+  is still behind on its queue later.
+- `Persistent.deserialize()` now asserts `serializedSnapshotIntegrityTest()`, whose default is
+  `startupDatabaseIntegrityTest()` (commit "Persistent: Add serializedSnapshotIntegrityTest()
+  for the objects returned by deserialize()"). The snapshots are taken in the middle of
+  transactions, and the old version of a Trust references a clone of the current truster, so
+  the check of the trusterEdition against the truster must not be applied to them. Marking
+  the edition as fetched after the import is not an option: `Trust.trusterEditionUpdated()`
+  needs the new edition, and the new versions of the Trusts would then mismatch.
+- Remaining: `Trust` must override `serializedSnapshotIntegrityTest()` to skip that check.
+  Then run the test again: if its output equals the golden file of `next`, nothing is to be
+  done, otherwise review the differences and pin them with `-Pgolden.update`.
