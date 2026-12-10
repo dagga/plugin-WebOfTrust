@@ -119,6 +119,22 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public static final String DATABASE_FILENAME =  WebOfTrustInterface.WOT_NAME + ".db4o"; 
 	public static final int DATABASE_FORMAT_VERSION = 8;
 
+	/**
+	 * The oldest database format version which {@link #openDatabase(File)} accepts. It refuses
+	 * existing databases of older formats before writing anything to them.
+	 * 
+	 * The upgrade of format 7, the format of release build0021, to format 8 is not implemented
+	 * yet: {@link #upgradeDatabaseFormatVersion7()} throws. Opening such a database would
+	 * nevertheless modify it before the upgrade code is even reached (db4o's schema evolution,
+	 * defragmentation, the constructors of the subsystems in {@link #runPlugin(PluginRespirator)}),
+	 * and the user could then not go back to the release with it. Hence we must refuse it before
+	 * that.
+	 * 
+	 * FIXME: Set to 1 once upgradeDatabaseFormatVersion7() is implemented (Mantis 3816).
+	 * Consider keeping a copy of the database file then as the upgrade only works in one
+	 * direction. */
+	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 8;
+
 	/* References from the node */
 	
 	/** The node's interface to connect the plugin with the node, needed for retrieval of all other interfaces */
@@ -697,10 +713,23 @@ public final class WebOfTrust extends WebOfTrustInterface
 	private synchronized ExtObjectContainer openDatabase(File file) {
 		Logger.normal(this, "Opening database using db4o " + Db4o.version());
 		
-		if(peekDatabaseFormatVersion(file) > WebOfTrust.DATABASE_FORMAT_VERSION) {
+		// Opens the database read-only, so it is safe to call before the below checks.
+		final int formatVersion = peekDatabaseFormatVersion(file);
+		
+		if(formatVersion > WebOfTrust.DATABASE_FORMAT_VERSION) {
 			throw new RuntimeException(
 			    "The format of your WoT database is newer than the WoT plugin you tried to load. "
 			  + "Please upgrade to the latest version of the WoT plugin!");
+		}
+		
+		// -1 means that the database doesn't exist yet or contains no Configuration, so it will
+		// be created with the current format.
+		if(formatVersion != -1 && formatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
+			throw new UnsupportedOperationException(
+			    "The format version of your WoT database is " + formatVersion + ". This version "
+			  + "of the WoT plugin cannot upgrade it yet and has not changed it. Please use a "
+			  + "WoT plugin which supports format version " + formatVersion + ", or move the "
+			  + "database file away to start with a new one: " + file);
 		}
 		
 		if(mDB != null) 
