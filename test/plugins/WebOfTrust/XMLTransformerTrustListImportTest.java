@@ -8,22 +8,33 @@ import static org.junit.Assert.assertEquals;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.Test;
 
+import com.db4o.query.Query;
+
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.Identity.FetchState;
+import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.tnr.Keys;
 import plugins.WebOfTrust.tnr.XmlReceiverBase;
+import plugins.WebOfTrust.tnr.XmlSupport;
 
 /**
- * Tests of {@link XMLTransformer#importIdentity(FreenetURI, java.io.InputStream)} for the
+ * Tests of the identity XML import and export of {@link XMLTransformer} for the
  * behaviour of the IdentityFetcher rewrite which the non-regression tests of package
  * {@link plugins.WebOfTrust.tnr} cannot pin because their golden files describe branch "next":
  * - A trust list import which fails must be rolled back entirely and the edition must be marked
  *   as {@link FetchState#ParsingFailed}. The Identity object is modified before the trust list
  *   is imported, so the rollback must also revert the object in memory.
+ * - Edition hints are handed to the IdentityDownloader as {@link EditionHint} objects; a hint
+ *   of -1 means "not fetched yet by the publisher" and must not create one.
+ * - The trustee editions which {@link XMLTransformer#exportOwnIdentity(OwnIdentity,
+ *   java.io.OutputStream)} publishes as such hints.
  *
  * The receiving WoT and the XML files are those of the non-regression tests, see
  * {@link XmlReceiverBase} and test/fixtures/xml/import/. */
@@ -116,6 +127,71 @@ public final class XMLTransformerTrustListImportTest extends XmlReceiverBase {
 			assertEquals(3, t.getTrusterEdition());
 
 		dumpPersisted();
+	}
+
+	/**
+	 * Trustee editions of -1, as exported by the rewrite for identities it has not fetched yet,
+	 * must not create {@link EditionHint}s, other editions must. Concerns a known identity (S), an
+	 * unknown one (C) and the receiver's OwnIdentity (O), plus a hint of 5 for the unknown M1.
+	 * The hint about the OwnIdentity must not change the OwnIdentity. */
+	@Test public void testEditionHintsOfMinusOneAreIgnored() throws Exception {
+		Identity oBefore = identity(mO).clone();
+
+		importFixture(Keys.REQUEST_A, 1, "a-trustee-editions-minus-one.xml");
+
+		assertEquals(FetchState.Fetched, identity(mA).getCurrentEditionFetchState());
+		assertEquals(4, mWoT.getGivenTrusts(identity(mA)).size());
+		Identity m1 = mWoT.getIdentityByURI(new FreenetURI(Keys.REQUEST_M1));
+		assertEquals(asList(m1.getID() + "@5"), getEditionHintsOfSource(mA));
+
+		Identity o = identity(mO);
+		assertEquals(oBefore.getRawEdition(), o.getRawEdition());
+		assertEquals(oBefore.getCurrentEditionFetchState(), o.getCurrentEditionFetchState());
+		assertEquals(oBefore.getLatestEditionHint(), o.getLatestEditionHint());
+
+		dumpPersisted();
+	}
+
+	/**
+	 * {@link XMLTransformer#exportOwnIdentity(OwnIdentity, java.io.OutputStream)} exports the
+	 * {@link Identity#getLastFetchedMaybeValidEdition()} of each trustee: -1 if it was never
+	 * fetched, the edition before a ParsingFailed one, the fetched edition otherwise.
+	 * Old versions of WoT import -1 like 0, see
+	 * {@link plugins.WebOfTrust.tnr.XmlCrossVersionCompatTest}. */
+	@Test public void testExportedTrusteeEditions() throws Exception {
+		XmlSupport.forceEditionAndFetchState(mWoT, identity(mA), 5, FetchState.Fetched);
+		XmlSupport.forceEditionAndFetchState(mWoT, identity(mB), 3, FetchState.ParsingFailed);
+		
+		String xml = XmlSupport.exportOwnIdentity(mWoT, mWoT.getOwnIdentityByID(mO));
+		
+		Matcher m = Pattern.compile("Identity=\"([^\"]*)\"").matcher(xml);
+		HashMap<String, Long> editions = new HashMap<>();
+		while(m.find()) {
+			FreenetURI uri = new FreenetURI(m.group(1));
+			editions.put(Identity.IdentityID.constructAndValidateFromURI(uri).toString(),
+				uri.getEdition());
+		}
+		assertEquals(3, editions.size());
+		assertEquals(Long.valueOf(5), editions.get(mA));
+		assertEquals(Long.valueOf(2), editions.get(mB));
+		assertEquals(Long.valueOf(-1), editions.get(mS));
+	}
+
+	/** @return "targetID@edition" of every {@link EditionHint} provided by the given source. */
+	private List<String> getEditionHintsOfSource(String sourceID) {
+		ArrayList<String> result = new ArrayList<>();
+		synchronized(mWoT) {
+			Query q = mWoT.getDatabase().query();
+			q.constrain(EditionHint.class);
+			for(Object o : q.execute()) {
+				EditionHint h = (EditionHint)o;
+				h.initializeTransient(mWoT);
+				if(h.getSourceIdentity().getID().equals(sourceID))
+					result.add(h.getTargetIdentity().getID() + "@" + h.getEdition());
+			}
+		}
+		Collections.sort(result);
+		return result;
 	}
 
 	private static List<String> sorted(List<String> list) {
