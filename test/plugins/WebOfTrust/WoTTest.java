@@ -614,6 +614,62 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	}
 
 	/**
+	 * Tests whether {@link WebOfTrust#verifyAndCorrectStoredScores()} detects and corrects the
+	 * three kinds of wrong stored {@link Score}s: a missing Score, a Score with wrong value, rank
+	 * and capacity, and a Score of an identity which is not in the trust tree. */
+	public void testVerifyAndCorrectStoredScores() throws MalformedURLException,
+			InvalidParameterException, NotInTrustTreeException, UnknownIdentityException {
+
+		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "o", true, null);
+		Identity a = mWoT.addIdentity(requestUriA);
+		Identity b = mWoT.addIdentity(requestUriB);
+		Identity c = mWoT.addIdentity(requestUriC);
+		Identity d = mWoT.addIdentity(requestUriM1);
+
+		mWoT.setTrust(o, a, (byte) 100, "");
+		mWoT.setTrust(a, b, (byte) 100, "");
+		mWoT.setTrust(a, c, (byte) -50, "");
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+
+		synchronized(mWoT) {
+		synchronized(Persistent.transactionLock(mWoT.getDatabase())) {
+			mWoT.getScore(o, b).deleteWithoutCommit();
+
+			Score scoreC = mWoT.getScore(o, c);
+			scoreC.setValue(5);
+			scoreC.setRank(3);
+			scoreC.setCapacity(6);
+			scoreC.storeWithoutCommit();
+
+			new Score(mWoT, o, d, 10, 2, 16).storeWithoutCommit();
+
+			Persistent.checkedCommit(mWoT.getDatabase(), this);
+		}
+		}
+		flushCaches();
+
+		assertFalse(mWoT.verifyAndCorrectStoredScores());
+		flushCaches();
+
+		Score scoreB = mWoT.getScore(o, b);
+		assertEquals(2, scoreB.getRank());
+		assertEquals(16, scoreB.getCapacity());
+		assertEquals(40, scoreB.getScore());
+
+		Score scoreC = mWoT.getScore(o, c);
+		assertEquals(Integer.MAX_VALUE, scoreC.getRank());
+		assertEquals(0, scoreC.getCapacity());
+		assertEquals(-20, scoreC.getScore());
+
+		try {
+			mWoT.getScore(o, d);
+			fail("Identity without trust should have no Score");
+		} catch(NotInTrustTreeException e) {}
+
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+	}
+
+	/**
 	 * Test whether spammer resistance works properly.
 	 */
 	public void testMalicious() throws Exception {
