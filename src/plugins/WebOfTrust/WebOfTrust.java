@@ -11,10 +11,17 @@ import static plugins.WebOfTrust.DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMP
 import static plugins.WebOfTrust.XMLTransformer.MAX_IDENTITY_XML_TRUSTEE_AMOUNT;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -121,20 +128,30 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public static final int DATABASE_FORMAT_VERSION = 8;
 
 	/**
-	 * The oldest database format version which {@link #openDatabase(File)} accepts. It refuses
-	 * existing databases of older formats before writing anything to them.
+	 * The oldest database format version which {@link #openDatabase(File, boolean)} accepts. It
+	 * refuses existing databases of older formats before writing anything to them.
 	 * 
-	 * The upgrade of format 7, the format of release build0021, to format 8 is not implemented
-	 * yet: {@link #upgradeDatabaseFormatVersion7()} throws. Opening such a database would
-	 * nevertheless modify it before the upgrade code is even reached (db4o's schema evolution,
-	 * defragmentation, the constructors of the subsystems in {@link #runPlugin(PluginRespirator)}),
-	 * and the user could then not go back to the release with it. Hence we must refuse it before
-	 * that.
+	 * 1 is the first format, {@link #upgradeDB()} can upgrade all of them.
+	 * Databases of an older format than {@link #DATABASE_FORMAT_VERSION} are copied to a backup
+	 * file before being upgraded, see {@link #backupDatabaseBeforeUpgrade(File, int)}. */
+	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 1;
+
+	/**
+	 * Before {@link #upgradeDB()} upgrades a database of an older format,
+	 * {@link #openDatabase(File, boolean)} copies the database file to a file of the same name
+	 * plus this suffix plus the old format version, e.g. "WebOfTrust.db4o.backup-format7", see
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)}.
 	 * 
-	 * FIXME: Set to 1 once upgradeDatabaseFormatVersion7() is implemented (Mantis 3816).
-	 * Consider keeping a copy of the database file then as the upgrade only works in one
-	 * direction. */
-	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 8;
+	 * ATTENTION: The name must differ from the ".backup" file of
+	 * {@link #defragmentDatabase(File)}, which deletes it after a successful defragmentation. */
+	static final String DATABASE_UPGRADE_BACKUP_SUFFIX = ".backup-format";
+
+	/**
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)} never overwrites an existing backup, it
+	 * appends "-2", "-3", etc. to the name instead. It refuses to create more than this number
+	 * of backups of the same format version, which would e.g. happen if the upgrade failed at
+	 * every startup: Each backup is as large as the database. */
+	static final int DATABASE_UPGRADE_BACKUP_MAX_COUNT = 10;
 
 	/* References from the node */
 	
@@ -270,9 +287,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public void runPlugin(PluginRespirator myPR) {
 		try {
 			// This used to throw unconditionally to prevent half-finished database formats from
-			// getting into the wild. Databases of older formats are now protected by
-			// OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION in openDatabase() instead, which allows
-			// the multi-node unit tests to load the plugin.
+			// getting into the wild. Databases of older formats are now copied to a backup by
+			// openDatabase() and then upgraded by upgradeDB().
 			
 			Logger.normal(this, "Web Of Trust plugin version " + Version.getMarketingVersion() + " starting up...");
 			
@@ -285,7 +301,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			/* We should provide an option on the web interface to run this once during next startup and switch to the cloned database */
 			// cloneDatabase(getDatabaseFile(), new File(getUserDataDirectory(), DATABASE_FILENAME + ".clone"));
 			
-			mDB = openDatabase(getDatabaseFile());
+			mDB = openDatabase(getDatabaseFile(), true);
 			
 			mConfig = getOrCreateConfig();
 			
@@ -410,11 +426,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 	/**
 	 *  Constructor which does not generate an IdentityFetcher, IdentityInster, IntroductionPuzzleStore, user interface, etc.
 	 * For use by the unit tests to be able to run WoT without a node.
+	 * It does not upgrade databases of an older format, it refuses them without modifying them.
 	 * @param databaseFilename The filename of the database.
 	 */
 	public WebOfTrust(String databaseFilename) {
 		setDatabaseFile(new File(databaseFilename));
-		mDB = openDatabase(getDatabaseFile());
+		mDB = openDatabase(getDatabaseFile(), false);
 		
 		mConfig = getOrCreateConfig();
 		
@@ -722,8 +739,19 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * ATTENTION: This function is duplicated in the Freetalk plugin, please backport any changes.
 	 * 
 	 * Initializes the plugin's db4o database.
+	 *
+	 * If the database is of an older format than {@link #DATABASE_FORMAT_VERSION}, i.e. if
+	 * {@link #upgradeDB()} will upgrade it, it is first copied to a backup file by
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)}: The upgrade only works in one direction,
+	 * older versions of WoT refuse an upgraded database. The copy is taken before anything opens
+	 * the database for writing. If it fails, this throws without having modified the database.
+	 *
+	 * @param mayUpgrade
+	 *     If false, databases of an older format are refused without modifying them, and without
+	 *     a backup. For the unit test constructor {@link #WebOfTrust(String)}, which cannot
+	 *     upgrade them as {@link #upgradeDB()} needs the subsystems which it doesn't create.
 	 */
-	private synchronized ExtObjectContainer openDatabase(File file) {
+	private synchronized ExtObjectContainer openDatabase(File file, boolean mayUpgrade) {
 		Logger.normal(this, "Opening database using db4o " + Db4o.version());
 		
 		// Opens the database read-only, so it is safe to call before the below checks.
@@ -740,13 +768,37 @@ public final class WebOfTrust extends WebOfTrustInterface
 		if(formatVersion != -1 && formatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
 			throw new UnsupportedOperationException(
 			    "The format version of your WoT database is " + formatVersion + ". This version "
-			  + "of the WoT plugin cannot upgrade it yet and has not changed it. Please use a "
+			  + "of the WoT plugin cannot upgrade it and has not changed it. Please use a "
 			  + "WoT plugin which supports format version " + formatVersion + ", or move the "
 			  + "database file away to start with a new one: " + file);
 		}
 		
 		if(mDB != null) 
 			throw new RuntimeException("Database is opened already!");
+
+		if(formatVersion != -1 && formatVersion < WebOfTrust.DATABASE_FORMAT_VERSION) {
+			if(!mayUpgrade) {
+				throw new UnsupportedOperationException(
+				    "The format version of the WoT database is " + formatVersion + ", expected: "
+				  + WebOfTrust.DATABASE_FORMAT_VERSION + ". The unit test constructor does not "
+				  + "upgrade databases, the database was not changed: " + file);
+			}
+
+			try {
+				File backup = backupDatabaseBeforeUpgrade(file, formatVersion);
+				Logger.warning(this, "Your WoT database will now be upgraded from format version "
+				    + formatVersion + " to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Older "
+				    + "versions of WoT cannot use the upgraded database. A copy of the database "
+				    + "before the upgrade was stored in: " + backup.getAbsolutePath());
+			} catch(IOException e) {
+				throw new RuntimeException(
+				    "The format version of your WoT database is " + formatVersion + " and must "
+				  + "be upgraded to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Before that, "
+				  + "WoT copies the database file, but copying failed: " + e.getMessage()
+				  + " The database was not changed. Please make sure there is enough free disk "
+				  + "space and that the directory is writable: " + file.getParentFile(), e);
+			}
+		}
 		
 		try {
 			defragmentDatabase(file);
@@ -755,6 +807,132 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 
 		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
+	}
+
+	/**
+	 * Copies the given database file to a new backup file next to it, before
+	 * {@link #upgradeDB()} upgrades the database from the given old format version.
+	 * The name of the backup is the name of the database file plus
+	 * {@link #DATABASE_UPGRADE_BACKUP_SUFFIX} plus the format version, e.g.
+	 * "WebOfTrust.db4o.backup-format7". An existing file is never overwritten: If the name is
+	 * taken, e.g. by the backup of a previous attempt to upgrade, "-2", "-3", ... is appended,
+	 * up to {@link #DATABASE_UPGRADE_BACKUP_MAX_COUNT}.
+	 *
+	 * The copy is first written to a temporary file in the same directory, flushed to disk,
+	 * compared against the database file, and only then renamed to the name of the backup. If
+	 * anything fails the temporary file is deleted, so no partial backup is left behind.
+	 * The database file is only read, never modified.
+	 *
+	 * ATTENTION: The database must not be open for writing while this runs, also not by db4o's
+	 * read-only {@link #peekDatabaseFormatVersion(File)}, which closes it before returning.
+	 *
+	 * @return The backup file.
+	 * @throws IOException If the copy could not be created, e.g. because the disk is full, the
+	 *     directory is not writable, or all names of backups are taken. */
+	static File backupDatabaseBeforeUpgrade(File databaseFile, int formatVersion)
+			throws IOException {
+
+		final File directory = databaseFile.getAbsoluteFile().getParentFile();
+		final String backupName
+			= databaseFile.getName() + DATABASE_UPGRADE_BACKUP_SUFFIX + formatVersion;
+
+		if(!databaseFile.isFile())
+			throw new IOException("Database file does not exist: " + databaseFile);
+
+		final long length = databaseFile.length();
+
+		// Not necessary as writing would fail anyway, but gives a clearer error message.
+		final long usableSpace = directory.getUsableSpace();
+		if(usableSpace > 0 && usableSpace < length) {
+			throw new IOException("Not enough free disk space for a copy of the database: "
+				+ "needed: " + length + " bytes; available: " + usableSpace + " bytes.");
+		}
+
+		File temporary = null;
+		try {
+			temporary = File.createTempFile(backupName + "-", ".tmp", directory);
+
+			final byte[] databaseHash = copyAndHash(databaseFile, temporary);
+
+			// Paranoid check: Read the copy back from the disk and compare it.
+			if(temporary.length() != length || !Arrays.equals(databaseHash, hash(temporary)))
+				throw new IOException("The copy differs from the database file: " + temporary);
+
+			for(int i = 1; i <= DATABASE_UPGRADE_BACKUP_MAX_COUNT; ++i) {
+				final File backup = new File(directory, i == 1 ? backupName : backupName + "-" + i);
+				if(backup.exists())
+					continue;
+
+				try {
+					// Without REPLACE_EXISTING this refuses to overwrite a file which was created
+					// in the meantime.
+					Files.move(temporary.toPath(), backup.toPath());
+				} catch(FileAlreadyExistsException e) {
+					continue;
+				}
+				temporary = null;
+				return backup;
+			}
+
+			throw new IOException("Too many backups of the database exist already: "
+				+ new File(directory, backupName) + " and the files with the suffixes -2 to -"
+				+ DATABASE_UPGRADE_BACKUP_MAX_COUNT + ". Please move them away.");
+		} finally {
+			if(temporary != null && temporary.exists() && !temporary.delete()) {
+				Logger.error(WebOfTrust.class,
+					"Cannot delete temporary copy of the database: " + temporary);
+			}
+		}
+	}
+
+	/**
+	 * Copies source to target and flushes target to the disk.
+	 * @return The SHA-256 hash of the copied data. */
+	private static byte[] copyAndHash(File source, File target) throws IOException {
+		final MessageDigest digest = newSHA256();
+		final FileInputStream in = new FileInputStream(source);
+		try {
+			final FileOutputStream out = new FileOutputStream(target);
+			try {
+				final byte[] buffer = new byte[64 * 1024];
+				int read;
+				while((read = in.read(buffer)) > 0) {
+					digest.update(buffer, 0, read);
+					out.write(buffer, 0, read);
+				}
+				out.flush();
+				out.getFD().sync();
+			} finally {
+				out.close();
+			}
+		} finally {
+			in.close();
+		}
+		return digest.digest();
+	}
+
+	/** @return The SHA-256 hash of the content of the given file. */
+	private static byte[] hash(File file) throws IOException {
+		final MessageDigest digest = newSHA256();
+		final FileInputStream in = new FileInputStream(file);
+		try {
+			final byte[] buffer = new byte[64 * 1024];
+			int read;
+			while((read = in.read(buffer)) > 0)
+				digest.update(buffer, 0, read);
+		} finally {
+			in.close();
+		}
+		return digest.digest();
+	}
+
+	private static MessageDigest newSHA256() {
+		try {
+			return MessageDigest.getInstance("SHA-256");
+		} catch(NoSuchAlgorithmException e) {
+			// Every implementation of Java must support SHA-256.
+			throw new RuntimeException(e);
+		}
 	}
 	
 	/**
