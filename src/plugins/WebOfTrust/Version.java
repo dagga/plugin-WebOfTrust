@@ -24,7 +24,7 @@ public final class Version {
 	/** The {@link FredPluginRealVersioned#getRealVersion()} aka build number.
 	 *  NOTICE: This is used by fred's auto-update code to distinguish different versions, so it
 	 *  MUST be incremented on **every** release. */
-	private static final long version = 20;
+	private static final long version = 21;
 
 	/** The version which we tell the user for advertising purposes, e.g. by incrementing the major
 	 *  version on important new features.
