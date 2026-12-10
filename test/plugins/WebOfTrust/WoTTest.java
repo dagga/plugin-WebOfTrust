@@ -798,9 +798,11 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 			assertFalse(abc.hasNext());
 		}
 		
-		a.onFetchedAndParsedSuccessfully(0);
+		// A new edition: Fetching edition 0 again would need a markForRefetch() first, and the
+		// above Trust of 0 doesn't cause one as it doesn't give capacity to a.
+		a.onFetchedAndParsedSuccessfully(1);
 		a.storeAndCommit();
-		
+
 		assert(a.getLastFetchedDate().after(c.getLastFetchedDate()));
 		assert(c.getLastFetchedDate().after(b.getLastFetchedDate()));
 		
