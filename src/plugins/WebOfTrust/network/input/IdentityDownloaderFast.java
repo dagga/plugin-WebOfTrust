@@ -261,7 +261,7 @@ public final class IdentityDownloaderFast implements
 	 * all USK subscriptions: Cancelling a {@link USKRetriever} does not cancel the download of an
 	 * edition which it has already found, and the callback is executed on a separate thread.
 	 * But once stop() has returned we must not pass anything to {@link #mOutputQueue} anymore, WoT
-	 * may be shutting it down (see https://github.com/freenet/plugin-WebOfTrust/issues/6).
+	 * may be shutting it down (see https://bugs.freenetproject.org/view.php?id=4948).
 	 * 
 	 * Thus onFound() holds the read lock while it uses mOutputQueue, and stop() takes the write
 	 * lock to wait for running onFound() calls and to set {@link #mStopped} to make later ones
@@ -1519,12 +1519,19 @@ public final class IdentityDownloaderFast implements
 			fetchContext.maxOutputLength = XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
 			assert(fetchContext.ignoreUSKDatehints == false); // FIXME: Remove if it doesn't fail.
 
-			// FIXME: IdentityFetcher has always been setting this priority to the polling priority.
+			// IdentityFetcher has always been setting this priority to the polling priority.
 			// Toad likely instructed me to do so and/or saw it due to review of the code.
-			// But now that I had a look at the JavaDoc of subscribeCotent() below it looks like it
-			// could also be the PROGRESS priority, i.e. the priority for retrieving the data once
-			// we're sure an edition exists. Which one is it?!
-			// Bonus TODO: Why does subscribePriority() require specifying a priority, considering
+			// But the JavaDoc of subscribeContent() says "@param prio Priority for fetching the
+			// content", and fred's USKRetriever indeed only uses it for fetching the data of
+			// editions which the USK polling has found, the polling itself uses
+			// getPollingPriorityNormal() and getPollingPriorityProgress().
+			// So by its meaning it is the PROGRESS priority, i.e. the priority for retrieving the
+			// data once we're sure an edition exists.
+			// TODO: Performance: Consider using DOWNLOAD_PRIORITY_PROGRESS. We keep the priority
+			// of IdentityFetcher for now to not change the network behavior compared to it until
+			// the rewrite has been benchmarked against it, see
+			// https://bugs.freenetproject.org/view.php?id=6961
+			// Bonus TODO: Why does subscribeContent() require specifying a priority, considering
 			// that the USKRetrieverCallback callback interface implementation we're supposed to
 			// pass to it has to implement getPollingPriorityNormal() and
 			// getPollingPriorityProgress() which it could use to obtain the priority?
