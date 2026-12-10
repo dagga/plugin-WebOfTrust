@@ -5786,15 +5786,20 @@ public final class WebOfTrust extends WebOfTrustInterface
 						// surrogate Identity which this function here had created would contain
 						// the bogus edition, and the code for restoring would see that and use it.
 						assert(oldIdentity.isRestoreInProgress());
-						assert(oldIdentity.getLastFetchedDate().equals(new Date(0)));
 						newIdentity.setNewEditionHint(oldIdentity.getNextEditionToFetch());
-						
-						// No need to copy those, their default will match
+
+						// No need to copy it, its default will match
 						assert(newIdentity.getCurrentEditionFetchState().equals(
 							oldIdentity.getCurrentEditionFetchState()));
-						assert(newIdentity.getLastFetchedDate().equals(
-							oldIdentity.getLastFetchedDate()));
-						
+
+						// The lastFetchedDate is not necessarily new Date(0):
+						// restoreOwnIdentityWithoutCommit() keeps the one of the non-own Identity
+						// which it replaced, as that Identity may have been fetched already.
+						// Keep it as well: The identity *was* fetched at that Date, and keeping it
+						// makes restore and delete symmetric. It is consistent with the FetchState
+						// of NotFetched: Identity.markForRefetch() also keeps the Date.
+						newIdentity.forceSetLastFetchedDate(oldIdentity.getLastFetchedDate());
+
 						// In the above cases we did this implicitely by onFetched(), but we don't
 						// use it here so we must do it manually.
 						newIdentity.forceSetLastChangeDate(oldIdentity.getLastChangeDate());

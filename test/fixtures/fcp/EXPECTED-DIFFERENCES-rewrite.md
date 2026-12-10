@@ -65,7 +65,7 @@ fixes of batch 1 merged): the fixture is built, all of `FcpGoldenTest` and
 directory differs. The problems of the trial run above are gone (the `assert(false)` of
 `IdentityDownloaderSlow` was removed by batch 1, commit 1a12cfa7).
 
-## Open on the rewrite: `SubscriptionWireFormatTest.testChangeEvents()`
+## Fixed on the rewrite: `SubscriptionWireFormatTest.testChangeEvents()`
 
 Fails with an `AssertionError` at `SubscriptionManager.java:305` while deploying the events of
 the import of edition 4 of S, before its golden file is compared. Cause, found by logging the
@@ -88,4 +88,30 @@ exception which `sendNotifications()` catches:
 So with assertions enabled (unit tests) an FCP client subscribed to Trusts doesn't get the
 events of a trust list import which changes or removes trusts, and its failure counter grows;
 without assertions the integrity test isn't run and the events are sent. Suspected bug of the
-rewrite, not of the test: the golden file is not updated.
+rewrite, not of the test, fixed by item 2D as described below.
+
+Status after the fixes of batch 2 (item 2D):
+
+- `SubscriptionManager` doesn't throw a second `AssertionError` any more: an `Error` while
+  deploying a Notification is logged as "Bug in sendNotifications()!" with its stack trace and
+  counted like a `RuntimeException` (commit "SubscriptionManager: Don't replace an Error of a
+  Notification deployment with a misleading AssertionError"). So the test now gets to its
+  golden file and fails there: "Events of the import: 0 messages" instead of 8, and the client
+  is still behind on its queue later.
+- `Persistent.deserialize()` now asserts `serializedSnapshotIntegrityTest()`, whose default is
+  `startupDatabaseIntegrityTest()` (commit "Persistent: Add serializedSnapshotIntegrityTest()
+  for the objects returned by deserialize()"). The snapshots are taken in the middle of
+  transactions, and the old version of a Trust references a clone of the current truster, so
+  the check of the trusterEdition against the truster must not be applied to them. Marking
+  the edition as fetched after the import is not an option: `Trust.trusterEditionUpdated()`
+  needs the new edition, and the new versions of the Trusts would then mismatch.
+- `Trust` overrides `serializedSnapshotIntegrityTest()` to skip that check (test:
+  `TrustTest.testSerializeDeserialize_OldVersionDuringTrustListImport`). All 8 events of the
+  import are sent again.
+
+The output then differs from the golden file of `next` in one line only, pinned in
+`SubscriptionEvents-changes.rewrite.txt`: the identity which the import of S creates as a new
+trustee has `latestEditionHint=0` instead of 1. On the rewrite a trust list import stores the
+edition of the trustee as an `EditionHint` object for the `IdentityDownloaderSlow` instead of
+raising the deprecated `Identity.getLatestEditionHint()`. FCP doesn't send that field, so the
+events which clients receive are unchanged; the test's dump shows it.

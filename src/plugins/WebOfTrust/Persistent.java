@@ -919,6 +919,43 @@ public abstract class Persistent implements Serializable {
 		}
 	}
 	
+	/**
+	 * Integrity test of the objects which {@link #deserialize(WebOfTrustInterface, byte[])}
+	 * returns, to check whether serialization works properly.
+	 *
+	 * The default implementation is {@link #startupDatabaseIntegrityTest()}. Classes must override
+	 * it to not check the invariants between this object and other objects which that function
+	 * checks for objects in the database:
+	 * The serialized objects are snapshots, typically the old and new versions of a changed object
+	 * which the {@link SubscriptionManager} stores in its Notifications. They are taken in the
+	 * middle of a transaction, where such invariants don't have to hold yet. Also, a snapshot of
+	 * the old version of an object references clones of the current versions of the other objects,
+	 * see e.g. {@link Trust#clone()}.
+	 * For example {@link XMLTransformer#importIdentity(freenet.keys.FreenetURI,
+	 * java.io.InputStream)} marks the new edition of an Identity as fetched before updating its
+	 * given {@link Trust}s, so the old version of such a Trust has the previous
+	 * {@link Trust#getTrusterEdition()} but references a truster which is fetched at the new
+	 * edition. */
+	protected void serializedSnapshotIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest();
+	}
+
+	/**
+	 * A version of {@link #serializedSnapshotIntegrityTest()} which is suitable for use in
+	 * assert() statements.
+	 *
+	 * @return True if {@link #serializedSnapshotIntegrityTest()} did not throw, false if it threw
+	 *     an Exception. */
+	final boolean serializedSnapshotIntegrityTestBoolean() {
+		try {
+			serializedSnapshotIntegrityTest();
+			return true;
+		} catch(Exception e) {
+			Logger.error(this, "serializedSnapshotIntegrityTest() failed", e);
+			return false;
+		}
+	}
+
 	/** Inverse function of {@link #serialize()}. */
 	static final Persistent deserialize(final WebOfTrustInterface wot, final byte[] data) {
 		ByteArrayInputStream bis = null;
@@ -929,7 +966,7 @@ public abstract class Persistent implements Serializable {
 			ois = new ObjectInputStream(bis);
 			final Persistent deserialized = (Persistent)ois.readObject();
 			deserialized.initializeTransient(wot);
-			assert(deserialized.startupDatabaseIntegrityTestBoolean());
+			assert(deserialized.serializedSnapshotIntegrityTestBoolean());
 			return deserialized;
 		} catch(IOException e) {
 			throw new RuntimeException(e);

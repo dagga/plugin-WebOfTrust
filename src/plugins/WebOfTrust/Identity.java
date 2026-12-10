@@ -1138,6 +1138,18 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		mLastChangedDate = (Date)lastChangedDate.clone();
 	}
 
+	/**
+	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example
+	 * when replacing an {@link OwnIdentity} with a non-own Identity in
+	 * {@link WebOfTrust#deleteOwnIdentity(String)}. It won't guarantee semantic integrity of the
+	 * Identity object, for example it doesn't change the edition or {@link FetchState}.
+	 * Instead use {@link #onFetched(long, boolean, Date)} whenever possible. */
+	protected final void forceSetLastFetchedDate(Date lastFetchedDate) {
+		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		// checkedDelete(mLastFetchedDate); // Not stored because db4o considers it as a primitive
+		mLastFetchedDate = (Date)lastFetchedDate.clone();
+	}
+
 	/** @return A String containing everything which {@link #equals(Object)} would compare. */
 	@Override
 	public String toString() {
