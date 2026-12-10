@@ -473,6 +473,29 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertNoErrorsLogged();
 	}
 
+	/** getHighestEditionHint(), which the web interface shows, returns the highest hint about an
+	 *  Identity which was not downloaded yet, -1 if there is none. */
+	@Test public void testGetHighestEditionHint() throws Exception {
+		setUpChain();
+		new IdentityXml("A2", true).trust(URI_B, 5, 100, "").importAs(mWoT, URI_A2, 1);
+		assertEquals(list("A->B@3", "A2->B@5"), queue());
+		synchronized(mWoT) {
+			assertEquals(5, mSlow.getHighestEditionHint(identity(URI_B)));
+			assertEquals(-1, mSlow.getHighestEditionHint(mA));
+		}
+		
+		new IdentityXml("B", true).importAs(mWoT, URI_B, 4);
+		synchronized(mWoT) {
+			assertEquals(5, mSlow.getHighestEditionHint(identity(URI_B)));
+		}
+		
+		new IdentityXml("B", true).importAs(mWoT, URI_B, 5);
+		synchronized(mWoT) {
+			assertEquals(-1, mSlow.getHighestEditionHint(identity(URI_B)));
+		}
+		assertNoErrorsLogged();
+	}
+
 	/** Importing an edition for which no hint exists, e.g. one downloaded by the
 	 *  IdentityDownloaderFast, must not fail: That used to fail an assert() in
 	 *  deleteEditionHints() and thus every such import if assertions were enabled. */

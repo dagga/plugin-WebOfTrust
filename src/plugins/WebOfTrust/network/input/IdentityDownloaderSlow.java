@@ -2110,6 +2110,27 @@ public final class IdentityDownloaderSlow implements
 		return new InitializingObjectSet<>(mWoT, q);
 	}
 
+	/**
+	 * Returns the highest edition of the {@link EditionHint}s which we have about the given
+	 * {@link Identity}, i.e. the newest edition which the trust lists of its trusters announce
+	 * and which we did not download yet: Hints are deleted once their edition, or a newer one,
+	 * was imported. Returns -1 if we have no hint about it, for example if it is up to date.
+	 * 
+	 * For the web interface. This is the replacement of the legacy
+	 * {@link Identity#getLatestEditionHint()}, which is not updated by trust list imports
+	 * anymore.
+	 * 
+	 * You must synchronize upon {@link #mWoT} when using this. */
+	public long getHighestEditionHint(Identity identity) {
+		synchronized(mLock) {
+			long result = -1;
+			// Uses the index on EditionHint.mTargetIdentity. There is one hint per truster at most.
+			for(EditionHint h : getEditionHintsByTargetIdentity(identity))
+				result = Math.max(result, h.getEdition());
+			return result;
+		}
+	}
+
 	/** You must synchronize upon {@link #mWoT} and {@link #mLock} when using this! */
 	private ObjectSet<EditionHint> getEditionHints(
 			Identity targetIdentity, long edition, boolean includeLowerEditions) {

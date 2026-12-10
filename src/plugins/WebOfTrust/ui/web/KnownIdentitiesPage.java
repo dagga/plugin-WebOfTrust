@@ -9,6 +9,7 @@ import java.util.TreeMap;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.IdentityID;
+import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
@@ -18,6 +19,8 @@ import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 
 import com.db4o.ObjectSet;
 
@@ -373,13 +376,35 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			String editionString = (edition != -1) ? Long.toString(edition) : "";
 			row.addChild("td", "align", "center", editionString);
 			
-			row.addChild("td", "align", "center", Long.toString(id.getLatestEditionHint()));
+			long editionHint = getEditionHint(id);
+			row.addChild("td", "align", "center",
+				editionHint >= 0 ? Long.toString(editionHint) : "");
 	    }
         identitiesTable.addChild(getKnownIdentitiesListTableHeader());
         knownIdentitiesBox.addChild(getKnownIdentitiesListPageLinks(page, allIdentities.size()));
         }
 	}
 	
+	/**
+	 * Returns the newest edition of the given {@link Identity} which the trust lists of its
+	 * trusters announce and which was not downloaded yet, or -1 if there is none, for example
+	 * because the Identity is up to date.
+	 * 
+	 * The {@link IdentityDownloaderSlow} keeps these {@link EditionHint}s. The legacy
+	 * {@link Identity#getLatestEditionHint()} is only updated by the legacy
+	 * {@link IdentityFetcher} anymore, so it is only used if that is enabled.
+	 * 
+	 * You must synchronize upon {@link #mWebOfTrust} when using this. */
+	private long getEditionHint(Identity identity) {
+		IdentityDownloaderSlow slow
+			= mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderSlow();
+		
+		if(slow == null) // IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION
+			return identity.getLatestEditionHint();
+		
+		return slow.getHighestEditionHint(identity);
+	}
+
 	private HTMLNode getKnownIdentitiesListTableHeader() {
 		HTMLNode row = new HTMLNode("tr");
 		row.addChild("th", l10n().getString("KnownIdentitiesPage.KnownIdentities.TableHeader.Nickname"));
