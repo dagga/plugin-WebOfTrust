@@ -86,8 +86,9 @@ at level ERROR during the step (seed identity errors excluded).
 Run of the tests on branch `rewrite-merge-next` at 2db8abca (the rewrite with `next` and the
 fixes of batch 1 merged). The rewrite's output is pinned in `*.rewrite.txt` files, which
 override the golden files of `next` there (`tnr.GoldenFiles`), for
-`full-lifecycle-restore-{lower,equal,higher}-edition`, `restore-unknown-then-delete` and
-`two-own-identities-trusting-each-other`. Differences to `next`:
+`full-lifecycle-restore-{lower,equal,higher}-edition`, `restore-unknown-then-delete`,
+`two-own-identities-trusting-each-other`, `delete-of-unfetched-restore` and
+`restore-of-existing-non-own-identity`. Differences to `next`:
 
 1. **Dates preserved on delete and restore** (item 1): `added=unchanged` on every delete and
    restore (`next`: `new`), `lastChanged=unchanged` on delete (`next`: `new`),
@@ -107,9 +108,14 @@ override the golden files of `next` there (`tnr.GoldenFiles`), for
    constructor, rewrite commit 6a4d3cdf "OwnIdentity constructor: Fix to initialize
    mLastFetchedDate to make sense against mCurrentEditionFetchState") and on each insert
    (`OwnIdentity.onInserted()`), `unchanged` instead of `epoch` in the other steps.
-3. **Delete of an unfetched restore of an unknown identity restarts at edition 0** (item 2):
+3. **Delete of an unfetched restore restarts at edition 0** (item 2):
    `restore-unknown-then-delete` steps 2 and 3: `rawEdition=0 latestEditionHint=5` (`next`:
-   `rawEdition=5`).
+   `rawEdition=5`). `delete-of-unfetched-restore` step 8: `rawEdition=0 latestEditionHint=9`
+   (`next`: `rawEdition=9`), so the restore of step 9 uses edition 3 (`next`: 9).
+   `restore-of-existing-non-own-identity` step 4: `rawEdition=0 latestEditionHint=4` (`next`:
+   `rawEdition=4`), although edition 4 had been fetched before the restore: the OwnIdentity of
+   an unfinished restore doesn't know whether its edition came from the user or was fetched.
+   The given trusts copied by the delete get `trusterEdition=0` (`next`: 4).
 4. **Hints of trust lists don't raise `latestEditionHint`** (item 4): O has 0 after the trust
    list of S (`next`: 7), then 5 after the insert of edition 5 (`next`: 7). Item 3 (hint copied
    on delete) can't be seen here, as the hint equals the edition.
@@ -122,21 +128,18 @@ override the golden files of `next` there (`tnr.GoldenFiles`), for
 7. **S is not refetched on restore** (full lifecycle step 7 and later): S stays `Fetched@3`
    (`next`: `NotFetched@3`): its best capacity stays 40 through A -> S 75, so it doesn't change
    from 0 to > 0. Same commit 11e3f69d.
+8. **`lastFetched` kept when deleting an unfinished restore** (item 1): `lastFetched=unchanged`
+   (`next`: `epoch`) in `delete-of-unfetched-restore` step 8 and
+   `restore-of-existing-non-own-identity` step 4. The restored identity had been fetched as a
+   non-own identity, `restoreOwnIdentityWithoutCommit()` keeps that date, and
+   `deleteOwnIdentity()` keeps it too. Until commit "WebOfTrust.deleteOwnIdentity(): Keep the
+   last fetched date of an unfinished restore" the delete threw an `AssertionError`
+   (`assert(oldIdentity.getLastFetchedDate().equals(new Date(0)))`) and was rolled back, see
+   `WoTTest.testDeleteOwnIdentity_UnfetchedRestoreOfFetchedIdentity()`.
+9. **Stale trusts still survive a restore** (item 7): `restore-of-existing-non-own-identity`
+   step 6, B -> M2 and B -> O stay after B's own edition 10 only contains B -> S, as on `next`:
+   the restore re-creates the given trusts with `trusterEdition=10`.
 
 The `THREW: InvalidParameterException` of a restore of an existing OwnIdentity is identical to
 `next` (batch 1, commit 01659092 "WebOfTrust.restoreOwnIdentity(): Rethrow the original checked
 exception").
-
-## Open on the rewrite: AssertionError when deleting a restore in progress
-
-`delete-of-unfetched-restore` (step 8) and `restore-of-existing-non-own-identity` (step 4) are
-not updated, their tests fail on the rewrite: `deleteOwnIdentity()` of an OwnIdentity whose
-restore is in progress throws `AssertionError` at `WebOfTrust.java:5497`,
-`assert(oldIdentity.getLastFetchedDate().equals(new Date(0)))`, if the identity had been
-fetched as a non-own identity before the restore. `restoreOwnIdentityWithoutCommit()` keeps that
-date (`identity.restoreEdition(edition, oldIdentity.getLastFetchedDate())`, ~5696), which
-contradicts the assert (and the one at ~5503). With assertions disabled the delete goes on and
-the replacement Identity gets `lastFetched=epoch`. Consequences in the transcripts: the
-OwnIdentity is not deleted, the following restore throws "already being used by your identity",
-and items 2, 5 and 7 of the list above can't be checked for these two tests. Their other
-differences are the same as in "Confirmed on the rewrite".
