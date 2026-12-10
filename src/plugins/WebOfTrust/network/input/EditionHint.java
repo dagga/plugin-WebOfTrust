@@ -625,11 +625,14 @@ public final class EditionHint extends Persistent implements Comparable<EditionH
 		
 		if(mEdition <= target.getLastFetchedEdition())
 			throw new IllegalStateException("Hint is obsolete: " + this);
-		
-		// The legacy hinting implementation Identity.getLatestEditionHint() stores only the highest
-		// edition hint we received from any identity with a Score of > 0.
-		if(mEdition > target.getLatestEditionHint() && wot.getBestScore(source) > 0)
-			throw new IllegalStateException("Legacy getLatestEditionHint() too low for: " + target);
+
+		// We must NOT check whether the legacy Identity.getLatestEditionHint() is >= mEdition if
+		// the source has a Score of > 0:
+		// That value used to be raised by every hint we received from an Identity with a
+		// Score of > 0, but trust list imports now store the hints as objects of this class
+		// instead and don't raise it anymore. Only the legacy IdentityFetcher maintains it, see
+		// IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION, and it doesn't
+		// store objects of this class. So such a check would fail for any regular hint.
 	}
 
 	/**
