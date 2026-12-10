@@ -340,6 +340,137 @@ public class EditionHintTest extends AbstractJUnit4BaseTest {
 		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 	}
 
+	/** Asserts that {@link EditionHint#constructSecure(WebOfTrust, Identity, Identity, Date, int,
+	 *  int, long)} throws the given type of exception for the given arguments. */
+	private void assertConstructSecureThrows(Class<? extends RuntimeException> expected,
+			WebOfTrust wot, Identity source, Identity target, Date date, int capacity, int score,
+			long edition) {
+		
+		try {
+			EditionHint.constructSecure(wot, source, target, date, capacity, score, edition);
+			fail("Should have thrown " + expected);
+		} catch(RuntimeException e) {
+			assertEquals(expected, e.getClass());
+		}
+	}
+
+	/** Tests the parameter validation of
+	 *  {@link EditionHint#constructSecure(WebOfTrust, Identity, Identity, Date, int, int, long)}. */
+	@Test public final void testConstructSecure() throws MalformedURLException,
+			InvalidParameterException {
+		
+		ArrayList<Identity> identities = addRandomIdentities(2);
+		Identity source = identities.get(0);
+		Identity target = identities.get(1);
+		// Not createOwnIdentity(): See testStartupDatabaseIntegrityTest().
+		OwnIdentity own = mWebOfTrust.restoreOwnIdentity(getRandomInsertURI());
+		Date date = utc(2014, 12, 31, 15, 30, 0, 0);
+		int capacity = WebOfTrust.capacities[0];
+		
+		// Valid arguments
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, capacity, 1, 0);
+		
+		assertConstructSecureThrows(NullPointerException.class,
+			null, source, target, date, capacity, 1, 0);
+		assertConstructSecureThrows(NullPointerException.class,
+			mWebOfTrust, null, target, date, capacity, 1, 0);
+		assertConstructSecureThrows(NullPointerException.class,
+			mWebOfTrust, source, null, date, capacity, 1, 0);
+		
+		// Only OwnIdentitys may give hints for themselves.
+		assertConstructSecureThrows(IllegalArgumentException.class,
+			mWebOfTrust, source, source, date, capacity, 1, 0);
+		EditionHint.constructSecure(mWebOfTrust, own, own, date, capacity, 1, 0);
+		
+		// Dates in the future are refused. A day ahead is in the future at any time of day.
+		assertConstructSecureThrows(IllegalArgumentException.class,
+			mWebOfTrust, source, target, new Date(CurrentTimeUTC.getInMillis() + DAYS.toMillis(1)),
+			capacity, 1, 0);
+		
+		// Capacity must be in [MIN_CAPACITY, 100]
+		assertConstructSecureThrows(IllegalArgumentException.class,
+			mWebOfTrust, source, target, date, EditionHint.MIN_CAPACITY - 1, 1, 0);
+		assertConstructSecureThrows(IllegalArgumentException.class,
+			mWebOfTrust, source, target, date, 101, 1, 0);
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, EditionHint.MIN_CAPACITY,
+			1, 0);
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, 100, 1, 0);
+		
+		// Any Score is valid.
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, capacity,
+			Integer.MIN_VALUE, 0);
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, capacity,
+			Integer.MAX_VALUE, 0);
+		
+		// Edition must be >= 0
+		assertConstructSecureThrows(IllegalArgumentException.class,
+			mWebOfTrust, source, target, date, capacity, 1, -1);
+		EditionHint.constructSecure(mWebOfTrust, source, target, date, capacity, 1,
+			Long.MAX_VALUE);
+	}
+
+	/** Tests the getters of {@link EditionHint} and the rounding of the Score. */
+	@Test public final void testGetters() {
+		ArrayList<Identity> identities = addRandomIdentities(2);
+		Identity source = identities.get(0);
+		Identity target = identities.get(1);
+		Date date = utc(2014, 12, 31, 15, 30, 0, 0);
+		
+		EditionHint h = EditionHint.constructSecure(
+			mWebOfTrust, source, target, date, WebOfTrust.capacities[1], 50, 123);
+		h.initializeTransient(mWebOfTrust);
+		
+		assertEquals(source, h.getSourceIdentity());
+		assertEquals(target, h.getTargetIdentity());
+		assertEquals(source.getID(), h.getSourceIdentityID());
+		assertEquals(target.getID(), h.getTargetIdentityID());
+		assertEquals(new TrustID(source, target).toString(), h.getID());
+		assertEquals(utc(2014, 12, 31, 0, 0, 0, 0), h.getDate());
+		assertEquals(WebOfTrust.capacities[1], h.getSourceCapacity());
+		assertEquals(1, h.getSourceScore());
+		assertEquals(123, h.getEdition());
+		assertEquals(target.getRequestURI().setSuggestedEdition(123).sskForUSK(), h.getURI());
+		assertTrue(h.toString().contains(h.getID()));
+		
+		// Date is mutable so getDate() must return a copy.
+		h.getDate().setTime(0);
+		assertEquals(utc(2014, 12, 31, 0, 0, 0, 0), h.getDate());
+		
+		// The Score is rounded to -1 if it is negative, to 1 otherwise.
+		int[] scores    = { Integer.MIN_VALUE, -100, -1, 0, 1, 100, Integer.MAX_VALUE };
+		int[] expected  = { -1,                  -1, -1, 1, 1,   1,                 1 };
+		for(int i = 0; i < scores.length; ++i) {
+			h = EditionHint.constructSecure(
+				mWebOfTrust, source, target, date, WebOfTrust.capacities[1], scores[i], 123);
+			h.initializeTransient(mWebOfTrust);
+			assertEquals("Score: " + scores[i], expected[i], h.getSourceScore());
+		}
+	}
+
+	/** Tests whether {@link EditionHint#constructInsecure(WebOfTrust, Identity, Identity, Date,
+	 *  int, int, long)} yields the same as constructSecure() for valid arguments. */
+	@Test public final void testConstructInsecure() {
+		ArrayList<Identity> identities = addRandomIdentities(2);
+		Identity source = identities.get(0);
+		Identity target = identities.get(1);
+		Date date = utc(2014, 12, 31, 15, 30, 0, 0);
+		
+		EditionHint secure = EditionHint.constructSecure(
+			mWebOfTrust, source, target, date, WebOfTrust.capacities[2], -5, 7);
+		EditionHint insecure = EditionHint.constructInsecure(
+			mWebOfTrust, source, target, date, WebOfTrust.capacities[2], -5, 7);
+		secure.initializeTransient(mWebOfTrust);
+		insecure.initializeTransient(mWebOfTrust);
+		
+		assertEquals(secure.getID(), insecure.getID());
+		assertEquals(secure.getDate(), insecure.getDate());
+		assertEquals(secure.getSourceCapacity(), insecure.getSourceCapacity());
+		assertEquals(secure.getSourceScore(), insecure.getSourceScore());
+		assertEquals(secure.getEdition(), insecure.getEdition());
+		assertEquals(0, secure.compareTo(insecure));
+		assertEquals(0, secure.compareTo_ReferenceImplementation(insecure));
+	}
+
 	@Override
 	protected WebOfTrust getWebOfTrust() {
 		return mWebOfTrust;
