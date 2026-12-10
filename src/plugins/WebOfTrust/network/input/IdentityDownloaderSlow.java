@@ -1775,12 +1775,28 @@ public final class IdentityDownloaderSlow implements
 		if(mWoT.shouldFetchIdentity(newIdentity)) {
 			// Enqueues EditionHints for the Identity from its received Trusts
 			storeStartFetchCommandWithoutCommit(newIdentity);
-			// No need to enqueue EditionHints for other Identitys from the given Trusts of the
-			// newIdentity: An OwnIdentity only updates its edition hint when an edition of a remote
-			// identity is actually downloaded. The Identity was previously an OwnIdentity which
-			// means that its hinted editions have all been downloaded locally already and thus
-			// they won't be useful.
-			// FIXME: This might not apply to seed identities?
+			
+			// Enqueue EditionHints for other Identitys from the given Trusts of the newIdentity.
+			// For most of them this won't do anything: An OwnIdentity only updates the edition of
+			// its given Trusts when an edition of the trustee was actually downloaded, so those
+			// editions have been downloaded locally already.
+			// But this doesn't apply to the Trusts which createOwnIdentity() gives to the seed
+			// identities: They carry the edition of the seed's URI as hard-coded in WoT, which
+			// may not have been downloaded. And while the OwnIdentity existed the seeds were
+			// downloaded thanks to the hints it gave about them, which
+			// storePreDeleteOwnIdentityCommand() has deleted.
+			// storeEditionHintFromTrustWithoutCommit() only stores eligible hints which
+			// don't exist yet, so this is safe for all given Trusts.
+			// NOTICE: Currently WebOfTrust.deleteOwnIdentity() re-creates the given Trusts
+			// without their Trust.getTrusteeEdition(), so this has no effect yet.
+			if(shouldAcceptHintsOf(newIdentity)) {
+				boolean createdHints = false;
+				for(Trust trust : mWoT.getGivenTrusts(newIdentity))
+					createdHints |= storeEditionHintFromTrustWithoutCommit(trust);
+				
+				if(createdHints)
+					mDownloadSchedulerThread.triggerExecution();
+			}
 		} else {
 			// No need to create any EditionHints: An Identity which is not trustworthy enough for
 			// download is also not trustworthy enough for accepting its hints (and we'd have to
