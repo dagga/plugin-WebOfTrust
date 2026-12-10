@@ -183,6 +183,42 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 	}
 
 	/**
+	 * Tests {@link OwnIdentity#onInserted(long)} when the edition was already imported: The
+	 * IdentityDownloaderFast subscribes to the USK of each OwnIdentity, so it can fetch and
+	 * import the edition which the IdentityInserter just inserted before fred calls
+	 * IdentityInserter.onSuccess(). The insert must still be recorded, without an error. */
+	public void testOnInserted_EditionFetchedBeforeInsertFinished()
+			throws MalformedURLException, InvalidParameterException, InterruptedException {
+
+		OwnIdentity o = addRandomOwnIdentities(1).get(0);
+		o.onInserted(0);
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertEquals(1, o.getNextEditionToInsert());
+
+		// The race: The subscription imports edition 1 before the insert reports success.
+		waitUntilCurrentTimeUTCIsAfter(o.getLastChangeDate());
+		o.onFetchedAndParsedSuccessfully(1);
+		Date fetchDate = o.getLastFetchedDate();
+		waitUntilCurrentTimeUTCIsAfter(fetchDate);
+		Date approxInsertDate = CurrentTimeUTC.get();
+		o.onInserted(1);
+
+		assertTrue(o.getLastInsertDate().getTime() >= approxInsertDate.getTime());
+		assertFalse(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		assertEquals(1, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertEquals(o.getLastInsertDate(), o.getLastFetchedDate());
+		assertEquals(o.getLastInsertDate(), o.getLastChangeDate());
+
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertTrue(o.needsInsert());
+		assertEquals(2, o.getNextEditionToInsert());
+	}
+
+	/**
 	 * Tests {@link OwnIdentity#getNextEditionToInsert()}.
 	 * Also tests {@link Identity#getNextEditionToFetch()} which we inherited from the parent class:
 	 * In the parent class it is about the request URI, but OwnIdentity also has the insert URI and

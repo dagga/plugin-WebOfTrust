@@ -354,11 +354,23 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 
 	/**
 	 * Updates the value of {@link #getLastInsertDate()} and calls
-	 * {@link #onFetchedAndParsedSuccessfully(long)} */
+	 * {@link #onFetchedAndParsedSuccessfully(long)}.
+	 * 
+	 * The given edition may already have been fetched: The IdentityDownloaderFast subscribes to
+	 * the USK of every OwnIdentity, so it can fetch and import the inserted edition before fred
+	 * reports the success of the insert. Then only the dates are updated. */
 	protected final void onInserted(long edition) {
 		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
 		// checkedDelete(mLastInsertDate); /* Not stored because db4o considers it as a primitive */
 		mLastInsertDate = CurrentTimeUTC.get();
+		
+		if(edition != 0 && edition == getLastFetchedEdition()
+				&& getCurrentEditionFetchState() == FetchState.Fetched) {
+			// Same dates as onFetched() below would set, see the comment there.
+			mLastFetchedDate = (Date)mLastInsertDate.clone();
+			mLastChangedDate = (Date)mLastInsertDate.clone();
+			return;
+		}
 		
 		// We update the edition, URI, mLastFetchedDate, etc. by just pretending a fetch happened
 		// by calling onFetched().
@@ -385,9 +397,8 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		} catch(IllegalStateException e) {
 			Logger.error(this,
 			    "onFetched() failed in onInserted(), likely because we got "
-			  + "an edition which was fetched already. This might be caused by the race condition "
-			  + "of the IdentityDownloader receiving the 'USK was fetched' callback before "
-			  + "the OwnIdentity received the onInserted() callback. this: " + this, e);
+			  + "an edition newer than the inserted one was fetched already. Is the same "
+			  + "OwnIdentity used by multiple WoT instances? this: " + this, e);
 			
 			// For unit tests
 			assert(false) : e;
@@ -398,10 +409,10 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 			// only be the case if we ALWAYS update the last insert date even if this failure
 			// happens. But our update to it would have no effect if we threw this out because it
 			// would cause the whole transaction to be rolled back by the caller.
-			// FIXME: Perhaps prevent this race condition by having the new IdentityDownloader
-			// implementations *not* download an OwnIdentity if no restore is in progress.
-			// This may be difficult though: There's also the on-disk IdentityFile queue which might
-			// still contain data from the previous run.
+			// The race condition of the IdentityDownloader fetching the inserted edition before
+			// the insert finished is handled at the beginning of this function. Reaching this
+			// means a newer edition than the inserted one was fetched, e.g. because the user runs
+			// the same OwnIdentity in multiple WoT instances.
 		}
 	}
 
