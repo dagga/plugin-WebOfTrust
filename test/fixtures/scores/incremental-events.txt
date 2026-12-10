@@ -1,0 +1,2129 @@
+# O1 trusts the hub X5 with 100
+Trust O1@X5: none -> 100
+Score O1@X10: value 4, rank 7, capacity 1 -> value 58, rank 2, capacity 16
+Score O1@X100: value 2, rank 8, capacity 1 -> value 19, rank 3, capacity 6
+Score O1@X101: value 4, rank 8, capacity 1 -> value 52, rank 3, capacity 6
+Score O1@X102: value 0, rank 8, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X103: value 2, rank 7, capacity 1 -> value 24, rank 3, capacity 6
+Score O1@X104: value 0, rank 9, capacity 1 -> value 5, rank 4, capacity 2
+Score O1@X105: value 1, rank 9, capacity 1 -> value 10, rank 4, capacity 2
+Score O1@X106: value 0, rank 8, capacity 1 -> value 1, rank 3, capacity 6
+Score O1@X107: value 0, rank 8, capacity 1 -> value 3, rank 3, capacity 6
+Score O1@X108: value 1, rank 9, capacity 1 -> value 3, rank 4, capacity 2
+Score O1@X109: value 1, rank 7, capacity 1 -> value 40, rank 2, capacity 16
+Score O1@X11: value 2, rank 7, capacity 1 -> value 49, rank 2, capacity 16
+Score O1@X110: value 5, rank 4, capacity 2 -> value 23, rank 2, capacity 16
+Score O1@X112: value 2, rank 7, capacity 1 -> value 56, rank 2, capacity 16
+Score O1@X113: value 3, rank 6, capacity 1 -> value 29, rank 3, capacity 6
+Score O1@X114: value 0, rank 8, capacity 1 -> value -15, rank 3, capacity 6
+Score O1@X115: value 1, rank 9, capacity 1 -> value 6, rank 4, capacity 2
+Score O1@X116: value 1, rank 8, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X117: value 2, rank 7, capacity 1 -> value 42, rank 2, capacity 16
+Score O1@X118: value 0, rank 8, capacity 1 -> value 1, rank 3, capacity 6
+Score O1@X119: value 0, rank 8, capacity 1 -> value 5, rank 4, capacity 2
+Score O1@X12: value 2, rank 7, capacity 1 -> value 26, rank 2, capacity 16
+Score O1@X13: value 4, rank 4, capacity 2 -> value 62, rank 3, capacity 6
+Score O1@X14: value 2, rank 7, capacity 1 -> value 64, rank 2, capacity 16
+Score O1@X15: value 5, rank 7, capacity 1 -> value 76, rank 2, capacity 16
+Score O1@X16: value 5, rank 6, capacity 1 -> value 48, rank 3, capacity 6
+Score O1@X17: value 6, rank 8, capacity 1 -> value 70, rank 3, capacity 6
+Score O1@X18: value 4, rank 7, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X19: value 8, rank 4, capacity 2 -> value 40, rank 3, capacity 6
+Score O1@X20: value 4, rank 5, capacity 1 -> value 51, rank 2, capacity 16
+Score O1@X21: value 3, rank 8, capacity 1 -> value 55, rank 3, capacity 6
+Score O1@X22: value 1, rank 7, capacity 1 -> value 52, rank 2, capacity 16
+Score O1@X23: value 1, rank 7, capacity 1 -> value 13, rank 2, capacity 16
+Score O1@X24: value -1, rank 8, capacity 1 -> value 6, rank 3, capacity 6
+Score O1@X25: value 0, rank 8, capacity 1 -> value 4, rank 3, capacity 6
+Score O1@X26: value 1, rank 7, capacity 1 -> value 27, rank 3, capacity 6
+Score O1@X27: value 3, rank 7, capacity 1 -> value 58, rank 2, capacity 16
+Score O1@X28: value 2, rank 6, capacity 1 -> value 48, rank 2, capacity 16
+Score O1@X29: value 4, rank 7, capacity 1 -> value 18, rank 3, capacity 6
+Score O1@X3: value 5, rank 6, capacity 1 -> value 44, rank 3, capacity 6
+Score O1@X30: value 5, rank 7, capacity 1 -> value 116, rank 2, capacity 16
+Score O1@X31: value 1, rank 7, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X32: value 3, rank 6, capacity 1 -> value 26, rank 3, capacity 6
+Score O1@X33: value 42, rank 2, capacity 16 -> value 70, rank 2, capacity 16
+Score O1@X34: value 6, rank 6, capacity 1 -> value 75, rank 2, capacity 16
+Score O1@X35: value 1, rank 8, capacity 1 -> value 15, rank 3, capacity 6
+Score O1@X36: value 3, rank 7, capacity 1 -> value 85, rank 2, capacity 16
+Score O1@X37: value 1, rank 7, capacity 1 -> value 36, rank 2, capacity 16
+Score O1@X38: value 5, rank 4, capacity 2 -> value -25, rank 3, capacity 6
+Score O1@X39: value 3, rank 7, capacity 1 -> value 63, rank 2, capacity 16
+Score O1@X4: value 7, rank 6, capacity 1 -> value 121, rank 2, capacity 16
+Score O1@X40: value 0, rank 9, capacity 1 -> value 1, rank 4, capacity 2
+Score O1@X41: value 7, rank 3, capacity 6 -> value 30, rank 3, capacity 6
+Score O1@X42: value 0, rank 8, capacity 1 -> value -25, rank 3, capacity 6
+Score O1@X43: value 1, rank 8, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X44: value 0, rank 7, capacity 1 -> value 13, rank 2, capacity 16
+Score O1@X45: value 0, rank 10, capacity 1 -> value -38, rank 5, capacity 1
+Score O1@X46: value 0, rank 7, capacity 1 -> value 26, rank 2, capacity 16
+Score O1@X47: value -4, rank 10, capacity 1 -> value -4, rank 5, capacity 1
+Score O1@X48: value 4, rank 8, capacity 1 -> value 34, rank 3, capacity 6
+Score O1@X49: value 4, rank 7, capacity 1 -> value 47, rank 2, capacity 16
+Score O1@X5: value 4, rank 6, capacity 1 -> value 100, rank 1, capacity 40
+Score O1@X50: value 2, rank 7, capacity 1 -> value 30, rank 3, capacity 6
+Score O1@X51: value 1, rank 7, capacity 1 -> value 9, rank 2, capacity 16
+Score O1@X52: value -1, rank 8, capacity 1 -> value 3, rank 3, capacity 6
+Score O1@X53: value 2, rank 7, capacity 1 -> value 46, rank 2, capacity 16
+Score O1@X54: value 0, rank 8, capacity 1 -> value 4, rank 3, capacity 6
+Score O1@X55: value 0, rank 5, capacity 1 -> value 1, rank 4, capacity 2
+Score O1@X56: value 2, rank 8, capacity 1 -> value 18, rank 3, capacity 6
+Score O1@X57: value 1, rank 7, capacity 1 -> value 39, rank 2, capacity 16
+Score O1@X58: value 4, rank 7, capacity 1 -> value 53, rank 2, capacity 16
+Score O1@X59: value 3, rank 5, capacity 1 -> value 15, rank 4, capacity 2
+Score O1@X6: value 2, rank 6, capacity 1 -> value 39, rank 2, capacity 16
+Score O1@X60: value 4, rank 7, capacity 1 -> value 68, rank 2, capacity 16
+Score O1@X61: value 5, rank 7, capacity 1 -> value 36, rank 3, capacity 6
+Score O1@X62: value 0, rank 9, capacity 1 -> value 0, rank 4, capacity 2
+Score O1@X64: value 1, rank 10, capacity 1 -> value 2, rank 5, capacity 1
+Score O1@X65: value 3, rank 8, capacity 1 -> value 24, rank 3, capacity 6
+Score O1@X66: value 1, rank 8, capacity 1 -> value 11, rank 3, capacity 6
+Score O1@X67: value 1, rank 9, capacity 1 -> value 6, rank 4, capacity 2
+Score O1@X68: value 3, rank 7, capacity 1 -> value 32, rank 3, capacity 6
+Score O1@X69: value 2, rank 8, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X7: value 6, rank 7, capacity 1 -> value 74, rank 2, capacity 16
+Score O1@X70: value 1, rank 7, capacity 1 -> value 50, rank 2, capacity 16
+Score O1@X71: value 2, rank 5, capacity 1 -> value 21, rank 3, capacity 6
+Score O1@X72: value 6, rank 7, capacity 1 -> value 66, rank 3, capacity 6
+Score O1@X73: value 1, rank 7, capacity 1 -> value 19, rank 3, capacity 6
+Score O1@X74: value 0, rank 10, capacity 1 -> value 1, rank 5, capacity 1
+Score O1@X75: value 2, rank 7, capacity 1 -> value 46, rank 2, capacity 16
+Score O1@X76: value 2, rank 6, capacity 1 -> value 32, rank 3, capacity 6
+Score O1@X77: value 0, rank 7, capacity 1 -> value 10, rank 2, capacity 16
+Score O1@X78: value 2, rank 8, capacity 1 -> value 6, rank 3, capacity 6
+Score O1@X79: value 1, rank 7, capacity 1 -> value 27, rank 2, capacity 16
+Score O1@X8: value 7, rank 7, capacity 1 -> value 118, rank 2, capacity 16
+Score O1@X80: value 2, rank 7, capacity 1 -> value 20, rank 2, capacity 16
+Score O1@X81: value 1, rank 9, capacity 1 -> value -11, rank 4, capacity 2
+Score O1@X82: value 2, rank 8, capacity 1 -> value 22, rank 3, capacity 6
+Score O1@X83: value 3, rank 7, capacity 1 -> value 37, rank 3, capacity 6
+Score O1@X84: value 1, rank 8, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X85: value -1, rank 6, capacity 1 -> value -9, rank 4, capacity 2
+Score O1@X86: value 2, rank 7, capacity 1 -> value 34, rank 2, capacity 16
+Score O1@X87: value 0, rank 9, capacity 1 -> value 5, rank 4, capacity 2
+Score O1@X88: value 4, rank 7, capacity 1 -> value 35, rank 3, capacity 6
+Score O1@X89: value 0, rank 8, capacity 1 -> value 17, rank 3, capacity 6
+Score O1@X9: value 6, rank 6, capacity 1 -> value 50, rank 2, capacity 16
+Score O1@X90: value 0, rank 8, capacity 1 -> value 7, rank 3, capacity 6
+Score O1@X91: value 0, rank 8, capacity 1 -> value -37, rank 4, capacity 2
+Score O1@X92: value 1, rank 8, capacity 1 -> value 10, rank 3, capacity 6
+Score O1@X93: value 1, rank 7, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X94: value 0, rank 8, capacity 1 -> value 4, rank 3, capacity 6
+Score O1@X95: value 0, rank 7, capacity 1 -> value 37, rank 3, capacity 6
+Score O1@X96: value 1, rank 7, capacity 1 -> value 14, rank 2, capacity 16
+Score O1@X97: value 1, rank 8, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X98: value 1, rank 7, capacity 1 -> value 4, rank 2, capacity 16
+Score O1@X99: value -1, rank 8, capacity 1 -> value 9, rank 3, capacity 6
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X74
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X67
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X57
+Command ScoresChanged X104
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged none O1@X5:100
+
+# O1 changes its trust to X5 to 10
+Trust O1@X5: 100 -> 10
+Score O1@X5: value 100, rank 1, capacity 40 -> value 10, rank 1, capacity 40
+Command ScoresChanged X5
+Command TrustChanged O1@X5:100 O1@X5:10
+
+# O2 trusts X5 with 75
+Trust O2@X5: none -> 75
+Score O2@X1: none -> value 181, rank 2, capacity 16
+Score O2@X10: none -> value 58, rank 2, capacity 16
+Score O2@X100: none -> value 19, rank 3, capacity 6
+Score O2@X101: none -> value 52, rank 3, capacity 6
+Score O2@X102: none -> value 20, rank 3, capacity 6
+Score O2@X103: none -> value 24, rank 3, capacity 6
+Score O2@X104: none -> value 5, rank 4, capacity 2
+Score O2@X105: none -> value 10, rank 4, capacity 2
+Score O2@X106: none -> value 1, rank 3, capacity 6
+Score O2@X107: none -> value 3, rank 3, capacity 6
+Score O2@X108: none -> value 3, rank 4, capacity 2
+Score O2@X109: none -> value 40, rank 2, capacity 16
+Score O2@X11: none -> value 49, rank 2, capacity 16
+Score O2@X110: none -> value 23, rank 2, capacity 16
+Score O2@X112: none -> value 56, rank 2, capacity 16
+Score O2@X113: none -> value 29, rank 3, capacity 6
+Score O2@X114: none -> value -15, rank 3, capacity 6
+Score O2@X115: none -> value 6, rank 4, capacity 2
+Score O2@X116: none -> value 16, rank 3, capacity 6
+Score O2@X117: none -> value 42, rank 2, capacity 16
+Score O2@X118: none -> value 1, rank 3, capacity 6
+Score O2@X119: none -> value 5, rank 4, capacity 2
+Score O2@X12: none -> value 26, rank 2, capacity 16
+Score O2@X13: none -> value 62, rank 3, capacity 6
+Score O2@X14: none -> value 64, rank 2, capacity 16
+Score O2@X15: none -> value 76, rank 2, capacity 16
+Score O2@X16: none -> value 48, rank 3, capacity 6
+Score O2@X17: none -> value 70, rank 3, capacity 6
+Score O2@X18: none -> value 20, rank 3, capacity 6
+Score O2@X19: none -> value 40, rank 3, capacity 6
+Score O2@X2: none -> value 106, rank 2, capacity 16
+Score O2@X20: none -> value 51, rank 2, capacity 16
+Score O2@X21: none -> value 55, rank 3, capacity 6
+Score O2@X22: none -> value 52, rank 2, capacity 16
+Score O2@X23: none -> value 13, rank 2, capacity 16
+Score O2@X24: none -> value 6, rank 3, capacity 6
+Score O2@X25: none -> value 4, rank 3, capacity 6
+Score O2@X26: none -> value 27, rank 3, capacity 6
+Score O2@X27: none -> value 58, rank 2, capacity 16
+Score O2@X28: none -> value 48, rank 2, capacity 16
+Score O2@X29: none -> value 18, rank 3, capacity 6
+Score O2@X30: none -> value 116, rank 2, capacity 16
+Score O2@X31: none -> value 16, rank 3, capacity 6
+Score O2@X32: none -> value 26, rank 3, capacity 6
+Score O2@X33: none -> value 46, rank 3, capacity 6
+Score O2@X34: none -> value 75, rank 2, capacity 16
+Score O2@X35: none -> value 15, rank 3, capacity 6
+Score O2@X36: none -> value 85, rank 2, capacity 16
+Score O2@X37: none -> value 36, rank 2, capacity 16
+Score O2@X38: none -> value -25, rank 3, capacity 6
+Score O2@X39: none -> value 63, rank 2, capacity 16
+Score O2@X4: none -> value 121, rank 2, capacity 16
+Score O2@X40: none -> value 1, rank 4, capacity 2
+Score O2@X41: none -> value 27, rank 3, capacity 6
+Score O2@X42: none -> value -25, rank 3, capacity 6
+Score O2@X43: none -> value 20, rank 3, capacity 6
+Score O2@X44: none -> value 13, rank 2, capacity 16
+Score O2@X45: none -> value -38, rank 5, capacity 1
+Score O2@X46: none -> value 26, rank 2, capacity 16
+Score O2@X47: none -> value -4, rank 5, capacity 1
+Score O2@X48: none -> value 34, rank 3, capacity 6
+Score O2@X49: none -> value 47, rank 2, capacity 16
+Score O2@X5: none -> value 75, rank 1, capacity 40
+Score O2@X50: none -> value 30, rank 3, capacity 6
+Score O2@X51: none -> value 9, rank 2, capacity 16
+Score O2@X52: none -> value 3, rank 3, capacity 6
+Score O2@X53: none -> value 46, rank 2, capacity 16
+Score O2@X54: none -> value 4, rank 3, capacity 6
+Score O2@X55: none -> value 1, rank 4, capacity 2
+Score O2@X56: none -> value 18, rank 3, capacity 6
+Score O2@X57: none -> value 39, rank 2, capacity 16
+Score O2@X58: none -> value 53, rank 2, capacity 16
+Score O2@X59: none -> value 15, rank 4, capacity 2
+Score O2@X6: none -> value 39, rank 2, capacity 16
+Score O2@X60: none -> value 68, rank 2, capacity 16
+Score O2@X61: none -> value 36, rank 3, capacity 6
+Score O2@X62: none -> value 0, rank 4, capacity 2
+Score O2@X64: none -> value 2, rank 5, capacity 1
+Score O2@X65: none -> value 24, rank 3, capacity 6
+Score O2@X66: none -> value 11, rank 3, capacity 6
+Score O2@X67: none -> value 6, rank 4, capacity 2
+Score O2@X68: none -> value 32, rank 3, capacity 6
+Score O2@X69: none -> value 20, rank 3, capacity 6
+Score O2@X7: none -> value 74, rank 2, capacity 16
+Score O2@X70: none -> value 50, rank 2, capacity 16
+Score O2@X71: none -> value 21, rank 3, capacity 6
+Score O2@X72: none -> value 66, rank 3, capacity 6
+Score O2@X73: none -> value 19, rank 3, capacity 6
+Score O2@X74: none -> value 1, rank 5, capacity 1
+Score O2@X75: none -> value 46, rank 2, capacity 16
+Score O2@X76: none -> value 32, rank 3, capacity 6
+Score O2@X77: none -> value 10, rank 2, capacity 16
+Score O2@X78: none -> value 6, rank 3, capacity 6
+Score O2@X79: none -> value 27, rank 2, capacity 16
+Score O2@X8: none -> value 118, rank 2, capacity 16
+Score O2@X80: none -> value 20, rank 2, capacity 16
+Score O2@X81: none -> value -11, rank 4, capacity 2
+Score O2@X82: none -> value 22, rank 3, capacity 6
+Score O2@X83: none -> value 37, rank 3, capacity 6
+Score O2@X84: none -> value 16, rank 3, capacity 6
+Score O2@X85: none -> value -9, rank 4, capacity 2
+Score O2@X86: none -> value 34, rank 2, capacity 16
+Score O2@X87: none -> value 5, rank 4, capacity 2
+Score O2@X88: none -> value 35, rank 3, capacity 6
+Score O2@X89: none -> value 17, rank 3, capacity 6
+Score O2@X9: none -> value 50, rank 2, capacity 16
+Score O2@X90: none -> value 7, rank 3, capacity 6
+Score O2@X91: none -> value -37, rank 4, capacity 2
+Score O2@X92: none -> value 10, rank 3, capacity 6
+Score O2@X93: none -> value 16, rank 3, capacity 6
+Score O2@X94: none -> value 4, rank 3, capacity 6
+Score O2@X95: none -> value 37, rank 3, capacity 6
+Score O2@X96: none -> value 14, rank 2, capacity 16
+Score O2@X97: none -> value 16, rank 3, capacity 6
+Score O2@X98: none -> value 4, rank 2, capacity 16
+Score O2@X99: none -> value 9, rank 3, capacity 6
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X74
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X67
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X57
+Command ScoresChanged X104
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged none O2@X5:75
+
+# O3 trusts O1 with 100
+Trust O3@O1: none -> 100
+Score O3@O1: none -> value 100, rank 1, capacity 40
+Score O3@X0: value 83, rank 2, capacity 16 -> value 184, rank 2, capacity 16
+Score O3@X1: value 64, rank 2, capacity 16 -> value 155, rank 2, capacity 16
+Score O3@X10: value 5, rank 5, capacity 1 -> value 23, rank 3, capacity 6
+Score O3@X100: value 2, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X101: value 4, rank 6, capacity 1 -> value 20, rank 4, capacity 2
+Score O3@X102: value 0, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X103: value 17, rank 3, capacity 6 -> value 18, rank 3, capacity 6
+Score O3@X104: value 0, rank 7, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X105: value 1, rank 7, capacity 1 -> value 3, rank 5, capacity 1
+Score O3@X106: value 0, rank 6, capacity 1 -> value 0, rank 4, capacity 2
+Score O3@X107: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X108: value 1, rank 7, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X109: value 2, rank 5, capacity 1 -> value 16, rank 3, capacity 6
+Score O3@X11: value 3, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X110: value 1, rank 5, capacity 1 -> value 8, rank 3, capacity 6
+Score O3@X112: value 3, rank 5, capacity 1 -> value 22, rank 3, capacity 6
+Score O3@X113: value 42, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O3@X114: value -1, rank 6, capacity 1 -> value -7, rank 4, capacity 2
+Score O3@X115: value 1, rank 7, capacity 1 -> value 2, rank 5, capacity 1
+Score O3@X116: value 1, rank 6, capacity 1 -> value 6, rank 4, capacity 2
+Score O3@X117: value 3, rank 5, capacity 1 -> value 17, rank 3, capacity 6
+Score O3@X118: value -15, rank 6, capacity 1 -> value -10, rank 4, capacity 2
+Score O3@X119: value 0, rank 7, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X12: value 2, rank 5, capacity 1 -> value 9, rank 3, capacity 6
+Score O3@X13: value 43, rank 2, capacity 16 -> value 55, rank 2, capacity 16
+Score O3@X14: value 7, rank 3, capacity 6 -> value 26, rank 3, capacity 6
+Score O3@X15: value 6, rank 5, capacity 1 -> value 31, rank 3, capacity 6
+Score O3@X16: value 5, rank 6, capacity 1 -> value 17, rank 4, capacity 2
+Score O3@X17: value 7, rank 5, capacity 1 -> value 25, rank 4, capacity 2
+Score O3@X18: value 4, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X19: value 3, rank 6, capacity 1 -> value 14, rank 4, capacity 2
+Score O3@X2: value 13, rank 4, capacity 2 -> value 68, rank 2, capacity 16
+Score O3@X20: value 5, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O3@X21: value 3, rank 6, capacity 1 -> value 19, rank 4, capacity 2
+Score O3@X22: value 6, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Score O3@X23: value 1, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X24: value -1, rank 6, capacity 1 -> value 2, rank 4, capacity 2
+Score O3@X25: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X26: value 26, rank 2, capacity 16 -> value 31, rank 2, capacity 16
+Score O3@X27: value 3, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O3@X28: value 8, rank 4, capacity 2 -> value 17, rank 3, capacity 6
+Score O3@X29: value 19, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O3@X3: value 10, rank 4, capacity 2 -> value 15, rank 4, capacity 2
+Score O3@X30: value 18, rank 3, capacity 6 -> value 47, rank 3, capacity 6
+Score O3@X32: value 3, rank 6, capacity 1 -> value 9, rank 4, capacity 2
+Score O3@X33: value 12, rank 4, capacity 2 -> value 27, rank 3, capacity 6
+Score O3@X34: value 7, rank 5, capacity 1 -> value 29, rank 3, capacity 6
+Score O3@X35: value 1, rank 6, capacity 1 -> value 4, rank 4, capacity 2
+Score O3@X36: value 4, rank 5, capacity 1 -> value 32, rank 3, capacity 6
+Score O3@X37: value 2, rank 5, capacity 1 -> value 15, rank 3, capacity 6
+Score O3@X38: value -1, rank 4, capacity 2 -> value -11, rank 4, capacity 2
+Score O3@X39: value 4, rank 5, capacity 1 -> value 24, rank 3, capacity 6
+Score O3@X40: value 0, rank 7, capacity 1 -> value 0, rank 5, capacity 1
+Score O3@X41: value 3, rank 5, capacity 1 -> value 10, rank 4, capacity 2
+Score O3@X42: value -1, rank 6, capacity 1 -> value -10, rank 4, capacity 2
+Score O3@X43: value 1, rank 6, capacity 1 -> value 8, rank 4, capacity 2
+Score O3@X44: value 0, rank 5, capacity 1 -> value 5, rank 3, capacity 6
+Score O3@X45: value -1, rank 8, capacity 1 -> value -15, rank 6, capacity 1
+Score O3@X46: value 1, rank 5, capacity 1 -> value 10, rank 3, capacity 6
+Score O3@X47: value 0, rank 8, capacity 1 -> value -1, rank 6, capacity 1
+Score O3@X48: value 4, rank 6, capacity 1 -> value 12, rank 4, capacity 2
+Score O3@X49: value 19, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Score O3@X5: value 7, rank 4, capacity 2 -> value 23, rank 2, capacity 16
+Score O3@X50: value 17, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Score O3@X51: value 1, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X52: value -1, rank 6, capacity 1 -> value 0, rank 4, capacity 2
+Score O3@X53: value 3, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X54: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X56: value 2, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X57: value 2, rank 5, capacity 1 -> value 16, rank 3, capacity 6
+Score O3@X58: value 5, rank 5, capacity 1 -> value 21, rank 3, capacity 6
+Score O3@X59: value 3, rank 5, capacity 1 -> value 5, rank 5, capacity 1
+Score O3@X6: value 4, rank 2, capacity 16 -> value 16, rank 2, capacity 16
+Score O3@X60: value 25, rank 3, capacity 6 -> value 40, rank 3, capacity 6
+Score O3@X61: value 5, rank 6, capacity 1 -> value 13, rank 4, capacity 2
+Score O3@X62: value 0, rank 7, capacity 1 -> value 0, rank 5, capacity 1
+Score O3@X64: value 1, rank 8, capacity 1 -> value 1, rank 6, capacity 1
+Score O3@X65: value 3, rank 6, capacity 1 -> value 9, rank 4, capacity 2
+Score O3@X66: value 1, rank 6, capacity 1 -> value 4, rank 4, capacity 2
+Score O3@X67: value 1, rank 7, capacity 1 -> value 2, rank 5, capacity 1
+Score O3@X68: value 18, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X69: value 2, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X7: value 7, rank 5, capacity 1 -> value 29, rank 3, capacity 6
+Score O3@X70: value 2, rank 5, capacity 1 -> value 19, rank 3, capacity 6
+Score O3@X71: value 2, rank 5, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X72: value 21, rank 3, capacity 6 -> value 34, rank 3, capacity 6
+Score O3@X74: value 0, rank 8, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X75: value 3, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X76: value 2, rank 6, capacity 1 -> value 12, rank 4, capacity 2
+Score O3@X77: value 0, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X78: value 2, rank 6, capacity 1 -> value 3, rank 4, capacity 2
+Score O3@X79: value 2, rank 5, capacity 1 -> value 12, rank 3, capacity 6
+Score O3@X8: value 8, rank 5, capacity 1 -> value 44, rank 3, capacity 6
+Score O3@X80: value 2, rank 5, capacity 1 -> value 8, rank 3, capacity 6
+Score O3@X81: value 1, rank 7, capacity 1 -> value -3, rank 5, capacity 1
+Score O3@X82: value 2, rank 6, capacity 1 -> value 8, rank 4, capacity 2
+Score O3@X83: value 4, rank 5, capacity 1 -> value 12, rank 4, capacity 2
+Score O3@X84: value 1, rank 6, capacity 1 -> value 6, rank 4, capacity 2
+Score O3@X85: value -1, rank 6, capacity 1 -> value -5, rank 5, capacity 1
+Score O3@X86: value 3, rank 5, capacity 1 -> value 13, rank 3, capacity 6
+Score O3@X87: value 0, rank 7, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X88: value 19, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O3@X89: value 0, rank 6, capacity 1 -> value 5, rank 4, capacity 2
+Score O3@X9: value 6, rank 5, capacity 1 -> value 17, rank 3, capacity 6
+Score O3@X90: value 0, rank 6, capacity 1 -> value 2, rank 4, capacity 2
+Score O3@X91: value -1, rank 7, capacity 1 -> value -15, rank 5, capacity 1
+Score O3@X92: value 1, rank 6, capacity 1 -> value 4, rank 4, capacity 2
+Score O3@X94: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X95: value 14, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X96: value 1, rank 5, capacity 1 -> value 5, rank 3, capacity 6
+Score O3@X97: value 1, rank 6, capacity 1 -> value 6, rank 4, capacity 2
+Score O3@X98: value 1, rank 5, capacity 1 -> value 1, rank 3, capacity 6
+Score O3@X99: value 4, rank 4, capacity 2 -> value 3, rank 4, capacity 2
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X74
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X67
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X57
+Command ScoresChanged X104
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged O1
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged none O3@O1:100
+
+# X5 trusts X63 which had received no trust
+Trust X5@X63: none -> 80
+Score O1@X63: none -> value 32, rank 2, capacity 16
+Score O2@X63: none -> value 32, rank 2, capacity 16
+Score O3@X63: none -> value 12, rank 3, capacity 6
+Command StartFetch X63
+Command ScoresChanged X63
+Command TrustChanged none X5@X63:80
+
+# Random change 0: X2 removes its trust to X1
+Trust X2@X1: 78 -> none
+Score O2@X1: value 181, rank 2, capacity 16 -> value 169, rank 2, capacity 16
+Score O3@X1: value 155, rank 2, capacity 16 -> value 143, rank 2, capacity 16
+Command ScoresChanged X1
+Command TrustChanged X2@X1:78 none
+
+# Random change 1: X6 trusts X118 with 18
+Trust X6@X118: -100 -> 18
+Score O1@X118: value 1, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O2@X118: value 1, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X118: value -10, rank 4, capacity 2 -> value 8, rank 3, capacity 6
+Command ScoresChanged X118
+Command TrustChanged X6@X118:-100 X6@X118:18
+
+# Random change 2: X5 removes its trust to X57
+Trust X5@X57: 100 -> none
+Score O1@X113: value 29, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O1@X15: value 76, rank 2, capacity 16 -> value 74, rank 2, capacity 16
+Score O1@X30: value 116, rank 2, capacity 16 -> value 114, rank 2, capacity 16
+Score O1@X35: value 15, rank 3, capacity 6 -> value 10, rank 3, capacity 6
+Score O1@X57: value 39, rank 2, capacity 16 -> value -1, rank 2147483647, capacity 0
+Score O1@X59: value 15, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Score O1@X79: value 27, rank 2, capacity 16 -> value 33, rank 2, capacity 16
+Score O1@X8: value 118, rank 2, capacity 16 -> value 116, rank 2, capacity 16
+Score O1@X83: value 37, rank 3, capacity 6 -> value 32, rank 3, capacity 6
+Score O1@X89: value 17, rank 3, capacity 6 -> value 2, rank 4, capacity 2
+Score O1@X9: value 50, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O1@X97: value 16, rank 3, capacity 6 -> value 0, rank 2147483647, capacity 0
+Score O2@X1: value 169, rank 2, capacity 16 -> value 168, rank 2, capacity 16
+Score O2@X113: value 29, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O2@X15: value 76, rank 2, capacity 16 -> value 74, rank 2, capacity 16
+Score O2@X30: value 116, rank 2, capacity 16 -> value 114, rank 2, capacity 16
+Score O2@X35: value 15, rank 3, capacity 6 -> value 10, rank 3, capacity 6
+Score O2@X57: value 39, rank 2, capacity 16 -> value -1, rank 2147483647, capacity 0
+Score O2@X59: value 15, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Score O2@X79: value 27, rank 2, capacity 16 -> value 33, rank 2, capacity 16
+Score O2@X8: value 118, rank 2, capacity 16 -> value 116, rank 2, capacity 16
+Score O2@X83: value 37, rank 3, capacity 6 -> value 32, rank 3, capacity 6
+Score O2@X89: value 17, rank 3, capacity 6 -> value 2, rank 4, capacity 2
+Score O2@X9: value 50, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O2@X97: value 16, rank 3, capacity 6 -> value 0, rank 2147483647, capacity 0
+Score O3@X0: value 184, rank 2, capacity 16 -> value 186, rank 2, capacity 16
+Score O3@X113: value 44, rank 2, capacity 16 -> value 43, rank 2, capacity 16
+Score O3@X35: value 4, rank 4, capacity 2 -> value 3, rank 4, capacity 2
+Score O3@X5: value 23, rank 2, capacity 16 -> value 21, rank 2, capacity 16
+Score O3@X57: value 16, rank 3, capacity 6 -> value 0, rank 2147483647, capacity 0
+Score O3@X59: value 5, rank 5, capacity 1 -> value 3, rank 5, capacity 1
+Score O3@X79: value 12, rank 3, capacity 6 -> value 14, rank 3, capacity 6
+Score O3@X8: value 44, rank 3, capacity 6 -> value 43, rank 3, capacity 6
+Score O3@X83: value 12, rank 4, capacity 2 -> value 11, rank 4, capacity 2
+Score O3@X89: value 5, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O3@X9: value 17, rank 3, capacity 6 -> value 15, rank 3, capacity 6
+Score O3@X97: value 6, rank 4, capacity 2 -> value 0, rank 2147483647, capacity 0
+Command ScoresChanged X5
+Command ScoresChanged X89
+Command ScoresChanged X83
+Command ScoresChanged X30
+Command ScoresChanged X9
+Command ScoresChanged X79
+Command ScoresChanged X97
+Command ScoresChanged X15
+Command ScoresChanged X59
+Command ScoresChanged X35
+Command ScoresChanged X1
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X57
+Command ScoresChanged X0
+Command TrustChanged X5@X57:100 none
+
+# Random change 3: X20 trusts X109 with 68
+Trust X20@X109: none -> 68
+Score O1@X109: value 40, rank 2, capacity 16 -> value 50, rank 2, capacity 16
+Score O2@X109: value 40, rank 2, capacity 16 -> value 50, rank 2, capacity 16
+Score O3@X109: value 16, rank 3, capacity 6 -> value 20, rank 3, capacity 6
+Command ScoresChanged X109
+Command TrustChanged none X20@X109:68
+
+# Random change 4: X19 trusts X60 with 25
+Trust X19@X60: none -> 25
+Score O1@X60: value 68, rank 2, capacity 16 -> value 69, rank 2, capacity 16
+Score O2@X60: value 68, rank 2, capacity 16 -> value 69, rank 2, capacity 16
+Command ScoresChanged X60
+Command TrustChanged none X19@X60:25
+
+# Random change 5: X75 changes its trust to X3 to -91
+Trust X75@X3: 100 -> -91
+Score O1@X3: value 44, rank 3, capacity 6 -> value 14, rank 3, capacity 6
+Score O3@X3: value 15, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Command ScoresChanged X3
+Command TrustChanged X75@X3:100 X75@X3:-91
+
+# Random change 6: X20 trusts X94 with 53
+Trust X20@X94: none -> 53
+Score O1@X94: value 4, rank 3, capacity 6 -> value 12, rank 3, capacity 6
+Score O2@X94: value 4, rank 3, capacity 6 -> value 12, rank 3, capacity 6
+Score O3@X94: value 1, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Command ScoresChanged X94
+Command TrustChanged none X20@X94:53
+
+# Random change 7: X10 trusts X43 with 10
+Trust X10@X43: none -> 10
+Score O1@X43: value 20, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Score O2@X43: value 20, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Command ScoresChanged X43
+Command TrustChanged none X10@X43:10
+
+# Random change 8: X1 trusts X95 with -44
+Trust X1@X95: none -> -44
+Score O1@X95: value 37, rank 3, capacity 6 -> value 20, rank 3, capacity 6
+Score O2@X95: value 37, rank 3, capacity 6 -> value 30, rank 3, capacity 6
+Score O3@X95: value 22, rank 3, capacity 6 -> value 15, rank 3, capacity 6
+Command ScoresChanged X95
+Command TrustChanged none X1@X95:-44
+
+# Random change 9: O1 trusts X39 with 32
+Trust O1@X39: none -> 32
+Score O1@X114: value -15, rank 3, capacity 6 -> value -3, rank 2, capacity 16
+Score O1@X39: value 63, rank 2, capacity 16 -> value 32, rank 1, capacity 40
+Score O3@X0: value 186, rank 2, capacity 16 -> value 187, rank 2, capacity 16
+Score O3@X114: value -7, rank 4, capacity 2 -> value -2, rank 3, capacity 6
+Score O3@X39: value 24, rank 3, capacity 6 -> value 36, rank 2, capacity 16
+Command ScoresChanged X27
+Command ScoresChanged X39
+Command ScoresChanged X114
+Command ScoresChanged X0
+Command TrustChanged none O1@X39:32
+
+# Random change 10: X16 trusts X41 with -55
+Trust X16@X41: none -> -55
+Score O1@X41: value 30, rank 3, capacity 6 -> value 27, rank 3, capacity 6
+Score O2@X41: value 27, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O3@X41: value 10, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Command ScoresChanged X41
+Command TrustChanged none X16@X41:-55
+
+# Random change 11: X64 removes its trust to X44
+Trust X64@X44: -58 -> none
+Command TrustChanged X64@X44:-58 none
+
+# Random change 12: X2 trusts X55 with 78
+Trust X2@X55: none -> 78
+Score O1@X28: value 48, rank 2, capacity 16 -> value 62, rank 2, capacity 16
+Score O1@X3: value 14, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Score O1@X32: value 26, rank 3, capacity 6 -> value 36, rank 3, capacity 6
+Score O1@X55: value 1, rank 4, capacity 2 -> value 32, rank 2, capacity 16
+Score O1@X57: value -1, rank 2147483647, capacity 0 -> value -9, rank 2147483647, capacity 0
+Score O1@X9: value 44, rank 2, capacity 16 -> value 58, rank 2, capacity 16
+Score O2@X1: value 168, rank 2, capacity 16 -> value 172, rank 2, capacity 16
+Score O2@X28: value 48, rank 2, capacity 16 -> value 52, rank 2, capacity 16
+Score O2@X32: value 26, rank 3, capacity 6 -> value 29, rank 3, capacity 6
+Score O2@X55: value 1, rank 4, capacity 2 -> value 13, rank 3, capacity 6
+Score O2@X57: value -1, rank 2147483647, capacity 0 -> value -3, rank 2147483647, capacity 0
+Score O2@X9: value 44, rank 2, capacity 16 -> value 48, rank 2, capacity 16
+Score O3@X1: value 143, rank 2, capacity 16 -> value 148, rank 2, capacity 16
+Score O3@X28: value 17, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X3: value 4, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Score O3@X32: value 9, rank 4, capacity 2 -> value 13, rank 4, capacity 2
+Score O3@X55: value 0, rank 5, capacity 1 -> value 12, rank 3, capacity 6
+Score O3@X57: value 0, rank 2147483647, capacity 0 -> value -3, rank 2147483647, capacity 0
+Score O3@X9: value 15, rank 3, capacity 6 -> value 20, rank 3, capacity 6
+Command AbortFetch X57
+Command ScoresChanged X32
+Command ScoresChanged X9
+Command ScoresChanged X3
+Command ScoresChanged X55
+Command ScoresChanged X1
+Command ScoresChanged X57
+Command ScoresChanged X28
+Command TrustChanged none X2@X55:78
+
+# Random change 13: X17 trusts X84 with 13
+Trust X17@X84: none -> 13
+Command ScoresChanged X84
+Command TrustChanged none X17@X84:13
+
+# Random change 14: X14 trusts X97 with 55
+Trust X14@X97: none -> 55
+Score O1@X113: value 24, rank 3, capacity 6 -> value 29, rank 3, capacity 6
+Score O1@X15: value 74, rank 2, capacity 16 -> value 76, rank 2, capacity 16
+Score O1@X30: value 114, rank 2, capacity 16 -> value 116, rank 2, capacity 16
+Score O1@X35: value 10, rank 3, capacity 6 -> value 15, rank 3, capacity 6
+Score O1@X59: value 9, rank 4, capacity 2 -> value 15, rank 4, capacity 2
+Score O1@X79: value 33, rank 2, capacity 16 -> value 27, rank 2, capacity 16
+Score O1@X83: value 32, rank 3, capacity 6 -> value 37, rank 3, capacity 6
+Score O1@X9: value 58, rank 2, capacity 16 -> value 64, rank 2, capacity 16
+Score O1@X97: value 0, rank 2147483647, capacity 0 -> value 8, rank 3, capacity 6
+Score O2@X1: value 172, rank 2, capacity 16 -> value 173, rank 2, capacity 16
+Score O2@X113: value 24, rank 3, capacity 6 -> value 29, rank 3, capacity 6
+Score O2@X15: value 74, rank 2, capacity 16 -> value 76, rank 2, capacity 16
+Score O2@X30: value 114, rank 2, capacity 16 -> value 116, rank 2, capacity 16
+Score O2@X35: value 10, rank 3, capacity 6 -> value 15, rank 3, capacity 6
+Score O2@X59: value 9, rank 4, capacity 2 -> value 15, rank 4, capacity 2
+Score O2@X79: value 33, rank 2, capacity 16 -> value 27, rank 2, capacity 16
+Score O2@X83: value 32, rank 3, capacity 6 -> value 37, rank 3, capacity 6
+Score O2@X9: value 48, rank 2, capacity 16 -> value 54, rank 2, capacity 16
+Score O2@X97: value 0, rank 2147483647, capacity 0 -> value 8, rank 3, capacity 6
+Score O3@X0: value 187, rank 2, capacity 16 -> value 188, rank 2, capacity 16
+Score O3@X113: value 43, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O3@X35: value 3, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Score O3@X5: value 21, rank 2, capacity 16 -> value 23, rank 2, capacity 16
+Score O3@X59: value 3, rank 5, capacity 1 -> value 5, rank 5, capacity 1
+Score O3@X79: value 14, rank 3, capacity 6 -> value 12, rank 3, capacity 6
+Score O3@X83: value 11, rank 4, capacity 2 -> value 12, rank 4, capacity 2
+Score O3@X9: value 20, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X97: value 0, rank 2147483647, capacity 0 -> value 3, rank 4, capacity 2
+Command Refetch X97
+Command ScoresChanged X5
+Command ScoresChanged X83
+Command ScoresChanged X30
+Command ScoresChanged X9
+Command ScoresChanged X79
+Command ScoresChanged X97
+Command ScoresChanged X15
+Command ScoresChanged X59
+Command ScoresChanged X35
+Command ScoresChanged X1
+Command ScoresChanged X113
+Command ScoresChanged X0
+Command TrustChanged none X14@X97:55
+
+# Random change 15: X19 trusts X113 with 82
+Trust X19@X113: none -> 82
+Score O1@X113: value 29, rank 3, capacity 6 -> value 33, rank 3, capacity 6
+Score O2@X113: value 29, rank 3, capacity 6 -> value 33, rank 3, capacity 6
+Score O3@X113: value 44, rank 2, capacity 16 -> value 45, rank 2, capacity 16
+Command ScoresChanged X113
+Command TrustChanged none X19@X113:82
+
+# Random change 16: X26 trusts X65 with -46
+Trust X26@X65: none -> -46
+Score O1@X65: value 24, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O2@X65: value 24, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X65: value 9, rank 4, capacity 2 -> value 2, rank 4, capacity 2
+Command ScoresChanged X65
+Command TrustChanged none X26@X65:-46
+
+# Random change 17: X13 trusts X63 with 39
+Trust X13@X63: none -> 39
+Score O1@X63: value 32, rank 2, capacity 16 -> value 34, rank 2, capacity 16
+Score O2@X63: value 32, rank 2, capacity 16 -> value 34, rank 2, capacity 16
+Score O3@X63: value 12, rank 3, capacity 6 -> value 18, rank 3, capacity 6
+Command ScoresChanged X63
+Command TrustChanged none X13@X63:39
+
+# Random change 18: X23 trusts X119 with -59
+Trust X23@X119: none -> -59
+Score O1@X119: value 5, rank 4, capacity 2 -> value -4, rank 4, capacity 2
+Score O2@X119: value 5, rank 4, capacity 2 -> value -4, rank 4, capacity 2
+Score O3@X119: value 1, rank 5, capacity 1 -> value -2, rank 5, capacity 1
+Command ScoresChanged X119
+Command TrustChanged none X23@X119:-59
+
+# Random change 19: X6 trusts X85 with -53
+Trust X6@X85: none -> -53
+Score O1@X85: value -9, rank 4, capacity 2 -> value -17, rank 4, capacity 2
+Score O2@X85: value -9, rank 4, capacity 2 -> value -17, rank 4, capacity 2
+Score O3@X85: value -5, rank 5, capacity 1 -> value -13, rank 5, capacity 1
+Command ScoresChanged X85
+Command TrustChanged none X6@X85:-53
+
+# Random change 20: X11 trusts X52 with 90
+Trust X11@X52: none -> 90
+Score O1@X52: value 3, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O2@X52: value 3, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O3@X52: value 0, rank 4, capacity 2 -> value 5, rank 4, capacity 2
+Command ScoresChanged X52
+Command TrustChanged none X11@X52:90
+
+# Random change 21: X26 removes its trust to X65
+Trust X26@X65: -46 -> none
+Score O1@X65: value 22, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O2@X65: value 22, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O3@X65: value 2, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Command ScoresChanged X65
+Command TrustChanged X26@X65:-46 none
+
+# Random change 22: X1 trusts X94 with 46
+Trust X1@X94: none -> 46
+Score O1@X94: value 12, rank 3, capacity 6 -> value 30, rank 2, capacity 16
+Score O2@X94: value 12, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X94: value 4, rank 4, capacity 2 -> value 11, rank 3, capacity 6
+Command ScoresChanged X94
+Command TrustChanged none X1@X94:46
+
+# Random change 23: X16 trusts X2 with -61
+Trust X16@X2: none -> -61
+Score O2@X2: value 106, rank 2, capacity 16 -> value 103, rank 2, capacity 16
+Score O3@X2: value 68, rank 2, capacity 16 -> value 67, rank 2, capacity 16
+Command ScoresChanged X2
+Command TrustChanged none X16@X2:-61
+
+# Random change 24: X0 trusts X19 with 77
+Trust X0@X19: none -> 77
+Score O1@X113: value 33, rank 3, capacity 6 -> value 42, rank 3, capacity 6
+Score O1@X19: value 40, rank 3, capacity 6 -> value 70, rank 2, capacity 16
+Score O1@X60: value 69, rank 2, capacity 16 -> value 72, rank 2, capacity 16
+Score O2@X1: value 173, rank 2, capacity 16 -> value 183, rank 2, capacity 16
+Score O2@X113: value 33, rank 3, capacity 6 -> value 42, rank 3, capacity 6
+Score O2@X19: value 40, rank 3, capacity 6 -> value 70, rank 2, capacity 16
+Score O2@X60: value 69, rank 2, capacity 16 -> value 72, rank 2, capacity 16
+Score O3@X1: value 148, rank 2, capacity 16 -> value 152, rank 2, capacity 16
+Score O3@X113: value 45, rank 2, capacity 16 -> value 48, rank 2, capacity 16
+Score O3@X19: value 14, rank 4, capacity 2 -> value 26, rank 3, capacity 6
+Score O3@X60: value 40, rank 3, capacity 6 -> value 41, rank 3, capacity 6
+Command ScoresChanged X60
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X113
+Command TrustChanged none X0@X19:77
+
+# Random change 25: X12 trusts X14 with 45
+Trust X12@X14: none -> 45
+Score O1@X14: value 64, rank 2, capacity 16 -> value 71, rank 2, capacity 16
+Score O2@X14: value 64, rank 2, capacity 16 -> value 71, rank 2, capacity 16
+Score O3@X14: value 26, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Command ScoresChanged X14
+Command TrustChanged none X12@X14:45
+
+# Random change 26: X14 trusts X9 with 50
+Trust X14@X9: none -> 50
+Score O1@X9: value 64, rank 2, capacity 16 -> value 72, rank 2, capacity 16
+Score O2@X9: value 54, rank 2, capacity 16 -> value 62, rank 2, capacity 16
+Score O3@X9: value 22, rank 3, capacity 6 -> value 25, rank 3, capacity 6
+Command ScoresChanged X9
+Command TrustChanged none X14@X9:50
+
+# Random change 27: X16 trusts X70 with 3
+Trust X16@X70: none -> 3
+Command ScoresChanged X70
+Command TrustChanged none X16@X70:3
+
+# Random change 28: X5 removes its trust to X39
+Trust X5@X39: 100 -> none
+Score O2@X114: value -15, rank 3, capacity 6 -> value -20, rank 3, capacity 6
+Score O2@X39: value 63, rank 2, capacity 16 -> value 23, rank 3, capacity 6
+Score O3@X39: value 36, rank 2, capacity 16 -> value 20, rank 2, capacity 16
+Command ScoresChanged X39
+Command ScoresChanged X114
+Command TrustChanged X5@X39:100 none
+
+# Random change 29: O1 trusts X34 with 23
+Trust O1@X34: none -> 23
+Score O1@X103: value 24, rank 3, capacity 6 -> value 34, rank 3, capacity 6
+Score O1@X110: value 23, rank 2, capacity 16 -> value 26, rank 2, capacity 16
+Score O1@X13: value 62, rank 3, capacity 6 -> value 86, rank 2, capacity 16
+Score O1@X15: value 76, rank 2, capacity 16 -> value 80, rank 2, capacity 16
+Score O1@X34: value 75, rank 2, capacity 16 -> value 23, rank 1, capacity 40
+Score O1@X35: value 15, rank 3, capacity 6 -> value 25, rank 3, capacity 6
+Score O1@X4: value 121, rank 2, capacity 16 -> value 123, rank 2, capacity 16
+Score O1@X48: value 34, rank 3, capacity 6 -> value 44, rank 3, capacity 6
+Score O1@X61: value 36, rank 3, capacity 6 -> value 60, rank 2, capacity 16
+Score O1@X63: value 34, rank 2, capacity 16 -> value 38, rank 2, capacity 16
+Score O1@X7: value 74, rank 2, capacity 16 -> value 84, rank 2, capacity 16
+Score O1@X8: value 116, rank 2, capacity 16 -> value 118, rank 2, capacity 16
+Score O1@X91: value -37, rank 4, capacity 2 -> value -27, rank 3, capacity 6
+Score O3@X0: value 188, rank 2, capacity 16 -> value 193, rank 2, capacity 16
+Score O3@X1: value 152, rank 2, capacity 16 -> value 156, rank 2, capacity 16
+Score O3@X103: value 18, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X110: value 8, rank 3, capacity 6 -> value 9, rank 3, capacity 6
+Score O3@X13: value 55, rank 2, capacity 16 -> value 65, rank 2, capacity 16
+Score O3@X15: value 31, rank 3, capacity 6 -> value 32, rank 3, capacity 6
+Score O3@X34: value 29, rank 3, capacity 6 -> value 38, rank 2, capacity 16
+Score O3@X35: value 4, rank 4, capacity 2 -> value 8, rank 4, capacity 2
+Score O3@X48: value 12, rank 4, capacity 2 -> value 16, rank 4, capacity 2
+Score O3@X61: value 13, rank 4, capacity 2 -> value 23, rank 3, capacity 6
+Score O3@X7: value 29, rank 3, capacity 6 -> value 33, rank 3, capacity 6
+Score O3@X8: value 43, rank 3, capacity 6 -> value 44, rank 3, capacity 6
+Score O3@X91: value -15, rank 5, capacity 1 -> value -11, rank 4, capacity 2
+Command ScoresChanged X61
+Command ScoresChanged X91
+Command ScoresChanged X103
+Command ScoresChanged X34
+Command ScoresChanged X13
+Command ScoresChanged X4
+Command ScoresChanged X48
+Command ScoresChanged X15
+Command ScoresChanged X7
+Command ScoresChanged X63
+Command ScoresChanged X110
+Command ScoresChanged X35
+Command ScoresChanged X1
+Command ScoresChanged X8
+Command ScoresChanged X0
+Command TrustChanged none O1@X34:23
+
+# O1 distrusts X5 with -50
+Trust O1@X5: 10 -> -50
+Score O1@X10: value 58, rank 2, capacity 16 -> value 4, rank 5, capacity 1
+Score O1@X100: value 19, rank 3, capacity 6 -> value 5, rank 4, capacity 2
+Score O1@X101: value 52, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X102: value 20, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O1@X103: value 34, rank 3, capacity 6 -> value 18, rank 3, capacity 6
+Score O1@X105: value 10, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O1@X106: value 1, rank 3, capacity 6 -> value 0, rank 6, capacity 1
+Score O1@X107: value 3, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X108: value 3, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O1@X109: value 50, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X11: value 49, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X110: value 26, rank 2, capacity 16 -> value 9, rank 2, capacity 16
+Score O1@X112: value 56, rank 2, capacity 16 -> value 1, rank 6, capacity 1
+Score O1@X113: value 42, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O1@X114: value -3, rank 2, capacity 16 -> value 22, rank 2, capacity 16
+Score O1@X115: value 6, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O1@X116: value 16, rank 3, capacity 6 -> value 1, rank 6, capacity 1
+Score O1@X117: value 42, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X118: value 19, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X119: value -4, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O1@X12: value 26, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X13: value 86, rank 2, capacity 16 -> value 49, rank 2, capacity 16
+Score O1@X14: value 71, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X15: value 80, rank 2, capacity 16 -> value 11, rank 4, capacity 2
+Score O1@X16: value 48, rank 3, capacity 6 -> value 12, rank 4, capacity 2
+Score O1@X17: value 70, rank 3, capacity 6 -> value 9, rank 5, capacity 1
+Score O1@X18: value 20, rank 3, capacity 6 -> value 10, rank 4, capacity 2
+Score O1@X19: value 70, rank 2, capacity 16 -> value 38, rank 2, capacity 16
+Score O1@X20: value 51, rank 2, capacity 16 -> value 7, rank 4, capacity 2
+Score O1@X21: value 55, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O1@X22: value 52, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X23: value 13, rank 2, capacity 16 -> value 2, rank 4, capacity 2
+Score O1@X24: value 6, rank 3, capacity 6 -> value -1, rank 6, capacity 1
+Score O1@X25: value 4, rank 3, capacity 6 -> value 5, rank 4, capacity 2
+Score O1@X26: value 27, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X27: value 58, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X28: value 62, rank 2, capacity 16 -> value 18, rank 3, capacity 6
+Score O1@X29: value 18, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X3: value 28, rank 3, capacity 6 -> value 23, rank 3, capacity 6
+Score O1@X30: value 116, rank 2, capacity 16 -> value 12, rank 4, capacity 2
+Score O1@X31: value 16, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X32: value 36, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O1@X33: value 70, rank 2, capacity 16 -> value 48, rank 2, capacity 16
+Score O1@X35: value 25, rank 3, capacity 6 -> value 16, rank 3, capacity 6
+Score O1@X36: value 85, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X37: value 36, rank 2, capacity 16 -> value 0, rank 7, capacity 1
+Score O1@X38: value -25, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X4: value 123, rank 2, capacity 16 -> value 11, rank 4, capacity 2
+Score O1@X40: value 1, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X41: value 27, rank 3, capacity 6 -> value 8, rank 3, capacity 6
+Score O1@X42: value -25, rank 3, capacity 6 -> value 1, rank 4, capacity 2
+Score O1@X43: value 21, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X44: value 13, rank 2, capacity 16 -> value 0, rank 4, capacity 2
+Score O1@X45: value -38, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O1@X46: value 26, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X47: value -4, rank 5, capacity 1 -> value -4, rank 7, capacity 1
+Score O1@X48: value 44, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O1@X49: value 47, rank 2, capacity 16 -> value 5, rank 5, capacity 1
+Score O1@X5: value 10, rank 1, capacity 40 -> value -50, rank 2147483647, capacity 0
+Score O1@X50: value 30, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X51: value 9, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X52: value 17, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X53: value 46, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X54: value 4, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X55: value 32, rank 2, capacity 16 -> value 31, rank 2, capacity 16
+Score O1@X56: value 18, rank 3, capacity 6 -> value 2, rank 7, capacity 1
+Score O1@X58: value 53, rank 2, capacity 16 -> value 9, rank 4, capacity 2
+Score O1@X59: value 15, rank 4, capacity 2 -> value 4, rank 5, capacity 1
+Score O1@X6: value 39, rank 2, capacity 16 -> value 1, rank 4, capacity 2
+Score O1@X60: value 72, rank 2, capacity 16 -> value 9, rank 3, capacity 6
+Score O1@X61: value 60, rank 2, capacity 16 -> value 46, rank 2, capacity 16
+Score O1@X62: value 0, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O1@X63: value 38, rank 2, capacity 16 -> value 6, rank 3, capacity 6
+Score O1@X64: value 2, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O1@X65: value 24, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X66: value 11, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X68: value 32, rank 3, capacity 6 -> value 8, rank 4, capacity 2
+Score O1@X69: value 20, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X7: value 84, rank 2, capacity 16 -> value 20, rank 3, capacity 6
+Score O1@X70: value 50, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X71: value 21, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X72: value 66, rank 3, capacity 6 -> value 19, rank 4, capacity 2
+Score O1@X73: value 19, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O1@X75: value 46, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X76: value 32, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O1@X77: value 10, rank 2, capacity 16 -> value 5, rank 4, capacity 2
+Score O1@X78: value 6, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X79: value 27, rank 2, capacity 16 -> value 1, rank 6, capacity 1
+Score O1@X8: value 118, rank 2, capacity 16 -> value 12, rank 3, capacity 6
+Score O1@X80: value 20, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X81: value -11, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X82: value 22, rank 3, capacity 6 -> value 8, rank 4, capacity 2
+Score O1@X83: value 37, rank 3, capacity 6 -> value 3, rank 6, capacity 1
+Score O1@X84: value 16, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X85: value -17, rank 4, capacity 2 -> value -2, rank 6, capacity 1
+Score O1@X86: value 34, rank 2, capacity 16 -> value 2, rank 7, capacity 1
+Score O1@X87: value 5, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O1@X88: value 35, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X89: value 2, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X9: value 72, rank 2, capacity 16 -> value 28, rank 3, capacity 6
+Score O1@X90: value 7, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O1@X91: value -27, rank 3, capacity 6 -> value 13, rank 3, capacity 6
+Score O1@X92: value 10, rank 3, capacity 6 -> value 2, rank 4, capacity 2
+Score O1@X93: value 16, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X94: value 30, rank 2, capacity 16 -> value 19, rank 2, capacity 16
+Score O1@X95: value 20, rank 3, capacity 6 -> value -15, rank 5, capacity 1
+Score O1@X96: value 14, rank 2, capacity 16 -> value 1, rank 6, capacity 1
+Score O1@X97: value 8, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O1@X98: value 4, rank 2, capacity 16 -> value 1, rank 7, capacity 1
+Score O1@X99: value 9, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O3@X0: value 193, rank 2, capacity 16 -> value 134, rank 2, capacity 16
+Score O3@X1: value 156, rank 2, capacity 16 -> value 120, rank 2, capacity 16
+Score O3@X10: value 23, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O3@X100: value 7, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X101: value 20, rank 4, capacity 2 -> value 4, rank 6, capacity 1
+Score O3@X102: value 7, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X105: value 3, rank 5, capacity 1 -> value 1, rank 6, capacity 1
+Score O3@X106: value 0, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X107: value 1, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X108: value 1, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X109: value 20, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X11: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X110: value 9, rank 3, capacity 6 -> value 3, rank 3, capacity 6
+Score O3@X112: value 22, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X113: value 48, rank 2, capacity 16 -> value 47, rank 2, capacity 16
+Score O3@X114: value -2, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X115: value 2, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X116: value 6, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O3@X117: value 17, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X118: value 8, rank 3, capacity 6 -> value 4, rank 3, capacity 6
+Score O3@X119: value -2, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X12: value 9, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X13: value 65, rank 2, capacity 16 -> value 59, rank 2, capacity 16
+Score O3@X14: value 28, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X15: value 32, rank 3, capacity 6 -> value 7, rank 5, capacity 1
+Score O3@X16: value 17, rank 4, capacity 2 -> value 6, rank 5, capacity 1
+Score O3@X17: value 25, rank 4, capacity 2 -> value 7, rank 5, capacity 1
+Score O3@X18: value 7, rank 4, capacity 2 -> value 5, rank 5, capacity 1
+Score O3@X19: value 26, rank 3, capacity 6 -> value 16, rank 3, capacity 6
+Score O3@X2: value 67, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O3@X20: value 20, rank 3, capacity 6 -> value 6, rank 5, capacity 1
+Score O3@X21: value 19, rank 4, capacity 2 -> value 4, rank 5, capacity 1
+Score O3@X22: value 21, rank 3, capacity 6 -> value 6, rank 3, capacity 6
+Score O3@X23: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X24: value 2, rank 4, capacity 2 -> value -1, rank 6, capacity 1
+Score O3@X25: value 1, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X26: value 31, rank 2, capacity 16 -> value 26, rank 2, capacity 16
+Score O3@X27: value 20, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X28: value 22, rank 3, capacity 6 -> value 13, rank 4, capacity 2
+Score O3@X29: value 17, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X3: value 9, rank 4, capacity 2 -> value 14, rank 4, capacity 2
+Score O3@X30: value 47, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X32: value 13, rank 4, capacity 2 -> value 7, rank 4, capacity 2
+Score O3@X34: value 38, rank 2, capacity 16 -> value 16, rank 2, capacity 16
+Score O3@X35: value 8, rank 4, capacity 2 -> value 7, rank 4, capacity 2
+Score O3@X36: value 32, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X37: value 15, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X38: value -11, rank 4, capacity 2 -> value 0, rank 4, capacity 2
+Score O3@X39: value 20, rank 2, capacity 16 -> value 14, rank 2, capacity 16
+Score O3@X40: value 0, rank 5, capacity 1 -> value 0, rank 7, capacity 1
+Score O3@X41: value 9, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Score O3@X42: value -10, rank 4, capacity 2 -> value -1, rank 5, capacity 1
+Score O3@X43: value 8, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X44: value 5, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O3@X45: value -15, rank 6, capacity 1 -> value -1, rank 8, capacity 1
+Score O3@X46: value 10, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X47: value -1, rank 6, capacity 1 -> value -1, rank 8, capacity 1
+Score O3@X48: value 16, rank 4, capacity 2 -> value 10, rank 4, capacity 2
+Score O3@X49: value 28, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X5: value 23, rank 2, capacity 16 -> value -12, rank 4, capacity 2
+Score O3@X50: value 21, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O3@X51: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X52: value 5, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O3@X53: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X54: value 1, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X56: value 7, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X58: value 21, rank 3, capacity 6 -> value 6, rank 5, capacity 1
+Score O3@X59: value 5, rank 5, capacity 1 -> value 4, rank 5, capacity 1
+Score O3@X6: value 16, rank 2, capacity 16 -> value 4, rank 2, capacity 16
+Score O3@X60: value 41, rank 3, capacity 6 -> value 26, rank 3, capacity 6
+Score O3@X61: value 23, rank 3, capacity 6 -> value 20, rank 3, capacity 6
+Score O3@X62: value 0, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X63: value 18, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X64: value 1, rank 6, capacity 1 -> value 1, rank 8, capacity 1
+Score O3@X65: value 9, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X66: value 4, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O3@X68: value 22, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X69: value 7, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X7: value 33, rank 3, capacity 6 -> value 12, rank 4, capacity 2
+Score O3@X70: value 19, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X71: value 7, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X72: value 34, rank 3, capacity 6 -> value 23, rank 3, capacity 6
+Score O3@X75: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X76: value 12, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X77: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X78: value 3, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X79: value 12, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X8: value 44, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O3@X80: value 8, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X81: value -3, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X82: value 8, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X83: value 12, rank 4, capacity 2 -> value 5, rank 5, capacity 1
+Score O3@X84: value 6, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X85: value -13, rank 5, capacity 1 -> value -9, rank 6, capacity 1
+Score O3@X86: value 13, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X87: value 1, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X88: value 24, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X89: value 0, rank 5, capacity 1 -> value 0, rank 7, capacity 1
+Score O3@X9: value 25, rank 3, capacity 6 -> value 16, rank 4, capacity 2
+Score O3@X90: value 2, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X91: value -11, rank 4, capacity 2 -> value 3, rank 4, capacity 2
+Score O3@X92: value 4, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X94: value 11, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X95: value 15, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X96: value 5, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X98: value 1, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X99: value 3, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X63
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged O1@X5:10 O1@X5:-50
+
+# O1 changes its trust to X5 to 0
+Trust O1@X5: -50 -> 0
+Score O1@X5: value -50, rank 2147483647, capacity 0 -> value 0, rank 2147483647, capacity 0
+Score O3@X5: value -12, rank 4, capacity 2 -> value 8, rank 4, capacity 2
+Command ScoresChanged X5
+Command TrustChanged O1@X5:-50 O1@X5:0
+
+# O1 trusts X5 again with 100
+Trust O1@X5: 0 -> 100
+Score O1@X10: value 4, rank 5, capacity 1 -> value 58, rank 2, capacity 16
+Score O1@X100: value 5, rank 4, capacity 2 -> value 19, rank 3, capacity 6
+Score O1@X101: value 5, rank 5, capacity 1 -> value 52, rank 3, capacity 6
+Score O1@X102: value 0, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X103: value 18, rank 3, capacity 6 -> value 34, rank 3, capacity 6
+Score O1@X105: value 2, rank 5, capacity 1 -> value 10, rank 4, capacity 2
+Score O1@X106: value 0, rank 6, capacity 1 -> value 1, rank 3, capacity 6
+Score O1@X107: value 2, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O1@X108: value 1, rank 6, capacity 1 -> value 3, rank 4, capacity 2
+Score O1@X109: value 1, rank 5, capacity 1 -> value 50, rank 2, capacity 16
+Score O1@X11: value 6, rank 4, capacity 2 -> value 49, rank 2, capacity 16
+Score O1@X110: value 9, rank 2, capacity 16 -> value 26, rank 2, capacity 16
+Score O1@X112: value 1, rank 6, capacity 1 -> value 56, rank 2, capacity 16
+Score O1@X113: value 17, rank 3, capacity 6 -> value 42, rank 3, capacity 6
+Score O1@X114: value 22, rank 2, capacity 16 -> value -3, rank 2, capacity 16
+Score O1@X115: value 1, rank 6, capacity 1 -> value 6, rank 4, capacity 2
+Score O1@X116: value 1, rank 6, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X117: value 3, rank 5, capacity 1 -> value 42, rank 2, capacity 16
+Score O1@X118: value 6, rank 4, capacity 2 -> value 19, rank 3, capacity 6
+Score O1@X119: value 0, rank 5, capacity 1 -> value -4, rank 4, capacity 2
+Score O1@X12: value 3, rank 5, capacity 1 -> value 26, rank 2, capacity 16
+Score O1@X13: value 49, rank 2, capacity 16 -> value 86, rank 2, capacity 16
+Score O1@X14: value 6, rank 4, capacity 2 -> value 71, rank 2, capacity 16
+Score O1@X15: value 11, rank 4, capacity 2 -> value 80, rank 2, capacity 16
+Score O1@X16: value 12, rank 4, capacity 2 -> value 48, rank 3, capacity 6
+Score O1@X17: value 9, rank 5, capacity 1 -> value 70, rank 3, capacity 6
+Score O1@X18: value 10, rank 4, capacity 2 -> value 20, rank 3, capacity 6
+Score O1@X19: value 38, rank 2, capacity 16 -> value 70, rank 2, capacity 16
+Score O1@X20: value 7, rank 4, capacity 2 -> value 51, rank 2, capacity 16
+Score O1@X21: value 9, rank 4, capacity 2 -> value 55, rank 3, capacity 6
+Score O1@X22: value 6, rank 4, capacity 2 -> value 52, rank 2, capacity 16
+Score O1@X23: value 2, rank 4, capacity 2 -> value 13, rank 2, capacity 16
+Score O1@X24: value -1, rank 6, capacity 1 -> value 6, rank 3, capacity 6
+Score O1@X25: value 5, rank 4, capacity 2 -> value 4, rank 3, capacity 6
+Score O1@X26: value 2, rank 5, capacity 1 -> value 27, rank 3, capacity 6
+Score O1@X27: value 8, rank 4, capacity 2 -> value 58, rank 2, capacity 16
+Score O1@X28: value 18, rank 3, capacity 6 -> value 62, rank 2, capacity 16
+Score O1@X29: value 5, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O1@X3: value 23, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Score O1@X30: value 12, rank 4, capacity 2 -> value 116, rank 2, capacity 16
+Score O1@X31: value 2, rank 5, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X32: value 17, rank 3, capacity 6 -> value 36, rank 3, capacity 6
+Score O1@X33: value 48, rank 2, capacity 16 -> value 70, rank 2, capacity 16
+Score O1@X35: value 16, rank 3, capacity 6 -> value 25, rank 3, capacity 6
+Score O1@X36: value 6, rank 4, capacity 2 -> value 85, rank 2, capacity 16
+Score O1@X37: value 0, rank 7, capacity 1 -> value 36, rank 2, capacity 16
+Score O1@X38: value 6, rank 4, capacity 2 -> value -25, rank 3, capacity 6
+Score O1@X4: value 11, rank 4, capacity 2 -> value 123, rank 2, capacity 16
+Score O1@X40: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O1@X41: value 8, rank 3, capacity 6 -> value 27, rank 3, capacity 6
+Score O1@X42: value 1, rank 4, capacity 2 -> value -25, rank 3, capacity 6
+Score O1@X43: value 6, rank 4, capacity 2 -> value 21, rank 3, capacity 6
+Score O1@X44: value 0, rank 4, capacity 2 -> value 13, rank 2, capacity 16
+Score O1@X45: value 1, rank 7, capacity 1 -> value -38, rank 5, capacity 1
+Score O1@X46: value 1, rank 5, capacity 1 -> value 26, rank 2, capacity 16
+Score O1@X47: value -4, rank 7, capacity 1 -> value -4, rank 5, capacity 1
+Score O1@X48: value 24, rank 3, capacity 6 -> value 44, rank 3, capacity 6
+Score O1@X49: value 5, rank 5, capacity 1 -> value 47, rank 2, capacity 16
+Score O1@X5: value 0, rank 2147483647, capacity 0 -> value 100, rank 1, capacity 40
+Score O1@X50: value 3, rank 5, capacity 1 -> value 30, rank 3, capacity 6
+Score O1@X51: value 1, rank 5, capacity 1 -> value 9, rank 2, capacity 16
+Score O1@X52: value 3, rank 4, capacity 2 -> value 17, rank 3, capacity 6
+Score O1@X53: value 6, rank 4, capacity 2 -> value 46, rank 2, capacity 16
+Score O1@X54: value 3, rank 4, capacity 2 -> value 4, rank 3, capacity 6
+Score O1@X55: value 31, rank 2, capacity 16 -> value 32, rank 2, capacity 16
+Score O1@X56: value 2, rank 7, capacity 1 -> value 18, rank 3, capacity 6
+Score O1@X58: value 9, rank 4, capacity 2 -> value 53, rank 2, capacity 16
+Score O1@X59: value 4, rank 5, capacity 1 -> value 15, rank 4, capacity 2
+Score O1@X6: value 1, rank 4, capacity 2 -> value 39, rank 2, capacity 16
+Score O1@X60: value 9, rank 3, capacity 6 -> value 72, rank 2, capacity 16
+Score O1@X61: value 46, rank 2, capacity 16 -> value 60, rank 2, capacity 16
+Score O1@X62: value 0, rank 5, capacity 1 -> value 0, rank 4, capacity 2
+Score O1@X63: value 6, rank 3, capacity 6 -> value 38, rank 2, capacity 16
+Score O1@X64: value 1, rank 7, capacity 1 -> value 2, rank 5, capacity 1
+Score O1@X65: value 3, rank 4, capacity 2 -> value 24, rank 3, capacity 6
+Score O1@X66: value 2, rank 5, capacity 1 -> value 11, rank 3, capacity 6
+Score O1@X68: value 8, rank 4, capacity 2 -> value 32, rank 3, capacity 6
+Score O1@X69: value 3, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X7: value 20, rank 3, capacity 6 -> value 84, rank 2, capacity 16
+Score O1@X70: value 1, rank 5, capacity 1 -> value 50, rank 2, capacity 16
+Score O1@X71: value 2, rank 5, capacity 1 -> value 21, rank 3, capacity 6
+Score O1@X72: value 19, rank 4, capacity 2 -> value 66, rank 3, capacity 6
+Score O1@X73: value 4, rank 5, capacity 1 -> value 19, rank 3, capacity 6
+Score O1@X75: value 6, rank 4, capacity 2 -> value 46, rank 2, capacity 16
+Score O1@X76: value 9, rank 4, capacity 2 -> value 32, rank 3, capacity 6
+Score O1@X77: value 5, rank 4, capacity 2 -> value 10, rank 2, capacity 16
+Score O1@X78: value 3, rank 5, capacity 1 -> value 6, rank 3, capacity 6
+Score O1@X79: value 1, rank 6, capacity 1 -> value 27, rank 2, capacity 16
+Score O1@X8: value 12, rank 3, capacity 6 -> value 118, rank 2, capacity 16
+Score O1@X80: value 6, rank 4, capacity 2 -> value 20, rank 2, capacity 16
+Score O1@X81: value 0, rank 6, capacity 1 -> value -11, rank 4, capacity 2
+Score O1@X82: value 8, rank 4, capacity 2 -> value 22, rank 3, capacity 6
+Score O1@X83: value 3, rank 6, capacity 1 -> value 37, rank 3, capacity 6
+Score O1@X84: value 6, rank 4, capacity 2 -> value 16, rank 3, capacity 6
+Score O1@X85: value -2, rank 6, capacity 1 -> value -17, rank 4, capacity 2
+Score O1@X86: value 2, rank 7, capacity 1 -> value 34, rank 2, capacity 16
+Score O1@X87: value 1, rank 5, capacity 1 -> value 5, rank 4, capacity 2
+Score O1@X88: value 5, rank 5, capacity 1 -> value 35, rank 3, capacity 6
+Score O1@X89: value 0, rank 6, capacity 1 -> value 2, rank 4, capacity 2
+Score O1@X9: value 28, rank 3, capacity 6 -> value 72, rank 2, capacity 16
+Score O1@X90: value 0, rank 5, capacity 1 -> value 7, rank 3, capacity 6
+Score O1@X91: value 13, rank 3, capacity 6 -> value -27, rank 3, capacity 6
+Score O1@X92: value 2, rank 4, capacity 2 -> value 10, rank 3, capacity 6
+Score O1@X93: value 2, rank 5, capacity 1 -> value 16, rank 3, capacity 6
+Score O1@X94: value 19, rank 2, capacity 16 -> value 30, rank 2, capacity 16
+Score O1@X95: value -15, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O1@X96: value 1, rank 6, capacity 1 -> value 14, rank 2, capacity 16
+Score O1@X97: value 1, rank 5, capacity 1 -> value 8, rank 3, capacity 6
+Score O1@X98: value 1, rank 7, capacity 1 -> value 4, rank 2, capacity 16
+Score O1@X99: value 0, rank 5, capacity 1 -> value 9, rank 3, capacity 6
+Score O3@X0: value 134, rank 2, capacity 16 -> value 193, rank 2, capacity 16
+Score O3@X1: value 120, rank 2, capacity 16 -> value 156, rank 2, capacity 16
+Score O3@X10: value 5, rank 5, capacity 1 -> value 23, rank 3, capacity 6
+Score O3@X100: value 2, rank 5, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X101: value 4, rank 6, capacity 1 -> value 20, rank 4, capacity 2
+Score O3@X102: value 0, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X105: value 1, rank 6, capacity 1 -> value 3, rank 5, capacity 1
+Score O3@X106: value 0, rank 6, capacity 1 -> value 0, rank 4, capacity 2
+Score O3@X107: value 0, rank 6, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X108: value 1, rank 7, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X109: value 2, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O3@X11: value 4, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X110: value 3, rank 3, capacity 6 -> value 9, rank 3, capacity 6
+Score O3@X112: value 3, rank 5, capacity 1 -> value 22, rank 3, capacity 6
+Score O3@X113: value 47, rank 2, capacity 16 -> value 48, rank 2, capacity 16
+Score O3@X114: value 7, rank 3, capacity 6 -> value -2, rank 3, capacity 6
+Score O3@X115: value 1, rank 7, capacity 1 -> value 2, rank 5, capacity 1
+Score O3@X116: value 1, rank 6, capacity 1 -> value 6, rank 4, capacity 2
+Score O3@X117: value 3, rank 5, capacity 1 -> value 17, rank 3, capacity 6
+Score O3@X118: value 4, rank 3, capacity 6 -> value 8, rank 3, capacity 6
+Score O3@X119: value 0, rank 6, capacity 1 -> value -2, rank 5, capacity 1
+Score O3@X12: value 2, rank 5, capacity 1 -> value 9, rank 3, capacity 6
+Score O3@X13: value 59, rank 2, capacity 16 -> value 65, rank 2, capacity 16
+Score O3@X14: value 7, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Score O3@X15: value 7, rank 5, capacity 1 -> value 32, rank 3, capacity 6
+Score O3@X16: value 6, rank 5, capacity 1 -> value 17, rank 4, capacity 2
+Score O3@X17: value 7, rank 5, capacity 1 -> value 25, rank 4, capacity 2
+Score O3@X18: value 5, rank 5, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X19: value 16, rank 3, capacity 6 -> value 26, rank 3, capacity 6
+Score O3@X2: value 44, rank 2, capacity 16 -> value 67, rank 2, capacity 16
+Score O3@X20: value 6, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O3@X21: value 4, rank 5, capacity 1 -> value 19, rank 4, capacity 2
+Score O3@X22: value 6, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Score O3@X23: value 1, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X24: value -1, rank 6, capacity 1 -> value 2, rank 4, capacity 2
+Score O3@X25: value 1, rank 5, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X26: value 26, rank 2, capacity 16 -> value 31, rank 2, capacity 16
+Score O3@X27: value 4, rank 5, capacity 1 -> value 20, rank 3, capacity 6
+Score O3@X28: value 13, rank 4, capacity 2 -> value 22, rank 3, capacity 6
+Score O3@X29: value 19, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O3@X3: value 14, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Score O3@X30: value 19, rank 3, capacity 6 -> value 47, rank 3, capacity 6
+Score O3@X32: value 7, rank 4, capacity 2 -> value 13, rank 4, capacity 2
+Score O3@X34: value 16, rank 2, capacity 16 -> value 38, rank 2, capacity 16
+Score O3@X35: value 7, rank 4, capacity 2 -> value 8, rank 4, capacity 2
+Score O3@X36: value 4, rank 5, capacity 1 -> value 32, rank 3, capacity 6
+Score O3@X37: value 2, rank 5, capacity 1 -> value 15, rank 3, capacity 6
+Score O3@X38: value 0, rank 4, capacity 2 -> value -11, rank 4, capacity 2
+Score O3@X39: value 14, rank 2, capacity 16 -> value 20, rank 2, capacity 16
+Score O3@X40: value 0, rank 7, capacity 1 -> value 0, rank 5, capacity 1
+Score O3@X41: value 4, rank 4, capacity 2 -> value 9, rank 4, capacity 2
+Score O3@X42: value -1, rank 5, capacity 1 -> value -10, rank 4, capacity 2
+Score O3@X43: value 2, rank 5, capacity 1 -> value 8, rank 4, capacity 2
+Score O3@X44: value 0, rank 5, capacity 1 -> value 5, rank 3, capacity 6
+Score O3@X45: value -1, rank 8, capacity 1 -> value -15, rank 6, capacity 1
+Score O3@X46: value 1, rank 5, capacity 1 -> value 10, rank 3, capacity 6
+Score O3@X47: value -1, rank 8, capacity 1 -> value -1, rank 6, capacity 1
+Score O3@X48: value 10, rank 4, capacity 2 -> value 16, rank 4, capacity 2
+Score O3@X49: value 19, rank 3, capacity 6 -> value 28, rank 3, capacity 6
+Score O3@X5: value 8, rank 4, capacity 2 -> value 59, rank 2, capacity 16
+Score O3@X50: value 17, rank 3, capacity 6 -> value 21, rank 3, capacity 6
+Score O3@X51: value 1, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X52: value 0, rank 5, capacity 1 -> value 5, rank 4, capacity 2
+Score O3@X53: value 4, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X54: value 1, rank 5, capacity 1 -> value 1, rank 4, capacity 2
+Score O3@X56: value 2, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X58: value 6, rank 5, capacity 1 -> value 21, rank 3, capacity 6
+Score O3@X59: value 4, rank 5, capacity 1 -> value 5, rank 5, capacity 1
+Score O3@X6: value 4, rank 2, capacity 16 -> value 16, rank 2, capacity 16
+Score O3@X60: value 26, rank 3, capacity 6 -> value 41, rank 3, capacity 6
+Score O3@X61: value 20, rank 3, capacity 6 -> value 23, rank 3, capacity 6
+Score O3@X62: value 0, rank 6, capacity 1 -> value 0, rank 5, capacity 1
+Score O3@X63: value 7, rank 3, capacity 6 -> value 18, rank 3, capacity 6
+Score O3@X64: value 1, rank 8, capacity 1 -> value 1, rank 6, capacity 1
+Score O3@X65: value 3, rank 5, capacity 1 -> value 9, rank 4, capacity 2
+Score O3@X66: value 1, rank 6, capacity 1 -> value 4, rank 4, capacity 2
+Score O3@X68: value 19, rank 3, capacity 6 -> value 22, rank 3, capacity 6
+Score O3@X69: value 2, rank 6, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X7: value 12, rank 4, capacity 2 -> value 33, rank 3, capacity 6
+Score O3@X70: value 2, rank 5, capacity 1 -> value 19, rank 3, capacity 6
+Score O3@X71: value 2, rank 5, capacity 1 -> value 7, rank 4, capacity 2
+Score O3@X72: value 23, rank 3, capacity 6 -> value 34, rank 3, capacity 6
+Score O3@X75: value 4, rank 5, capacity 1 -> value 18, rank 3, capacity 6
+Score O3@X76: value 3, rank 5, capacity 1 -> value 12, rank 4, capacity 2
+Score O3@X77: value 1, rank 5, capacity 1 -> value 3, rank 3, capacity 6
+Score O3@X78: value 2, rank 6, capacity 1 -> value 3, rank 4, capacity 2
+Score O3@X79: value 1, rank 5, capacity 1 -> value 12, rank 3, capacity 6
+Score O3@X8: value 9, rank 4, capacity 2 -> value 44, rank 3, capacity 6
+Score O3@X80: value 3, rank 5, capacity 1 -> value 8, rank 3, capacity 6
+Score O3@X81: value 1, rank 7, capacity 1 -> value -3, rank 5, capacity 1
+Score O3@X82: value 3, rank 5, capacity 1 -> value 8, rank 4, capacity 2
+Score O3@X83: value 5, rank 5, capacity 1 -> value 12, rank 4, capacity 2
+Score O3@X84: value 2, rank 5, capacity 1 -> value 6, rank 4, capacity 2
+Score O3@X85: value -9, rank 6, capacity 1 -> value -13, rank 5, capacity 1
+Score O3@X86: value 3, rank 5, capacity 1 -> value 13, rank 3, capacity 6
+Score O3@X87: value 0, rank 6, capacity 1 -> value 1, rank 5, capacity 1
+Score O3@X88: value 19, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O3@X89: value 0, rank 7, capacity 1 -> value 0, rank 5, capacity 1
+Score O3@X9: value 16, rank 4, capacity 2 -> value 25, rank 3, capacity 6
+Score O3@X90: value 0, rank 6, capacity 1 -> value 2, rank 4, capacity 2
+Score O3@X91: value 3, rank 4, capacity 2 -> value -11, rank 4, capacity 2
+Score O3@X92: value 1, rank 5, capacity 1 -> value 4, rank 4, capacity 2
+Score O3@X94: value 7, rank 3, capacity 6 -> value 11, rank 3, capacity 6
+Score O3@X95: value 7, rank 3, capacity 6 -> value 15, rank 3, capacity 6
+Score O3@X96: value 1, rank 5, capacity 1 -> value 5, rank 3, capacity 6
+Score O3@X98: value 1, rank 5, capacity 1 -> value 1, rank 3, capacity 6
+Score O3@X99: value 4, rank 4, capacity 2 -> value 3, rank 4, capacity 2
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X63
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged O1@X5:0 O1@X5:100
+
+# O1 removes its trust to X5
+Trust O1@X5: 100 -> none
+Score O1@X10: value 58, rank 2, capacity 16 -> value 6, rank 5, capacity 1
+Score O1@X100: value 19, rank 3, capacity 6 -> value 5, rank 4, capacity 2
+Score O1@X101: value 52, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X102: value 20, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O1@X103: value 34, rank 3, capacity 6 -> value 18, rank 3, capacity 6
+Score O1@X105: value 10, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O1@X106: value 1, rank 3, capacity 6 -> value 0, rank 6, capacity 1
+Score O1@X107: value 3, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X108: value 3, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O1@X109: value 50, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X11: value 49, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X110: value 26, rank 2, capacity 16 -> value 9, rank 2, capacity 16
+Score O1@X112: value 56, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X113: value 42, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O1@X114: value -3, rank 2, capacity 16 -> value 20, rank 2, capacity 16
+Score O1@X115: value 6, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O1@X116: value 16, rank 3, capacity 6 -> value 1, rank 6, capacity 1
+Score O1@X117: value 42, rank 2, capacity 16 -> value 4, rank 5, capacity 1
+Score O1@X118: value 19, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X119: value -4, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O1@X12: value 26, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X13: value 86, rank 2, capacity 16 -> value 49, rank 2, capacity 16
+Score O1@X14: value 71, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X15: value 80, rank 2, capacity 16 -> value 13, rank 4, capacity 2
+Score O1@X16: value 48, rank 3, capacity 6 -> value 12, rank 4, capacity 2
+Score O1@X17: value 70, rank 3, capacity 6 -> value 9, rank 5, capacity 1
+Score O1@X18: value 20, rank 3, capacity 6 -> value 10, rank 4, capacity 2
+Score O1@X19: value 70, rank 2, capacity 16 -> value 38, rank 2, capacity 16
+Score O1@X20: value 51, rank 2, capacity 16 -> value 9, rank 4, capacity 2
+Score O1@X21: value 55, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O1@X22: value 52, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X23: value 13, rank 2, capacity 16 -> value 2, rank 4, capacity 2
+Score O1@X24: value 6, rank 3, capacity 6 -> value -1, rank 6, capacity 1
+Score O1@X25: value 4, rank 3, capacity 6 -> value 5, rank 4, capacity 2
+Score O1@X26: value 27, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X27: value 58, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X28: value 62, rank 2, capacity 16 -> value 19, rank 3, capacity 6
+Score O1@X29: value 18, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X3: value 28, rank 3, capacity 6 -> value 23, rank 3, capacity 6
+Score O1@X30: value 116, rank 2, capacity 16 -> value 13, rank 4, capacity 2
+Score O1@X31: value 16, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X32: value 36, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O1@X33: value 70, rank 2, capacity 16 -> value 48, rank 2, capacity 16
+Score O1@X35: value 25, rank 3, capacity 6 -> value 16, rank 3, capacity 6
+Score O1@X36: value 85, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X37: value 36, rank 2, capacity 16 -> value 2, rank 5, capacity 1
+Score O1@X38: value -25, rank 3, capacity 6 -> value 4, rank 4, capacity 2
+Score O1@X4: value 123, rank 2, capacity 16 -> value 13, rank 4, capacity 2
+Score O1@X40: value 1, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X41: value 27, rank 3, capacity 6 -> value 8, rank 3, capacity 6
+Score O1@X42: value -25, rank 3, capacity 6 -> value 0, rank 4, capacity 2
+Score O1@X43: value 21, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X44: value 13, rank 2, capacity 16 -> value 0, rank 4, capacity 2
+Score O1@X45: value -38, rank 5, capacity 1 -> value -1, rank 7, capacity 1
+Score O1@X46: value 26, rank 2, capacity 16 -> value 2, rank 5, capacity 1
+Score O1@X47: value -4, rank 5, capacity 1 -> value -4, rank 7, capacity 1
+Score O1@X48: value 44, rank 3, capacity 6 -> value 24, rank 3, capacity 6
+Score O1@X49: value 47, rank 2, capacity 16 -> value 5, rank 5, capacity 1
+Score O1@X5: value 100, rank 1, capacity 40 -> value 6, rank 4, capacity 2
+Score O1@X50: value 30, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X51: value 9, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X52: value 17, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X53: value 46, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X54: value 4, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X55: value 32, rank 2, capacity 16 -> value 31, rank 2, capacity 16
+Score O1@X56: value 18, rank 3, capacity 6 -> value 2, rank 6, capacity 1
+Score O1@X58: value 53, rank 2, capacity 16 -> value 11, rank 4, capacity 2
+Score O1@X59: value 15, rank 4, capacity 2 -> value 4, rank 5, capacity 1
+Score O1@X6: value 39, rank 2, capacity 16 -> value 3, rank 4, capacity 2
+Score O1@X60: value 72, rank 2, capacity 16 -> value 11, rank 3, capacity 6
+Score O1@X61: value 60, rank 2, capacity 16 -> value 46, rank 2, capacity 16
+Score O1@X62: value 0, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O1@X63: value 38, rank 2, capacity 16 -> value 7, rank 3, capacity 6
+Score O1@X64: value 2, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O1@X65: value 24, rank 3, capacity 6 -> value 3, rank 4, capacity 2
+Score O1@X66: value 11, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X68: value 32, rank 3, capacity 6 -> value 8, rank 4, capacity 2
+Score O1@X69: value 20, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X7: value 84, rank 2, capacity 16 -> value 22, rank 3, capacity 6
+Score O1@X70: value 50, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X71: value 21, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X72: value 66, rank 3, capacity 6 -> value 19, rank 4, capacity 2
+Score O1@X73: value 19, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O1@X75: value 46, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O1@X76: value 32, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O1@X77: value 10, rank 2, capacity 16 -> value 5, rank 4, capacity 2
+Score O1@X78: value 6, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O1@X79: value 27, rank 2, capacity 16 -> value 2, rank 5, capacity 1
+Score O1@X8: value 118, rank 2, capacity 16 -> value 14, rank 3, capacity 6
+Score O1@X80: value 20, rank 2, capacity 16 -> value 6, rank 4, capacity 2
+Score O1@X81: value -11, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X82: value 22, rank 3, capacity 6 -> value 8, rank 4, capacity 2
+Score O1@X83: value 37, rank 3, capacity 6 -> value 3, rank 6, capacity 1
+Score O1@X84: value 16, rank 3, capacity 6 -> value 6, rank 4, capacity 2
+Score O1@X85: value -17, rank 4, capacity 2 -> value -2, rank 6, capacity 1
+Score O1@X86: value 34, rank 2, capacity 16 -> value 3, rank 5, capacity 1
+Score O1@X87: value 5, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O1@X88: value 35, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O1@X89: value 2, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O1@X9: value 72, rank 2, capacity 16 -> value 28, rank 3, capacity 6
+Score O1@X90: value 7, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O1@X91: value -27, rank 3, capacity 6 -> value 11, rank 3, capacity 6
+Score O1@X92: value 10, rank 3, capacity 6 -> value 2, rank 4, capacity 2
+Score O1@X93: value 16, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O1@X94: value 30, rank 2, capacity 16 -> value 19, rank 2, capacity 16
+Score O1@X95: value 20, rank 3, capacity 6 -> value -15, rank 5, capacity 1
+Score O1@X96: value 14, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X97: value 8, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O1@X98: value 4, rank 2, capacity 16 -> value 1, rank 5, capacity 1
+Score O1@X99: value 9, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O3@X0: value 193, rank 2, capacity 16 -> value 134, rank 2, capacity 16
+Score O3@X1: value 156, rank 2, capacity 16 -> value 120, rank 2, capacity 16
+Score O3@X10: value 23, rank 3, capacity 6 -> value 5, rank 5, capacity 1
+Score O3@X100: value 7, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X101: value 20, rank 4, capacity 2 -> value 4, rank 6, capacity 1
+Score O3@X102: value 7, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X105: value 3, rank 5, capacity 1 -> value 1, rank 6, capacity 1
+Score O3@X106: value 0, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X107: value 1, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X108: value 1, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X109: value 20, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X11: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X110: value 9, rank 3, capacity 6 -> value 3, rank 3, capacity 6
+Score O3@X112: value 22, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X113: value 48, rank 2, capacity 16 -> value 47, rank 2, capacity 16
+Score O3@X114: value -2, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X115: value 2, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X116: value 6, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O3@X117: value 17, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X118: value 8, rank 3, capacity 6 -> value 4, rank 3, capacity 6
+Score O3@X119: value -2, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X12: value 9, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X13: value 65, rank 2, capacity 16 -> value 59, rank 2, capacity 16
+Score O3@X14: value 28, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X15: value 32, rank 3, capacity 6 -> value 7, rank 5, capacity 1
+Score O3@X16: value 17, rank 4, capacity 2 -> value 6, rank 5, capacity 1
+Score O3@X17: value 25, rank 4, capacity 2 -> value 7, rank 5, capacity 1
+Score O3@X18: value 7, rank 4, capacity 2 -> value 5, rank 5, capacity 1
+Score O3@X19: value 26, rank 3, capacity 6 -> value 16, rank 3, capacity 6
+Score O3@X2: value 67, rank 2, capacity 16 -> value 44, rank 2, capacity 16
+Score O3@X20: value 20, rank 3, capacity 6 -> value 6, rank 5, capacity 1
+Score O3@X21: value 19, rank 4, capacity 2 -> value 4, rank 5, capacity 1
+Score O3@X22: value 21, rank 3, capacity 6 -> value 6, rank 3, capacity 6
+Score O3@X23: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X24: value 2, rank 4, capacity 2 -> value -1, rank 6, capacity 1
+Score O3@X25: value 1, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X26: value 31, rank 2, capacity 16 -> value 26, rank 2, capacity 16
+Score O3@X27: value 20, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X28: value 22, rank 3, capacity 6 -> value 13, rank 4, capacity 2
+Score O3@X29: value 17, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X3: value 9, rank 4, capacity 2 -> value 14, rank 4, capacity 2
+Score O3@X30: value 47, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X32: value 13, rank 4, capacity 2 -> value 7, rank 4, capacity 2
+Score O3@X34: value 38, rank 2, capacity 16 -> value 16, rank 2, capacity 16
+Score O3@X35: value 8, rank 4, capacity 2 -> value 7, rank 4, capacity 2
+Score O3@X36: value 32, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X37: value 15, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X38: value -11, rank 4, capacity 2 -> value 0, rank 4, capacity 2
+Score O3@X39: value 20, rank 2, capacity 16 -> value 14, rank 2, capacity 16
+Score O3@X40: value 0, rank 5, capacity 1 -> value 0, rank 7, capacity 1
+Score O3@X41: value 9, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Score O3@X42: value -10, rank 4, capacity 2 -> value -1, rank 5, capacity 1
+Score O3@X43: value 8, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X44: value 5, rank 3, capacity 6 -> value 0, rank 5, capacity 1
+Score O3@X45: value -15, rank 6, capacity 1 -> value -1, rank 8, capacity 1
+Score O3@X46: value 10, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X47: value -1, rank 6, capacity 1 -> value -1, rank 8, capacity 1
+Score O3@X48: value 16, rank 4, capacity 2 -> value 10, rank 4, capacity 2
+Score O3@X49: value 28, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X5: value 59, rank 2, capacity 16 -> value 8, rank 4, capacity 2
+Score O3@X50: value 21, rank 3, capacity 6 -> value 17, rank 3, capacity 6
+Score O3@X51: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X52: value 5, rank 4, capacity 2 -> value 0, rank 5, capacity 1
+Score O3@X53: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X54: value 1, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X56: value 7, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X58: value 21, rank 3, capacity 6 -> value 6, rank 5, capacity 1
+Score O3@X59: value 5, rank 5, capacity 1 -> value 4, rank 5, capacity 1
+Score O3@X6: value 16, rank 2, capacity 16 -> value 4, rank 2, capacity 16
+Score O3@X60: value 41, rank 3, capacity 6 -> value 26, rank 3, capacity 6
+Score O3@X61: value 23, rank 3, capacity 6 -> value 20, rank 3, capacity 6
+Score O3@X62: value 0, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X63: value 18, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X64: value 1, rank 6, capacity 1 -> value 1, rank 8, capacity 1
+Score O3@X65: value 9, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X66: value 4, rank 4, capacity 2 -> value 1, rank 6, capacity 1
+Score O3@X68: value 22, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X69: value 7, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X7: value 33, rank 3, capacity 6 -> value 12, rank 4, capacity 2
+Score O3@X70: value 19, rank 3, capacity 6 -> value 2, rank 5, capacity 1
+Score O3@X71: value 7, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X72: value 34, rank 3, capacity 6 -> value 23, rank 3, capacity 6
+Score O3@X75: value 18, rank 3, capacity 6 -> value 4, rank 5, capacity 1
+Score O3@X76: value 12, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X77: value 3, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X78: value 3, rank 4, capacity 2 -> value 2, rank 6, capacity 1
+Score O3@X79: value 12, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X8: value 44, rank 3, capacity 6 -> value 9, rank 4, capacity 2
+Score O3@X80: value 8, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X81: value -3, rank 5, capacity 1 -> value 1, rank 7, capacity 1
+Score O3@X82: value 8, rank 4, capacity 2 -> value 3, rank 5, capacity 1
+Score O3@X83: value 12, rank 4, capacity 2 -> value 5, rank 5, capacity 1
+Score O3@X84: value 6, rank 4, capacity 2 -> value 2, rank 5, capacity 1
+Score O3@X85: value -13, rank 5, capacity 1 -> value -9, rank 6, capacity 1
+Score O3@X86: value 13, rank 3, capacity 6 -> value 3, rank 5, capacity 1
+Score O3@X87: value 1, rank 5, capacity 1 -> value 0, rank 6, capacity 1
+Score O3@X88: value 24, rank 3, capacity 6 -> value 19, rank 3, capacity 6
+Score O3@X89: value 0, rank 5, capacity 1 -> value 0, rank 7, capacity 1
+Score O3@X9: value 25, rank 3, capacity 6 -> value 16, rank 4, capacity 2
+Score O3@X90: value 2, rank 4, capacity 2 -> value 0, rank 6, capacity 1
+Score O3@X91: value -11, rank 4, capacity 2 -> value 3, rank 4, capacity 2
+Score O3@X92: value 4, rank 4, capacity 2 -> value 1, rank 5, capacity 1
+Score O3@X94: value 11, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X95: value 15, rank 3, capacity 6 -> value 7, rank 3, capacity 6
+Score O3@X96: value 5, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X98: value 1, rank 3, capacity 6 -> value 1, rank 5, capacity 1
+Score O3@X99: value 3, rank 4, capacity 2 -> value 4, rank 4, capacity 2
+Command ScoresChanged X51
+Command ScoresChanged X85
+Command ScoresChanged X32
+Command ScoresChanged X61
+Command ScoresChanged X70
+Command ScoresChanged X5
+Command ScoresChanged X91
+Command ScoresChanged X78
+Command ScoresChanged X109
+Command ScoresChanged X80
+Command ScoresChanged X103
+Command ScoresChanged X89
+Command ScoresChanged X2
+Command ScoresChanged X83
+Command ScoresChanged X6
+Command ScoresChanged X30
+Command ScoresChanged X37
+Command ScoresChanged X60
+Command ScoresChanged X34
+Command ScoresChanged X98
+Command ScoresChanged X26
+Command ScoresChanged X93
+Command ScoresChanged X9
+Command ScoresChanged X107
+Command ScoresChanged X56
+Command ScoresChanged X73
+Command ScoresChanged X101
+Command ScoresChanged X62
+Command ScoresChanged X16
+Command ScoresChanged X86
+Command ScoresChanged X3
+Command ScoresChanged X13
+Command ScoresChanged X55
+Command ScoresChanged X43
+Command ScoresChanged X42
+Command ScoresChanged X12
+Command ScoresChanged X11
+Command ScoresChanged X29
+Command ScoresChanged X44
+Command ScoresChanged X96
+Command ScoresChanged X84
+Command ScoresChanged X71
+Command ScoresChanged X115
+Command ScoresChanged X24
+Command ScoresChanged X21
+Command ScoresChanged X47
+Command ScoresChanged X18
+Command ScoresChanged X118
+Command ScoresChanged X88
+Command ScoresChanged X4
+Command ScoresChanged X52
+Command ScoresChanged X79
+Command ScoresChanged X106
+Command ScoresChanged X99
+Command ScoresChanged X38
+Command ScoresChanged X97
+Command ScoresChanged X40
+Command ScoresChanged X27
+Command ScoresChanged X54
+Command ScoresChanged X72
+Command ScoresChanged X116
+Command ScoresChanged X69
+Command ScoresChanged X66
+Command ScoresChanged X48
+Command ScoresChanged X64
+Command ScoresChanged X53
+Command ScoresChanged X50
+Command ScoresChanged X65
+Command ScoresChanged X15
+Command ScoresChanged X68
+Command ScoresChanged X17
+Command ScoresChanged X75
+Command ScoresChanged X94
+Command ScoresChanged X7
+Command ScoresChanged X63
+Command ScoresChanged X76
+Command ScoresChanged X100
+Command ScoresChanged X110
+Command ScoresChanged X92
+Command ScoresChanged X59
+Command ScoresChanged X31
+Command ScoresChanged X35
+Command ScoresChanged X105
+Command ScoresChanged X10
+Command ScoresChanged X19
+Command ScoresChanged X1
+Command ScoresChanged X81
+Command ScoresChanged X8
+Command ScoresChanged X113
+Command ScoresChanged X39
+Command ScoresChanged X36
+Command ScoresChanged X20
+Command ScoresChanged X25
+Command ScoresChanged X95
+Command ScoresChanged X77
+Command ScoresChanged X114
+Command ScoresChanged X46
+Command ScoresChanged X45
+Command ScoresChanged X23
+Command ScoresChanged X119
+Command ScoresChanged X117
+Command ScoresChanged X87
+Command ScoresChanged X0
+Command ScoresChanged X58
+Command ScoresChanged X33
+Command ScoresChanged X49
+Command ScoresChanged X14
+Command ScoresChanged X28
+Command ScoresChanged X22
+Command ScoresChanged X41
+Command ScoresChanged X112
+Command ScoresChanged X102
+Command ScoresChanged X90
+Command ScoresChanged X82
+Command ScoresChanged X108
+Command TrustChanged O1@X5:100 none
+
