@@ -766,14 +766,12 @@ public final class IdentityDownloaderSlow implements
 				mDownloadSchedulerThread.triggerExecution(QUEUE_BATCHING_DELAY_MS);
 			} finally {
 				assert(getRunningDownloadCount() <= getMaxRunningDownloadCount());
-				// TODO: Performance: Remove this after it has not failed for some time.
-				// FIXME: This will fail because onSuccess() removes the download from mDownloads
-				// *after* it calls deleteEditionHintsAndCommit(), and the two actions don't happen
-				// in a single synchronization block. It may be tempting to just remove this
-				// assert(), also because getQueue() is a large query - but onSuccess() won't call
-				// deleteEditionHintsAndCommit() anymore soon (see the FIXME in onSuccess()) - maybe
-				// that will resolve this problem?
-				assert(getRunningDownloadCount() <= getQueue().size());
+				// There is intentionally no assert(getRunningDownloadCount() <= getQueue().size()):
+				// A running download can legitimately have no hint in the queue anymore, so the
+				// number of running downloads can exceed the queue size: onNewEditionImported()
+				// deletes the hints of an edition which a different IdentityDownloader imported
+				// meanwhile, and it does not cancel our download of it (see the comment there).
+				// The assert() used to fail in practice. (Also getQueue() is an expensive query.)
 				
 				if(logMINOR) Logger.minor(this, "run() finished.");
 			}
@@ -1174,25 +1172,22 @@ public final class IdentityDownloaderSlow implements
 	}
 
 	private void dequeueNotDownloadableEdition(FreenetURI uri, FetchException e) {
+		// deleteEditionHints() only deletes the hints for exactly the failed edition here, not
+		// the ones below it: Those are deleted only if a download succeeded, as having acquired
+		// a certain edition means we need not try downloading any of them below it. Since this
+		// download failed we haven't acquired an edition and thus *must* try the ones below it.
+		// There can be more than one hint for the failed edition: Multiple sources can each give
+		// a hint for the same edition of the target, see the class-level JavaDoc. All of them
+		// are bogus, so all are deleted.
+		// There can also be no hint anymore, see the JavaDoc of the return value of
+		// deleteEditionHints().
+		// (Thus there is no assert(deletedHints <= 1) anymore, it used to fail with 2.)
 		int deletedHints = deleteEditionHintsAndCommit(uri, false, e);
-		// Asserting deletedHints to be not more than 1 ensures the above function did not wrongly
-		// hit its codepath for deleting all hints below the given edition.
-		// That codepath is meant to only be executed when the download succeeded:
-		// Having downloaded a certain edition means we need not try downloading any of them below
-		// it because they're outdated.
-		// But since our download attempt failed we haven't acquired an edition and thus *must* try
-		// the ones below it.
-		// FIXME: In my test runs the assert failed with deletedHints == 2.
-		// This is likely because the reasoning behind the assert is wrong:
-		// I think there can be multiple EditionHint objects stored for the same edition because
-		// multiple different remote Identitys may each provide a hint for the same target Identity.
-		// That is necessary because the hint providers each may have a different trustworthiness
-		// and thus different download priority for their hints.
-		// I don't have time to look up the storage logic behind that now, do check it and if yes
-		// replace the assert & documentation with proper ones.
-		assert(deletedHints == 1
-		    || deletedHints == 0 /* See Javadoc of the deleteEditionHints() return value. */)
-		    : "deletedHints is: " + deletedHints;
+		
+		if(logMINOR) {
+			Logger.minor(this, "dequeueNotDownloadableEdition(): Deleted " + deletedHints
+				+ " hints for: " + uri);
+		}
 	}
 
 	/** @see #deleteEditionHints(FreenetURI, boolean, FetchException) */
@@ -1291,23 +1286,21 @@ public final class IdentityDownloaderSlow implements
 			h.deleteWithoutCommit();
 			++deleted;
 		}
-		// FIXME: Fails being 0, when called from onSuccess(), with
-		// downloadSucceeded == true, failureReason == null.
-		// The most likely explanation is that our caller onSuccess() was already running
-		// for the affected edition while the IdentityFileProcessor thread concurrently
-		// started to import a XML which resulted in the deletion of the hint(s) via
-		// e.g. storeNewEditionHintCommandWithoutCommit() or
-		// storeAbortFetchCommandWithoutCommit().
-		// The proper fix is to remove the assert and to replace it with
+		// There is intentionally no assert(deleted >= 1) here, 0 is a legitimate result:
+		// - onNewEditionImported() is called for *every* imported edition, also for those which
+		//   we did not download from a hint: Editions downloaded by the IdentityDownloaderFast,
+		//   editions of OwnIdentitys, editions of which the XMLTransformer marks the parsing as
+		//   failed, and editions which are imported again. Such an assert() made every one of
+		//   those imports fail and be rolled back if assertions were enabled.
+		// - dequeueNotDownloadableEdition(): The hints of the failed download may have been
+		//   deleted while it was running, e.g. by storeAbortFetchCommandWithoutCommit() if the
+		//   source or the target of the hint was distrusted, by
+		//   storeNewEditionHintCommandWithoutCommit() if the source published a newer hint, or by
+		//   onNewEditionImported() if a different IdentityDownloader fetched the same edition.
+		// That the stored hints are eligible is checked instead by the assert()s in the download
+		// scheduler loop of run(), for example:
 		//     assert(h.getEdition() > h.getTargetIdentity().getLastFetchedEdition());
-		// in the download scheduler loop so we have some level of checking if the stored
-		// hints are eligible.
-		// However for that assert to not fail the implementation of onNewEditionImported()
-		// needs to be done first to ensure that hints are always deleted once they become
-		// obsolete. Specifically we currently don't delete them if the
-		// IdentityDownloaderFast fetches an edition.
-		assert(deleted >= 1) : "deleted is: " + deleted;
-		
+
 		if(logMINOR)
 			Logger.minor(this, "deleteEditionHints() finished, deleted hints: " + deleted);
 		return deleted;
