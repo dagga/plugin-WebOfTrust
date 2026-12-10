@@ -1313,14 +1313,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// (Calling markForRefetch() again instead of manually correcting the FetchState
 			// will refetch one more edition than necessary, though that doesn't hurt because
 			// very few Identitys will be affected.)
-			// markForRefetch() demands that the IdentityDownloader is notified. That is not
-			// necessary here, and not possible as the IdentityDownloaders aren't started yet,
-			// they build their state from the database at start(): IdentityDownloaderFast.start()
-			// deletes all its commands of the previous session and schedules the download of all
-			// OwnIdentitys and their trustees, so if it downloads the Identity it will start at
-			// the new getNextEditionToFetch(). IdentityDownloaderSlow only downloads editions for
-			// which it has an EditionHint, and it could only create them from
-			// Trust.getTrusteeEdition(), which is unknown (-1) for all Trusts after this upgrade.
+			// markForRefetch() demands that the IdentityDownloader is notified, i.e. that
+			// IdentityDownloader.storeRefetchCommandWithoutCommit() is called. That is not
+			// necessary here, and would have no effect, as the IdentityDownloaders aren't started
+			// yet and build their state from the database at start():
+			// - IdentityDownloaderFast.start() deletes all its commands of the previous session,
+			//   which would include the refetch command, and schedules the download of all
+			//   OwnIdentitys and their direct trustees at their getNextEditionToFetch(). So if it
+			//   downloads the Identity it starts at the decreased edition.
+			// - IdentityDownloaderSlow only downloads editions for which it has an EditionHint.
+			//   Its refetch command would only create them from Trust.getTrusteeEdition(), which
+			//   is unknown (-1) for all Trusts after this upgrade. It accepts the hints of the
+			//   trust lists downloaded after the upgrade for every edition above the decreased
+			//   getLastFetchedEdition(), so the Identity is downloaded again once one of its
+			//   trusters publishes a new trust list.
+			// tnr.DatabaseUpgradeFromFormat7Test.testParsingFailedIdentityIsRefetched() tests both.
 			Logger.normal(this, "Calling markForRefetch() upon: " + i);
 			i.markForRefetch();
 			i.storeWithoutCommit();

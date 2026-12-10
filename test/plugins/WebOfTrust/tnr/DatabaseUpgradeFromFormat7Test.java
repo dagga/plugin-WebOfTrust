@@ -28,10 +28,13 @@ import com.db4o.ext.StoredClass;
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.AbstractDatabaseFileNodeTest;
 import plugins.WebOfTrust.Identity;
+import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
 import plugins.WebOfTrust.tnr.dbfixture.Format7FixtureGenerator;
 
@@ -330,6 +333,57 @@ public final class DatabaseUpgradeFromFormat7Test extends AbstractDatabaseFileNo
 		assertNoErrorLogged();
 
 		unloadWoTAndReopenDatabase().terminate();
+	}
+
+	/**
+	 * Edition 2 of M1 failed parsing. The upgrade calls Identity.markForRefetch() upon M1 without
+	 * notifying the IdentityDownloaders, see WebOfTrust.upgradeDatabaseFormatVersion7(): They
+	 * are not started yet and build their state from the database at start(). So they must
+	 * download it again from the decreased edition nevertheless:
+	 * - M1 is trusted directly by the OwnIdentity O, so the IdentityDownloaderFast downloads it
+	 *   from its {@link Identity#getNextEditionToFetch()} on. selfTest() checks that.
+	 * - The IdentityDownloaderSlow accepts the EditionHints of trust lists downloaded after the
+	 *   upgrade for every edition above the decreased {@link Identity#getLastFetchedEdition()}.
+	 *   Without markForRefetch() the hint for edition 1 would be ignored as edition 2 was
+	 *   fetched already. */
+	@Test public void testParsingFailedIdentityIsRefetched() throws Exception {
+		WebOfTrust wot = loadWoTWithFixture(FIXTURE_BUILD0021);
+		IdentityDownloaderController downloaders = wot.getIdentityDownloaderController();
+		synchronized(wot) {
+		synchronized(downloaders) {
+			Identity m1 = wot.getIdentityByURI(Keys.REQUEST_M1);
+			assertEquals(FetchState.NotFetched, m1.getCurrentEditionFetchState());
+			assertEquals(0, m1.getLastFetchedEdition());
+			assertEquals(1, m1.getNextEditionToFetch());
+			assertTrue(downloaders.selfTest(m1));
+		}}
+		
+		// S has a capacity of 40, so it may give hints. The hint for edition 0 is not stored as
+		// that edition was fetched, the one for edition 1 is.
+		int stored = storedHints(wot);
+		new IdentityXml("S", true).trust(Keys.REQUEST_M1, 0, 100, "").importAs(wot,
+			Keys.REQUEST_S, 4);
+		assertEquals(stored, storedHints(wot));
+		new IdentityXml("S", true).trust(Keys.REQUEST_M1, 1, 100, "").importAs(wot,
+			Keys.REQUEST_S, 5);
+		// Counts the stored hints, not the queued ones: The IdentityDownloaderSlow may already
+		// have tried to download it, which fails in this network of a single node.
+		assertEquals(stored + 1, storedHints(wot));
+		
+		assertTrue(wot.verifyDatabaseIntegrity());
+		assertTrue(wot.verifyAndCorrectStoredScores());
+		assertNoErrorLogged();
+	}
+
+	/** @return The number of {@link EditionHint}s which the IdentityDownloaderSlow has stored
+	 *  in this session. */
+	private static int storedHints(WebOfTrust wot) {
+		IdentityDownloaderController downloaders = wot.getIdentityDownloaderController();
+		synchronized(wot) {
+		synchronized(downloaders) {
+			return downloaders.getIdentityDownloaderSlow().new IdentityDownloaderSlowStatistics()
+				.mTotalQueuedDownloadsInSession;
+		}}
 	}
 
 	/** Uses the public API to modify the identities, trusts and puzzles of all kinds which the
