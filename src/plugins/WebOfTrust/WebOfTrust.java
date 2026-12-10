@@ -253,13 +253,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	@Override
 	public void runPlugin(PluginRespirator myPR) {
 		try {
-			// FIXME: When you remove this also remove the code in .travis.yml which disables unit
-			// tests for this branch. Use git blame to locate it, it was added by the same commit as
-			// this comment.
-			if(true) throw new UnsupportedOperationException(
-			    "The code of this branch is not finished yet, please do not use it: "
-			  + "It will *gradually* change the scheme of the database, and having databases of "
-			  + "half-finished changes in the wild will make debugging difficult.");
+			// This used to throw unconditionally to prevent half-finished database formats from
+			// getting into the wild. Databases of older formats are now protected by
+			// OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION in openDatabase() instead, which allows
+			// the multi-node unit tests to load the plugin.
 			
 			Logger.normal(this, "Web Of Trust plugin version " + Version.getMarketingVersion() + " starting up...");
 			
