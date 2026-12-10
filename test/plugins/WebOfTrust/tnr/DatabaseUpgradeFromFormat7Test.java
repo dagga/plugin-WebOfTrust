@@ -174,20 +174,8 @@ public final class DatabaseUpgradeFromFormat7Test extends AbstractDatabaseFileNo
 	}
 
 	private void assertNoErrorLogged() throws Exception {
-		assertNoErrorLogged(false);
-	}
-
-	/** @param ignoreSeeds Ignore errors which mention a seed identity, see the caller. */
-	private void assertNoErrorLogged(boolean ignoreSeeds) throws Exception {
-		Set<String> seeds = getSeedIDs();
 		List<String> errors = new ArrayList<String>();
-		next: for(String e : mErrors.takeMessages()) {
-			if(ignoreSeeds) {
-				for(String seed : seeds) {
-					if(e.contains(seed))
-						continue next;
-				}
-			}
+		for(String e : mErrors.takeMessages()) {
 			if(e.contains(WRONG_FETCHER_STATE_ERROR) || e.startsWith("WebOfTrust: ")
 					|| e.startsWith("IdentityDownloader"))
 				errors.add(e);
@@ -294,13 +282,7 @@ public final class DatabaseUpgradeFromFormat7Test extends AbstractDatabaseFileNo
 		WebOfTrust wot = loadWoTWithFixture(FIXTURE_BUILD0021);
 
 		mutate(wot);
-		// The OwnIdentity G created by mutate() trusts the seed identities, which the node
-		// created. On the code of this branch that causes errors about the seeds which have
-		// nothing to do with the upgrade, so ignore them: Creating an OwnIdentity in a node
-		// logs "Correcting wrong IdentityFetcher shouldFetch state" for every seed, as
-		// getShouldFetchState() is checked during the Score computation, see the FIXMEs at
-		// IdentityDownloaderController.getShouldFetchState().
-		assertNoErrorLogged(true);
+		assertNoErrorLogged();
 		assertTrue(wot.verifyDatabaseIntegrity());
 		assertTrue(wot.verifyAndCorrectStoredScores());
 		GoldenFiles.assertMatches(GOLDEN_DUMP_AFTER_MUTATIONS, dump(wot));
