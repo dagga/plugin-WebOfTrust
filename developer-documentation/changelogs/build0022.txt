@@ -50,8 +50,12 @@ format version 8, see the changelog entry below. The upgrade is one-way:
 older WoT builds, including build0021 which is the one shipped with
 Freenet, refuse to load the upgraded database with the error "The
 format of your WoT database is newer than the WoT plugin you tried to
-load". If you want to be able to go back to the regular WoT you MUST
-backup the WebOfTrust directory before loading this build.
+load". Before upgrading, WoT copies the database file to
+"WebOfTrust.db4o.backup-format7" in the WebOfTrust directory. To go
+back to build0021, unload WoT, replace "WebOfTrust.db4o" with that copy
+and load build0021. Everything which happened after the upgrade is lost
+then. Making your own backup of the WebOfTrust directory before loading
+this build is still a good idea.
 
 Outlook:
 - Downloading a small random subset of the identities which are not
@@ -187,24 +191,48 @@ CHANGELOG - prefixed with the bugtracker issue number
   commands of the legacy IdentityFetcher need a new database format.
   The upgrade happens automatically on the first start of this build.
 
-  This upgrade is one-way, see the WARNING in the summary: make a backup
-  of the WebOfTrust directory first.
+  This upgrade is one-way, see the WARNING in the summary. Before it
+  writes anything to the database, WoT copies the database file to
+  "WebOfTrust.db4o.backup-format7" next to it, flushes the copy to the
+  disk and compares it with the original. An existing file of that name
+  is never overwritten, "-2", "-3", ... up to "-10" is appended instead,
+  e.g. if a previous attempt to upgrade failed. If the copy cannot be
+  made, e.g. because the disk is full or the directory is not writable,
+  WoT refuses to load with an error message and the database is not
+  changed. To go back to build0021: unload WoT, replace
+  "WebOfTrust.db4o" with the backup and load build0021. After a
+  successful upgrade you can delete the backup to save disk space, it is
+  as large as the database.
 
   Existing databases do not contain any edition hints: build0021 only
   stored the highest hint per identity, not which truster gave it, and
-  these cannot be trusted (see issue 0006470). So after the upgrade
-  IdentityDownloaderSlow has nothing to download until trusted
-  identities publish new trust lists.
+  these cannot be trusted (see issue 0006470). So the upgrade does not
+  create any edition hints, and does not re-download anything:
+  - All identities, trust values and scores are kept as they are.
+  - The identities which an own identity trusts directly, the seed
+    identities included, and the own identities themselves are updated
+    right away as before, by USK subscriptions of
+    IdentityDownloaderFast.
+  - The other identities stay at the edition the database knew until
+    one of their trusters publishes a new trust list which WoT
+    downloads: then IdentityDownloaderSlow downloads their new edition.
+    Every identity re-inserts its trust list at least every 3 days, so
+    updates arrive with a delay of up to about 3 days per hop away from
+    the directly trusted identities. Re-downloading everything instead
+    would have caused a burst of downloads of all identities on every
+    upgraded node at the same time.
+  Non-own identities whose newest edition could not be parsed are set
+  back to "not downloaded" at the edition before, to fix the leftovers
+  of an old bug of the refetch code: the edition before is downloaded
+  again when they are downloaded next.
+  Own identities get their creation date as the date when they were last
+  downloaded, which build0021 left at 1970. Deleting such an own
+  identity would otherwise fail, as it now keeps that date.
 
-  TODO before release: Describe the chosen way to bootstrap the edition
-  hints after the upgrade:
-  - either no bootstrap: the WoT updates itself as the trusted
-    identities re-insert their trust lists (at least every 3 days per
-    hop), without a burst of downloads;
-  - or re-download all identities once after the upgrade, which causes
-    a burst of downloads on every upgraded node.
-  Also state whether the plugin copies the database before upgrading,
-  and that the database is defragmented after the upgrade.
+  The upgrade schedules a defragmentation of the database, which runs
+  at the second start of this build. It removes the space of the deleted
+  commands of the legacy IdentityFetcher. So the second start can take
+  longer than usual, like the first one, which does the upgrade.
 
 - 0007021: [Performance] Statistics page: Add graphs of download speed
            (xor)
