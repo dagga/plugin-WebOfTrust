@@ -983,7 +983,7 @@ public final class IdentityDownloaderFast implements
 		// make the USK code aware of that. There is no need to do so in this class:
 		// The IdentityDownloaderSlow by contract of the interface will have to store an EditionHint
 		// for the edition of the newIdentity in its implementation of this callback.
-		// FIXME: Ensure it really does that.
+		// It does so, see IdentityDownloaderFastTest.testRestoreOwnIdentity().
 		if(!mDownloads.containsKey(newIdentity.getID())) {
 			new StartDownloadCommand(mWoT, newIdentity).storeWithoutCommit();
 			mDownloadSchedulerThread.triggerExecution();
@@ -1424,7 +1424,14 @@ public final class IdentityDownloaderFast implements
 		USKRetriever existingDownload = mDownloads.get(i.getID());
 		
 		// Check whether we were called due to Identity.markForRefetch().
-		// FIXME: The way we detect this is rather fragile guesswork -> write unit tests for it.
+		// The way we detect this is guesswork, see the tests for it at
+		// IdentityDownloaderFastTest.testMarkForRefetch*().
+		// It also restarts the download of an Identity which was never fetched if a second
+		// StartDownloadCommand was stored for another reason, see
+		// IdentityDownloaderFastTest.testDistrustAndRetrustBeforeSchedulerRuns(). That is
+		// harmless, the download is restarted at the same edition.
+		// TODO: Code quality: Introduce a separate IdentityDownloader callback for
+		// markForRefetch(), IdentityDownloaderSlow needs one as well.
 		if(existingDownload != null) {
 			if(i.getCurrentEditionFetchState() == FetchState.NotFetched) {
 				// markForRefetch() was called to request that an edition of the Identity which we
