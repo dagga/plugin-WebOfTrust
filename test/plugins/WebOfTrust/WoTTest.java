@@ -1250,7 +1250,73 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		  replacementNonOwnIdentity.getLastChangeDate());
 		assertEquals(new Date(0), replacementNonOwnIdentity.getLastFetchedDate());
 	}
-	
+
+	/**
+	 * Test for {@link WebOfTrust#deleteOwnIdentity(String)}:
+	 * - The identity had been fetched as a non-own Identity, then
+	 *   {@link WebOfTrust#restoreOwnIdentity(FreenetURI)} was used upon it with an edition which
+	 *   was not fetched yet. The restore keeps the {@link Identity#getLastFetchedDate()} of the
+	 *   non-own Identity (see {@link #testRestoreOwnIdentity_NewEdition()}).
+	 * - Then deleteOwnIdentity() is called before the restore completed.
+	 * - Then the identity is restored again with a lower edition.
+	 *
+	 * deleteOwnIdentity() used to assert that the last fetched date of an OwnIdentity whose
+	 * restore is in progress is new Date(0), which isn't true in this case. */
+	public void testDeleteOwnIdentity_UnfetchedRestoreOfFetchedIdentity()
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       InterruptedException {
+
+		final Identity oldNonOwnIdentity = new Identity(mWoT, requestUriO, "TestNickname", true);
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
+		oldNonOwnIdentity.onFetchedAndParsedSuccessfully(3);
+		oldNonOwnIdentity.storeAndCommit();
+		final Date fetchedDate = oldNonOwnIdentity.getLastFetchedDate();
+
+		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(7));
+		final OwnIdentity restoredOwnIdentity = mWoT.getOwnIdentityByURI(insertUriO);
+		assertTrue(restoredOwnIdentity.isRestoreInProgress());
+		assertEquals(7, restoredOwnIdentity.getNextEditionToFetch());
+		assertEquals(fetchedDate, restoredOwnIdentity.getLastFetchedDate());
+
+		// Make Dates distinct so we can test for mixups
+		waitUntilCurrentTimeUTCIsAfter(restoredOwnIdentity.getLastInsertDate());
+		restoredOwnIdentity.updated();
+		restoredOwnIdentity.storeAndCommit();
+		waitUntilCurrentTimeUTCIsAfter(restoredOwnIdentity.getLastChangeDate());
+		final Date beforeDeletion = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeDeletion);
+
+		mWoT.deleteOwnIdentity(restoredOwnIdentity.getID());
+
+		flushCaches();
+		final Identity replacementNonOwnIdentity = mWoT.getIdentityByURI(requestUriO);
+		assertFalse(replacementNonOwnIdentity instanceof OwnIdentity);
+
+		// Same as testDeleteOwnIdentity_Unfetched(): The edition of the unfinished restore is
+		// only kept as hint.
+		assertEquals(0, replacementNonOwnIdentity.getNextEditionToFetch());
+		assertEquals(7, replacementNonOwnIdentity.getLatestEditionHint());
+		assertEquals(FetchState.NotFetched, replacementNonOwnIdentity.getCurrentEditionFetchState());
+
+		assertEquals(restoredOwnIdentity.getCreationDate(),
+		  replacementNonOwnIdentity.getCreationDate());
+		assertEquals(restoredOwnIdentity.getLastChangeDate(),
+		  replacementNonOwnIdentity.getLastChangeDate());
+		// The identity *was* fetched at that Date, so like restoreOwnIdentity() the deletion must
+		// keep it instead of resetting it to "never fetched".
+		assertEquals(fetchedDate, replacementNonOwnIdentity.getLastFetchedDate());
+
+		// Restoring again with a lower edition must be possible.
+		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(2));
+		flushCaches();
+		final OwnIdentity restoredAgain = mWoT.getOwnIdentityByURI(insertUriO);
+		assertTrue(restoredAgain.isRestoreInProgress());
+		assertEquals(2, restoredAgain.getNextEditionToFetch());
+		assertEquals(7, restoredAgain.getLatestEditionHint());
+		assertEquals(fetchedDate, restoredAgain.getLastFetchedDate());
+		assertEquals(oldNonOwnIdentity.getCreationDate(), restoredAgain.getCreationDate());
+	}
+
 	/**
 	 * Test for {@link restoreOwnIdentity}:
 	 * - The identity to delete does not exist. Deleting should fail.
