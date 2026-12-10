@@ -1313,14 +1313,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// (Calling markForRefetch() again instead of manually correcting the FetchState
 			// will refetch one more edition than necessary, though that doesn't hurt because
 			// very few Identitys will be affected.)
-			// markForRefetch() demands that the IdentityDownloader is notified. That is not
-			// necessary here, and not possible as the IdentityDownloaders aren't started yet,
-			// they build their state from the database at start(): IdentityDownloaderFast.start()
-			// deletes all its commands of the previous session and schedules the download of all
-			// OwnIdentitys and their trustees, so if it downloads the Identity it will start at
-			// the new getNextEditionToFetch(). IdentityDownloaderSlow only downloads editions for
-			// which it has an EditionHint, and it could only create them from
-			// Trust.getTrusteeEdition(), which is unknown (-1) for all Trusts after this upgrade.
+			// markForRefetch() demands that the IdentityDownloader is notified, i.e. that
+			// IdentityDownloader.storeRefetchCommandWithoutCommit() is called. That is not
+			// necessary here, and would have no effect, as the IdentityDownloaders aren't started
+			// yet and build their state from the database at start():
+			// - IdentityDownloaderFast.start() deletes all its commands of the previous session,
+			//   which would include the refetch command, and schedules the download of all
+			//   OwnIdentitys and their direct trustees at their getNextEditionToFetch(). So if it
+			//   downloads the Identity it starts at the decreased edition.
+			// - IdentityDownloaderSlow only downloads editions for which it has an EditionHint.
+			//   Its refetch command would only create them from Trust.getTrusteeEdition(), which
+			//   is unknown (-1) for all Trusts after this upgrade. It accepts the hints of the
+			//   trust lists downloaded after the upgrade for every edition above the decreased
+			//   getLastFetchedEdition(), so the Identity is downloaded again once one of its
+			//   trusters publishes a new trust list.
+			// tnr.DatabaseUpgradeFromFormat7Test.testParsingFailedIdentityIsRefetched() tests both.
 			Logger.normal(this, "Calling markForRefetch() upon: " + i);
 			i.markForRefetch();
 			i.storeWithoutCommit();
@@ -3805,11 +3812,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * object at the {@link IdentityDownloaderSlow}!  
 	 * Use {@link IdentityDownloaderController#storeNewEditionHintCommandWithoutCommit(EditionHint)}
 	 * if an EditionHint should be stored.  
-	 * FIXME: Consider renaming the parameter to avoid this pitfall. Or alternatively implement
-	 * {@link IdentityDownloader#storeTrustChangedCommandWithoutCommit(Trust, Trust)} at
-	 * IdentityDownloaderSlow in order to create EditionHints automatically.
-	 * But the explicit mechanism of a separate callback for storing hints is probably better
-	 * because it ensures hints do not wrongly get stored when they should not be stored.
+	 * FIXME: Consider renaming the parameter to avoid this pitfall. Creating EditionHints
+	 * automatically upon Trust changes would be an alternative, but the explicit mechanism of a
+	 * separate callback for storing hints is probably better because it ensures hints do not
+	 * wrongly get stored when they should not be stored.
 	 * 
 	 * @see #setTrustWithoutCommit(Identity, Identity, byte, String)
 	 * @param trusteeEditionHint See {@link Trust#setTrusteeEdition(long)} */
@@ -3842,12 +3848,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(valueChanged) {
 				if(logDEBUG) Logger.debug(this, "Updated trust value ("+ trust +"), now updating Score.");
+				// The IdentityDownloaders are notified by the Score computation, which may be
+				// deferred until the end of a trust list import. They have no callback for Trust
+				// changes as they decide by the Scores.
 				updateScoresWithoutCommit(oldTrust, trust);
-				
-				// In opposite to SubscriptionManager's callback this must be called *after* Scores
-				// are updated, as specified by its JavaDoc, and here only is interested to be
-				// called if the value changed.
-				mFetcher.storeTrustChangedCommandWithoutCommit(oldTrust, trust);
 			}
 		} catch (NotTrustedException e) {
 			trust = new Trust(this, truster, trustee, newValue, newComment);
@@ -3858,8 +3862,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(logDEBUG) Logger.debug(this, "New trust value ("+ trust +"), now updating Score.");
 			updateScoresWithoutCommit(null, trust);
-			
-			mFetcher.storeTrustChangedCommandWithoutCommit(null, trust);
 		} 
 
 		truster.updated();
@@ -3949,9 +3951,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		trust.deleteWithoutCommit();
 		mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(trust, null);
 		updateScoresWithoutCommit(trust, null);
-		// In opposite to SubscriptionManager's callback this must be called *after* Scores
-		// are updated.
-		mFetcher.storeTrustChangedCommandWithoutCommit(trust, null);
 	}
 
 	/**

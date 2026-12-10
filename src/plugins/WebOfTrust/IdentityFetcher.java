@@ -592,10 +592,6 @@ public final class IdentityFetcher implements
 		storeStartFetchCommandWithoutCommit(newIdentity);
 	}
 
-	/** This callback is not used by this class. */
-	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
-	}
-
 	/**
 	 * A StartFetchCommand restarts a running fetch at the {@link Identity#getNextEditionToFetch()}
 	 * which {@link Identity#markForRefetch()} has decreased. */

@@ -960,21 +960,6 @@ public final class IdentityDownloaderFast implements
 		}
 	}
 
-	/**
-	 * This callback is not used by this class.
-	 * 
-	 * It used to be used to notice when an {@link OwnIdentity} starts or stops trusting an
-	 * Identity which stays eligible for download in general, i.e. without
-	 * {@link #storeStartFetchCommandWithoutCommit(Identity)} or
-	 * {@link #storeAbortFetchCommandWithoutCommit(Identity)} being called. That decided on the
-	 * Trust alone, which was wrong for OwnIdentitys without a self-assigned Score, and the Scores
-	 * cannot be used here as they may not have been computed yet, see the JavaDoc of the parent
-	 * interface. {@link #storeScoresChangedCommandWithoutCommit(Identity)} handles that case now:
-	 * A change of a Trust of an OwnIdentity always changes the Score which its trust tree gives
-	 * to the trustee. */
-	@Override public void storeTrustChangedCommandWithoutCommit(Trust oldTrust, Trust newTrust) {
-	}
-
 	/** This callback is not used by this class. */
 	@Override public void storeNewEditionHintCommandWithoutCommit(EditionHint hint) {
 		// This callback isn't subject of our interest - it is completely handled by class
