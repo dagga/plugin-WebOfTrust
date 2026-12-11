@@ -24,12 +24,12 @@ public final class Version {
 	/** The {@link FredPluginRealVersioned#getRealVersion()} aka build number.
 	 *  NOTICE: This is used by fred's auto-update code to distinguish different versions, so it
 	 *  MUST be incremented on **every** release. */
-	private static final long version = 21;
+	private static final long version = 22;
 
 	/** The version which we tell the user for advertising purposes, e.g. by incrementing the major
 	 *  version on important new features.
 	 *  In opposite to {@link #version} this does not have to be changed on every release. */
-	private static final String marketingVersion = "0.4.5";
+	private static final String marketingVersion = "0.5.0";
 
 	/** Published as an identity property if you own a seed identity.
 	 *  TODO: Not actually implemented yet, do so or remove it. */
