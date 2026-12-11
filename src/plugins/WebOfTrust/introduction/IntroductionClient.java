@@ -723,9 +723,11 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 		/* No synchronization because the worst thing which can happen is that we insert it again */
 		
 		try {
-			if(e.getMode() == InsertExceptionMode.CANCELLED)
+			// The braces are needed: Without them the following "else" would belong to the
+			// "if(logDEBUG)", and a collision wouldn't mark the puzzle as inserted.
+			if(e.getMode() == InsertExceptionMode.CANCELLED) {
 				if(logDEBUG) Logger.debug(this, "Insert cancelled: " + state.getURI());
-			else if(e.getMode() == InsertExceptionMode.COLLISION) {
+			} else if(e.getMode() == InsertExceptionMode.COLLISION) {
 				Logger.normal(this, "Insert of puzzle solution collided, puzzle was solved already, marking as inserted: " + state.getURI());
 				markPuzzleSolutionAsInserted(state);
 			}
