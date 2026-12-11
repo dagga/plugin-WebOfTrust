@@ -355,9 +355,20 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		return result;
 	}
 
+	/** Completes the download successfully, and checks that onSuccess() freed the Bucket of the
+	 *  FetchResult (GitHub issue #10). */
 	private void succeed(FakeGetter g, IdentityXml xml) {
 		byte[] data = xml.toXml().getBytes(UTF8);
-		mSlow.onSuccess(new FetchResult(new ClientMetadata(), new ArrayBucket(data)), g);
+		final boolean[] freed = { false };
+		@SuppressWarnings("serial")
+		ArrayBucket bucket = new ArrayBucket(data) {
+			@Override public void free() {
+				freed[0] = true;
+				super.free();
+			}
+		};
+		mSlow.onSuccess(new FetchResult(new ClientMetadata(), bucket), g);
+		assertTrue(freed[0]);
 	}
 
 	private void fail(FakeGetter g, FetchExceptionMode mode) {

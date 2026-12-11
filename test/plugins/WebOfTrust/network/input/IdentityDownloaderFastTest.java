@@ -235,7 +235,27 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 	}
 
 	private static FetchResult fetchResult(String data) {
-		return new FetchResult(new ClientMetadata(), new ArrayBucket(data.getBytes()));
+		return fetchResult(new FreeRecordingBucket(data));
+	}
+
+	private static FetchResult fetchResult(ArrayBucket data) {
+		return new FetchResult(new ClientMetadata(), data);
+	}
+
+	/** Records whether {@link #free()} was called: onFound() must free the Bucket of the
+	 *  FetchResult in any case (GitHub issue #10). */
+	@SuppressWarnings("serial")
+	static class FreeRecordingBucket extends ArrayBucket {
+		volatile boolean mFreed = false;
+
+		FreeRecordingBucket(String data) {
+			super(data.getBytes());
+		}
+
+		@Override public void free() {
+			mFreed = true;
+			super.free();
+		}
 	}
 
 	/** Tests whether the {@link IdentityDownloaderFast.DownloadScheduler} starts and stops USK
@@ -553,7 +573,9 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		int queued = queue.getStatistics().mTotalQueuedFiles;
 		USK usk = USK.create(getIdentity(mTrusted).getRequestURI());
 		
-		mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
+		FreeRecordingBucket data = new FreeRecordingBucket("<WoT/>");
+		mDownloader.onFound(usk, 1, fetchResult(data));
+		assertTrue(data.mFreed);
 		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
 		IdentityDownloaderFastStatistics s = statistics();
 		assertEquals(1, s.mDownloadedEditions);
@@ -561,12 +583,13 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		
 		// Failure to read the data must not throw at fred, it is counted instead.
 		@SuppressWarnings("serial")
-		ArrayBucket unreadable = new ArrayBucket() {
+		FreeRecordingBucket unreadable = new FreeRecordingBucket("") {
 			@Override public InputStream getInputStream() throws IOException {
 				throw new IOException("Test");
 			}
 		};
-		mDownloader.onFound(usk, 2, new FetchResult(new ClientMetadata(), unreadable));
+		mDownloader.onFound(usk, 2, fetchResult(unreadable));
+		assertTrue(unreadable.mFreed);
 		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
 		s = statistics();
 		assertEquals(1, s.mDownloadedEditions);
@@ -643,8 +666,11 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		assertTrue(mWebOfTrust.isTerminated());
 		int queued = queue.getStatistics().mTotalQueuedFiles;
 
-		mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
+		FreeRecordingBucket data = new FreeRecordingBucket("<WoT/>");
+		mDownloader.onFound(usk, 1, fetchResult(data));
 		assertEquals(queued, queue.getStatistics().mTotalQueuedFiles);
+		// The ignored data must be freed nevertheless (GitHub issue #10).
+		assertTrue(data.mFreed);
 
 		// Already terminated, prevent testDatabaseIntegrityAfterTermination() from failing.
 		mWebOfTrust = null;
