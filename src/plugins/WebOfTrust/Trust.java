@@ -344,17 +344,6 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		return mID;
 	}
 	
-	/**
-	 * @deprecated Only for being used in {@link WebOfTrust.upgradeDB()}
-	 */
-	@Deprecated
-	protected void generateID() {
-		checkedActivate(1);
-		if(mID != null)
-			throw new RuntimeException("ID is already set for " + this);
-		mID = new TrustID(getTruster(), getTrustee()).toString();
-	}
-
 	/** @return value Numeric value of this trust relationship. The allowed range is -100 to +100, including both limits. 0 counts as positive. */
 	public byte getValue() {
 		checkedActivate(1); // byte is a db4o primitive type so 1 is enough

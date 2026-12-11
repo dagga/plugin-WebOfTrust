@@ -338,6 +338,45 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		mProperties = new HashMap<String, String>();
 	}	
 
+	/**
+	 * Copy constructor for {@link #clone()}.
+	 * 
+	 * The values which the constructor for new identities derives from the request URI by
+	 * parsing, normalizing and validating it are copied as they are: The ID, the request URI and
+	 * the edition, and of {@link OwnIdentity} the insert URI, which is expensive to process again
+	 * as the request URI is derived from it by public key cryptography. They were normalized when
+	 * they were set, see {@link #startupDatabaseIntegrityTest()}.
+	 * The nickname, contexts and properties are set with the same setters as the constructor and
+	 * the previous implementation of clone() did, so they are validated the same way.
+	 * The result is the same object as the one of the previous implementation of clone(), see
+	 * IdentityCloneEquivalenceTest. */
+	Identity(Identity original) {
+		initializeTransient(original.mWebOfTrust);
+		original.activateFully();
+		
+		mID = original.getID();
+		mRequestURIString = original.mRequestURIString;
+		mCurrentEditionFetchState = original.getCurrentEditionFetchState();
+		mLatestEditionHint = original.getLatestEditionHint();
+		setCreationDate(original.getCreationDate());
+		mLastFetchedDate = (Date)original.mLastFetchedDate.clone(); // Date is mutable
+		
+		try {
+			if(original.mNickname != null)
+				setNickname(original.mNickname);
+		} catch(InvalidParameterException e) {
+			throw new RuntimeException(e);
+		}
+		setPublishTrustList(original.doesPublishTrustList());
+		mContexts = new ArrayList<String>(4);
+		setContexts(original.mContexts);
+		mProperties = new HashMap<String, String>();
+		setProperties(original.mProperties);
+		
+		// Set it *after* calling all setters since they would update it to the current time.
+		mLastChangedDate = (Date)original.mLastChangedDate.clone(); // Date is mutable
+	}
+
 	/** @see #Identity(WebOfTrustInterface, FreenetURI, String, boolean) */
 	public Identity(WebOfTrustInterface myWoT, String newRequestURI, String newNickname, boolean doesPublishTrustList)
 		throws InvalidParameterException, MalformedURLException {
@@ -1255,35 +1294,12 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	}
 	
 	/**
-	 * Clones this identity. Does <b>not</b> clone the {@link Date} attributes, they are initialized to the current time!
+	 * Clones this identity, including the {@link Date} attributes.
+	 * Does not copy the {@link #getVersionID()}, see {@link #Identity(Identity)}.
 	 */
 	@Override
 	public Identity clone() {
-		try {
-			Identity clone = new Identity(mWebOfTrust, getRequestURI(), getNickname(), doesPublishTrustList());
-			
-			activateFully(); // For performance only
-			clone.forceSetEdition(getRawEdition());
-			clone.setNewEditionHint(getLatestEditionHint());
-			clone.setCreationDate(getCreationDate());
-			clone.mCurrentEditionFetchState = getCurrentEditionFetchState();
-			clone.mLastFetchedDate = (Date)mLastFetchedDate.clone();
-			clone.mLatestEditionHint = getLatestEditionHint(); // Don't use the setter since it won't lower the current edition hint.
-			clone.setContexts(getContexts());
-			clone.setProperties(getProperties());
-			// Clone it because date is mutable. Set it *after* calling all setters since they would
-			// update it to the current time otherwise.
-	        clone.mLastChangedDate = (Date)mLastChangedDate.clone();
-	        
-			return clone;
-			
-		} catch (InvalidParameterException e) {
-			throw new RuntimeException(e);
-		} catch (MalformedURLException e) {
-			/* This should never happen since we checked when this object was created */
-			Logger.error(this, "Caugth MalformedURLException in clone()", e);
-			throw new IllegalStateException(e); 
-		}
+		return new Identity(this);
 	}
 
 	@Override public Identity cloneP() {
