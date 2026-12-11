@@ -38,6 +38,7 @@ import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
+import plugins.WebOfTrust.tnr.dbfixture.Format7FixtureGenerator;
 
 /**
  * Non-regression test (TNR) of the upgrade of databases of the format versions older than 7, the
@@ -58,6 +59,9 @@ import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
  * https://bugs.freenetproject.org/view.php?id=6129: WoT must refuse them without modifying
  * them. */
 public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFileNodeTest {
+
+	/** Expected content of the format 4 database with a duplicate of O after the upgrade. */
+	static final String GOLDEN_DUMP_DUPLICATE = "db/wot-format4-duplicate-ownidentity.dump.txt";
 
 	private final ErrorLogRecorder mErrors = new ErrorLogRecorder();
 
@@ -97,6 +101,34 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 	 *  produces a database which upgrades like the fixture itself. */
 	@Test public void testUpgradeFromDerivedFormat7() throws Exception {
 		assertUpgradedLikeFormat7(7);
+	}
+
+	/**
+	 * The upgrade of format 4 deletes OwnIdentitys which have a non-own duplicate and restores
+	 * them from the non-own one, see WebOfTrust.upgradeDatabaseFormatVersion4(). The restored
+	 * OwnIdentity has lost the trusts which the deleted one gave, which changes the Scores.
+	 * 
+	 * The deletion and restoring compute all Scores while the IdentityDownloaders are not
+	 * started yet, so the Score computation logs that their state is wrong for the other
+	 * OwnIdentitys E and F, and "corrects" it. That is harmless: IdentityDownloaderController.start()
+	 * then computes their state from the database, which the test checks. */
+	@Test public void testUpgradeFromFormat4WithDuplicateOwnIdentity() throws Exception {
+		File source = createDatabaseOfFormat(4, true);
+		WebOfTrust wot = loadWoTWithDatabase(source, 4);
+		List<String> errors = takeRelevantErrors();
+		assertEquals(errors.toString(), 4, errors.size());
+		for(String e : errors) {
+			assertTrue(e, e.startsWith("WebOfTrust: Correcting wrong IdentityDownloader state")
+				|| e.startsWith("IdentityDownloaderFast: selfTest(): Download state is false"));
+			assertTrue(e, e.contains("mNickname: E;") || e.contains(
+				Format7FixtureGenerator.REQUEST_F.substring("USK@".length(),
+				Format7FixtureGenerator.REQUEST_F.indexOf(','))));
+		}
+
+		Identity o = wot.getIdentityByURI(Keys.REQUEST_O);
+		assertTrue(o instanceof OwnIdentity);
+		assertEquals(0, wot.getGivenTrusts(o).size());
+		assertUpgradedContent(wot, GOLDEN_DUMP_DUPLICATE);
 	}
 
 	private void assertUpgradedLikeFormat7(int format) throws Exception {

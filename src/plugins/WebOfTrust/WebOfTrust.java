@@ -957,6 +957,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 		synchronized(mSubscriptionManager) { // For deleteWithoutCommit(Identity) / restoreOwnIdentityWithoutCommit()
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
+				// Initializes Configuration.getConstantRandomPad(), which format 8 added, i.e.
+				// it belongs to upgradeDatabaseFormatVersion7(). But it must be done before all
+				// upgrade functions: EditionHint objects need it, and
+				// upgradeDatabaseFormatVersion4() creates them by restoreOwnIdentityWithoutCommit().
+				if(databaseFormatVersion < 8)
+					mConfig.upgradeDatabaseFormatVersion7();
+
                 // upgradeDatabaseFormatVersion12345() must be called before the individual upgrade
                 // functions. See its JavaDoc.
                 // Notice: The below switch() might call it again. That won't break anything.
@@ -1245,7 +1252,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * https://bugs.freenetproject.org/view.php?id=3816<br><br>
 	 *
 	 * - Deletes the commands of the legacy {@link IdentityFetcher}.<br>
-	 * - Initializes {@link Configuration#getConstantRandomPad()}.<br>
+	 * - {@link Configuration#getConstantRandomPad()} is initialized by {@link #upgradeDB()}
+	 *   before this is called, see there.<br>
 	 * - Schedules a defragmentation of the database at the next startup.<br>
 	 * - Sets the missing {@link Identity#getLastFetchedDate()} of fetched Identitys, see
 	 *   {@link Identity#upgradeDatabaseFormatVersion7WithoutCommit()}.<br>
@@ -1275,7 +1283,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		f.deleteAllCommandsWithoutCommit();
 		Logger.normal(this, "Deleting commands of the legacy IdentityFetcher finished.");
 		
-		mConfig.upgradeDatabaseFormatVersion7();
+		// Configuration.upgradeDatabaseFormatVersion7() was already called by upgradeDB().
 		// New fields were added to classes, e.g. Trust.mTrusteeTrustListEdition, and the
 		// commands of the legacy IdentityFetcher were deleted. So compact the database by
 		// defragmenting it. This must happen at the next startup, not now:
