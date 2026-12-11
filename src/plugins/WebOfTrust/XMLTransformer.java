@@ -520,8 +520,14 @@ public final class XMLTransformer {
 				// Perhaps replace the logging with a counter of how often this happens, visible
 				// on the StatisticsPage?
 				
-				Logger.warning(this,
-					"Fetched obsolete edition! Edition: " + newEdition + "; " + identity);
+				// For own identities it is normal: WoT also downloads the editions which it
+				// inserted itself, see IdentityDownloaderFast. So it is not worth a warning.
+				final String message
+					= "Fetched obsolete edition! Edition: " + newEdition + "; " + identity;
+				if(identity instanceof OwnIdentity)
+					Logger.minor(this, message);
+				else
+					Logger.warning(this, message);
 				stats.mImportTime = null;
 				return stats;
 			}
