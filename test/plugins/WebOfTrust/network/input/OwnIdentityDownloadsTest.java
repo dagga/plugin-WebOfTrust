@@ -32,7 +32,9 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import freenet.client.ClientMetadata;
 import freenet.client.FetchContext;
+import freenet.client.FetchResult;
 import freenet.client.HighLevelSimpleClient;
 import freenet.client.async.ClientGetCallback;
 import freenet.client.async.USKRetriever;
@@ -40,10 +42,13 @@ import freenet.client.async.USKRetrieverCallback;
 import freenet.keys.FreenetURI;
 import freenet.keys.USK;
 import freenet.node.RequestClient;
+import freenet.support.io.ArrayBucket;
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
+import plugins.WebOfTrust.IdentityFileQueue;
+import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStreamWrapper;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.WebOfTrust;
@@ -521,6 +526,34 @@ public final class OwnIdentityDownloadsTest extends AbstractJUnit4BaseTest {
 		assertFalse(now.isCancelled());
 	}
 
+	/**
+	 * GitHub issue #19 (Mantis 6468): Deleting an OwnIdentity whose restore is in progress while
+	 * an edition of it which the IdentityDownloaderFast has downloaded is waiting in the
+	 * IdentityFileQueue for being imported. The edition is imported into the replacing non-own
+	 * Identity afterwards. */
+	@Test public void testDeleteRestoredOwnIdentityWithQueuedDownload() throws Exception {
+		FreenetURI insertURI = getRandomInsertURI();
+		OwnIdentity restored = mWoT.restoreOwnIdentity(usk(insertURI, 10));
+		String o2 = restored.getID();
+		String requestURI = restored.getRequestURI().toString();
+		mWoT.setTrust(mO1, o2, (byte)100, "");
+		runSchedulers();
+		mFast.onFound(USK.create(new FreenetURI(requestURI)), 10, new FetchResult(
+			new ClientMetadata(),
+			new ArrayBucket(new IdentityXml("O2", true).toXml().getBytes("UTF-8"))));
+
+		mWoT.deleteOwnIdentity(o2);
+		assertConsistent();
+		assertEquals(1, processIdentityFileQueue());
+		assertConsistent();
+
+		Identity deleted = mWoT.getIdentityByID(o2);
+		assertFalse(deleted instanceof OwnIdentity);
+		assertEquals(FetchState.Fetched, deleted.getCurrentEditionFetchState());
+		assertEquals(10, deleted.getLastFetchedEdition());
+		assertEquals("O2", deleted.getNickname());
+	}
+
 	/** GitHub issue #19 (Mantis 6468): Restoring an OwnIdentity which exists as a downloaded
 	 *  non-own identity, then deleting it, keeps its download as another OwnIdentity trusts it. */
 	@Test public void testDeleteRestoredOwnIdentityWhichWasNonOwn() throws Exception {
@@ -680,6 +713,24 @@ public final class OwnIdentityDownloadsTest extends AbstractJUnit4BaseTest {
 					assertFalse(g.mCancelled);
 			}
 		}
+	}
+
+	/** Imports the files of the IdentityFileQueue like the IdentityFileProcessor does.
+	 *  @return The number of imported files. */
+	private int processIdentityFileQueue() throws Exception {
+		IdentityFileQueue q = mWoT.getIdentityFileQueue();
+		int count = 0;
+		IdentityFileStreamWrapper w;
+		while((w = q.poll()) != null) {
+			try {
+				mWoT.getXMLTransformer().importIdentity(
+					w.getIdentityFileStream().mURI, w.getIdentityFileStream().mXMLInputStream);
+				++count;
+			} finally {
+				w.close();
+			}
+		}
+		return count;
 	}
 
 	private void runSchedulers() {
