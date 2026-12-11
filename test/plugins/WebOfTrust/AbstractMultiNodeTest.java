@@ -575,6 +575,29 @@ public abstract class AbstractMultiNodeTest
         }
     }
 
+    /**
+     * Disables fred's persistence of client requests of all nodes, i.e. the "client.dat" files.
+     *
+     * Otherwise the JVM may hang at exit: fred's shutdown hook waits in
+     * PersistentJobRunnerImpl.waitForIdleAndCheckpoint() ("Waiting to shutdown: 0 running
+     * (writing)") for the checkpoint which the node queued when it was constructed. If the node
+     * was never started, as with {@link AbstractSingleNodeTest} (see {@link #setUpNodes()}),
+     * that checkpoint may never run: The executor passes it to the node's ticker if no thread of
+     * its priority is idle, and the ticker only runs once the node is started.
+     * Then Gradle waits for the test JVM forever.
+     * Writing the file at exit would fail anyway: The nodes' directories are in
+     * {@link #mTempFolder}, which JUnit deletes after the test.
+     * The nodes keep running until the JVM exits, see the class-level JavaDoc. */
+    @After public final void disableClientLayerPersistence() {
+        if(mNodes == null)
+            return;
+
+        for(Node node : mNodes) {
+            if(node != null)
+                node.clientCore.clientLayerPersister.disableWrite();
+        }
+    }
+
     @Override
     protected final WebOfTrust getWebOfTrust() {
         if(mNodes.length > 1)
