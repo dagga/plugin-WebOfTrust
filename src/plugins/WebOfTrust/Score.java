@@ -314,17 +314,6 @@ public final class Score extends Persistent implements ReallyCloneable<Score>, E
 		return mID;
 	}
 	
-	/**
-	 * @deprecated Only for being used in {@link WebOfTrust.upgradeDB()}
-	 */
-	@Deprecated
-	protected void generateID() {
-		checkedActivate(1);
-		if(mID != null)
-			throw new RuntimeException("ID is already set for " + this);
-		mID = new ScoreID(getTruster(), getTrustee()).toString();
-	}
-
 	/** @deprecated Use {@link #getValue()} */
 	@Deprecated public int getScore() {
 		return getValue();

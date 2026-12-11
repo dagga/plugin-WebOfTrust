@@ -9,6 +9,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -30,6 +31,9 @@ import com.db4o.ext.ExtObjectContainer;
 import com.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
+import freenet.support.Logger;
+import freenet.support.Logger.LogLevel;
+import freenet.support.LoggerHook;
 import plugins.WebOfTrust.AbstractDatabaseFileNodeTest;
 import plugins.WebOfTrust.Configuration;
 import plugins.WebOfTrust.Identity;
@@ -57,7 +61,8 @@ import plugins.WebOfTrust.tnr.dbfixture.Format7FixtureGenerator;
  *
  * Databases of format 3 and older are not supported anymore, see GitHub issue #12 /
  * https://bugs.freenetproject.org/view.php?id=6129: WoT must refuse them without modifying
- * them. */
+ * them. The same derivation is used to create them: Before the upgrade code was removed, they
+ * were upgraded to the same content as the format 7 fixture. */
 public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFileNodeTest {
 
 	/** Expected content of the format 4 database with a duplicate of O after the upgrade. */
@@ -85,16 +90,17 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 		assertUpgradedLikeFormat7(4);
 	}
 
-	@Test public void testUpgradeFromFormat3() throws Exception {
-		assertUpgradedLikeFormat7(3);
+	/** GitHub issue #12: The upgrade code of format 3 and older was removed. */
+	@Test public void testFormat3IsRefusedUnchanged() throws Exception {
+		assertRefusedUnchanged(3);
 	}
 
-	@Test public void testUpgradeFromFormat2() throws Exception {
-		assertUpgradedLikeFormat7(2);
+	@Test public void testFormat2IsRefusedUnchanged() throws Exception {
+		assertRefusedUnchanged(2);
 	}
 
-	@Test public void testUpgradeFromFormat1() throws Exception {
-		assertUpgradedLikeFormat7(1);
+	@Test public void testFormat1IsRefusedUnchanged() throws Exception {
+		assertRefusedUnchanged(1);
 	}
 
 	/** Control: The derivation of {@link #createDatabaseOfFormat(int, boolean)} with format 7
@@ -129,6 +135,83 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 		assertTrue(o instanceof OwnIdentity);
 		assertEquals(0, wot.getGivenTrusts(o).size());
 		assertUpgradedContent(wot, GOLDEN_DUMP_DUPLICATE);
+	}
+
+	/**
+	 * Both the node and the unit test constructor must refuse a database of the given format
+	 * without modifying it and without creating any file, with a message which tells the user
+	 * what to do. */
+	private void assertRefusedUnchanged(int format) throws Exception {
+		File source = createDatabaseOfFormat(format, false);
+		byte[] hash = sha256(source);
+
+		File copy = DatabaseContentDump.copy(source, mTempFolder.newFolder());
+		long lastModified = copy.lastModified();
+		try {
+			new WebOfTrust(copy.getPath()).terminate();
+			fail("The unit test constructor must refuse format " + format);
+		} catch(UnsupportedOperationException e) {
+			assertTooOldMessage(format, copy, e.getMessage());
+		}
+		assertArrayEquals(hash, sha256(copy));
+		assertEquals(lastModified, copy.lastModified());
+		assertEquals(asList(copy.getName()), asList(copy.getParentFile().list()));
+
+		File database = installDatabase(source);
+		lastModified = database.lastModified();
+		StartupErrorRecorder startupError = new StartupErrorRecorder();
+		Logger.globalAddHook(startupError);
+		try {
+			assertNull("WoT must not load", tryLoadWoT());
+		} finally {
+			Logger.globalRemoveHook(startupError);
+		}
+		// The node shows the message of the exception to the user, see
+		// PluginManager.PluginLoadFailedUserAlert.
+		assertNotNull(startupError.mError);
+		assertTrue(startupError.mError.toString(),
+			startupError.mError instanceof UnsupportedOperationException);
+		assertTooOldMessage(format, database, startupError.mError.getMessage());
+
+		assertArrayEquals(hash, sha256(database));
+		assertEquals(lastModified, database.lastModified());
+		// No backup, defragmentation backup, temporary file or lock file was created.
+		List<String> files = new ArrayList<String>();
+		for(File f : database.getParentFile().listFiles()) {
+			if(f.isFile())
+				files.add(f.getName());
+		}
+		assertEquals(asList(database.getName()), files);
+		// The database was not opened for writing, so it is still of the given format.
+		assertEquals(DatabaseContentDump.dumpStoredClasses(copy),
+			DatabaseContentDump.dumpStoredClasses(database));
+		assertEquals(asList("WebOfTrust: Error during startup"), takeRelevantErrors());
+	}
+
+	private static void assertTooOldMessage(int format, File database, String message) {
+		assertEquals(
+			"The format version of your WoT database is " + format + ". It is too old: This "
+			+ "version of the WoT plugin can only upgrade format version 4 and newer. The "
+			+ "database was not changed. To keep your identities and trust values, load WoT "
+			+ "0.4.5 build0021 once, which upgrades the database to format version 7, then load "
+			+ "this version. Or move the database file away to start with a new database: "
+			+ database, message);
+	}
+
+	/** Records the exception with which {@link WebOfTrust#runPlugin(
+	 *  freenet.pluginmanager.PluginRespirator)} fails. */
+	private static final class StartupErrorRecorder extends LoggerHook {
+		volatile Throwable mError;
+
+		StartupErrorRecorder() {
+			super(LogLevel.ERROR);
+		}
+
+		@Override public void log(Object o, Class<?> source, String message, Throwable e,
+				LogLevel priority) {
+			if(o instanceof WebOfTrust && "Error during startup".equals(message))
+				mError = e;
+		}
 	}
 
 	private void assertUpgradedLikeFormat7(int format) throws Exception {

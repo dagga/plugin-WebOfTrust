@@ -77,7 +77,6 @@ import com.db4o.reflect.jdk.JdkReflector;
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
 import freenet.keys.FreenetURI;
-import freenet.keys.USK;
 import freenet.l10n.BaseL10n;
 import freenet.l10n.BaseL10n.LANGUAGE;
 import freenet.l10n.PluginL10n;
@@ -129,12 +128,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 	/**
 	 * The oldest database format version which {@link #openDatabase(File, boolean)} accepts. It
-	 * refuses existing databases of older formats before writing anything to them.
+	 * refuses existing databases of older formats before writing anything to them, see
+	 * {@link #getTooOldDatabaseFormatMessage(int, File)}.
 	 * 
-	 * 1 is the first format, {@link #upgradeDB()} can upgrade all of them.
+	 * 1 is the first format. The upgrade code of the formats 1 to 3 was removed, see
+	 * https://bugs.freenetproject.org/view.php?id=6129: The one of format 3 deleted all
+	 * {@link FreenetURI} objects which were not referenced by the classes which existed in 2013,
+	 * which is dangerous for any newer code. Release build0021 can still upgrade them to format 7.
 	 * Databases of an older format than {@link #DATABASE_FORMAT_VERSION} are copied to a backup
 	 * file before being upgraded, see {@link #backupDatabaseBeforeUpgrade(File, int)}. */
-	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 1;
+	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 4;
 
 	/**
 	 * Before {@link #upgradeDB()} upgrades a database of an older format,
@@ -767,10 +770,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// be created with the current format.
 		if(formatVersion != -1 && formatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
 			throw new UnsupportedOperationException(
-			    "The format version of your WoT database is " + formatVersion + ". This version "
-			  + "of the WoT plugin cannot upgrade it and has not changed it. Please use a "
-			  + "WoT plugin which supports format version " + formatVersion + ", or move the "
-			  + "database file away to start with a new one: " + file);
+				getTooOldDatabaseFormatMessage(formatVersion, file));
 		}
 		
 		if(mDB != null) 
@@ -807,6 +807,19 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 
 		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
+	}
+
+	/**
+	 * @return The message with which {@link #openDatabase(File, boolean)} refuses a database of
+	 *     a format older than {@link #OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION}. The node shows
+	 *     it to the user as the reason why the plugin could not be loaded. */
+	static String getTooOldDatabaseFormatMessage(int formatVersion, File file) {
+		return "The format version of your WoT database is " + formatVersion + ". It is too old: "
+			+ "This version of the WoT plugin can only upgrade format version "
+			+ OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION + " and newer. The database was not "
+			+ "changed. To keep your identities and trust values, load WoT 0.4.5 build0021 "
+			+ "once, which upgrades the database to format version 7, then load this version. "
+			+ "Or move the database file away to start with a new database: " + file;
 	}
 
 	/**
@@ -948,6 +961,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		if(databaseFormatVersion == WebOfTrust.DATABASE_FORMAT_VERSION)
 			return;
+		
+		// openDatabase() refuses them before, this is only a safety net.
+		if(databaseFormatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
+			throw new UnsupportedOperationException(
+				getTooOldDatabaseFormatMessage(databaseFormatVersion, getDatabaseFile()));
+		}
 	
 		Logger.normal(this, "Upgrading database format version " + databaseFormatVersion);
 		
@@ -970,14 +989,8 @@ public final class WebOfTrust extends WebOfTrustInterface
                 if (databaseFormatVersion < 5)
                     upgradeDatabaseFormatVersion12345();
 
+				// Formats 1 to 3 are refused, see OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION.
 				switch(databaseFormatVersion) {
-					case 1: upgradeDatabaseFormatVersion1(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 2: upgradeDatabaseFormatVersion2(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-                    case 3:
-                        // The following was done by upgradeDatabaseFormatVersion12345() already.
-                        // It will not work if called a second time, so we don't call it here.
-                        /* upgradeDatabaseFormatVersion3(); */
-                        mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
 					case 4: upgradeDatabaseFormatVersion4(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
                     case 5: upgradeDatabaseFormatVersion12345(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
 					case 6: upgradeDatabaseFormatVersion6(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
@@ -1003,48 +1016,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 	
 	/**
-	 * Upgrades database format version 1 to version 2
-	 */
-	@SuppressWarnings("deprecation")
-	private void upgradeDatabaseFormatVersion1() {
-		Logger.normal(this, "Generating Score IDs...");
-		for(Score score : getAllScores()) {
-			score.generateID();
-			score.storeWithoutCommit();
-		}
-		
-		Logger.normal(this, "Generating Trust IDs...");
-		for(Trust trust : getAllTrusts()) {
-			trust.generateID();
-			trust.storeWithoutCommit();
-		}
-		
-		Logger.normal(this, "Searching for identities with mixed up insert/request URIs...");
-		for(Identity identity : getAllIdentities()) {
-			try {
-				USK.create(identity.getRequestURI());
-			} catch (MalformedURLException e) {
-				if(identity instanceof OwnIdentity) {
-					Logger.error(this, "Insert URI specified as request URI for OwnIdentity, not correcting the URIs as the insert URI" +
-							"might have been published by solving captchas - the identity could be compromised: " + identity);
-				} else {
-					Logger.error(this, "Insert URI specified as request URI for non-own Identity, deleting: " + identity);
-					deleteWithoutCommit(identity);
-				}								
-			}
-		}
-	}
-
-	/**
-	 * Upgrades database format version 2 to version 3
+	 * Upgrades database format version 4 to version 5.
 	 * 
-	 * Issue https://bugs.freenetproject.org/view.php?id=6085 caused creation of OwnIdentity objects which duplicate a non-own
-	 * version of them. This was caused by restoreOwnIdentity() not detecting that there is a non-own version of the identity.
-	 * So we delete the OwnIdentity and use the new restoreOwnIdentity() again.
+	 * This deletes {@link OwnIdentity} objects which duplicate non-own {@link Identity} objects
+	 * and restores a single OwnIdentity from the non-own one by
+	 * {@link #restoreOwnIdentityWithoutCommit(FreenetURI)}.
+	 * These could be caused to exist by a bug in {@link #createOwnIdentity(FreenetURI, String, boolean, String)}: It would not properly check whether
+	 * a matching {@link Identity} object already exists when creating an {@link OwnIdentity} object from a certain {@link FreenetURI}.
+	 * See <a href="https://bugs.freenetproject.org/view.php?id=6207">the relevant bugtracker entry</a>.
 	 * 
-	 * ATTENTION: When changing this, make sure that the changes do not break {@link #upgradeDatabaseFormatVersion4()} - it uses this function internally.
+	 * The upgrade of format 2, which was removed, did the same to fix the aftermath of
+	 * https://bugs.freenetproject.org/view.php?id=6085, which had the same symptoms: That was
+	 * caused by restoreOwnIdentity() not detecting that there is a non-own version of the
+	 * identity.
 	 */
-	private void upgradeDatabaseFormatVersion2() {
+	private void upgradeDatabaseFormatVersion4() {
 		// The fix of restoreOwnIdentity() actually happened in Freenet itself: FreenetURI.deriveRequestURIFromInsertURI() was
 		// fixed to work with certain SSKs. So we need to make sure that we are actually running on a build which has the fix.
 		if(freenet.node.Version.buildNumber() < 1457)
@@ -1087,84 +1073,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
-		}		
-	}
-	
-	/**
-     * Upgrades database format version 3 to version 4.<br>
-     * ATTENTION: Must not be called after upgradeDatabaseFormatVersion12345() as that function
-     * changes the way we store FreenetURI. It also deals with calling this function here if
-     * necessary. Thus, all you need to take care of is calling upgradeDatabaseFormatVersion12345().
-     * <br><br>
-	 * 
-	 * This deletes leaked FreenetURI objects. Leaked means that they are not being referenced by any objects which we actually use.
-	 * This was caused by a bug in class Identity, see https://bugs.freenetproject.org/view.php?id=5964
-	 * 
-	 * TODO FIXME: If future code adds member variables of type FreenetURI to {@link Persistent} classes, this function will null them
-	 * out if the developer forgets to adapt it. See https://bugs.freenetproject.org/view.php?id=6129
-	 * Therefore, support for upgrading version 3 databases should be removed after we gave users some time to upgrade all their
-	 * old WOT-installations. It was implemented on 2013-11-07.
-	 */
-	@SuppressWarnings("unchecked")
-	private void upgradeDatabaseFormatVersion3() {
-		// We want to stick all non-leak FreenetURI in a set. Then we want to check for every FreenetURI in the database whether
-		// it is contained in that set. If it is not, it is a leak.
-		// But FreenetURI.equals() does not compare object identity, it only compares semantic identity.
-		// So we cannot use HashSet, we must use IdentityHashMap since it compares object identity instead of equals().
-		final IdentityHashMap<FreenetURI, Object> nonGarbageFreenetURIs = new IdentityHashMap<FreenetURI, Object>();
-		
-		// As of 2013-11-07, I've checked all Persistent classes for storage of FreenetURI. 
-		// The only relevant ones are classes Identity and OwnIdentity. All other classes do not contain FreenetURI as stored member fields.
-		
-		for(final Identity identity : getAllIdentities()) {
-            // Don't use identity.getRequestURI() but rather use the member variable directly:
-            // getRequestURI() won't work before upgradeDatabaseFormatVersion12345() was called.
-            // But that function needs to call this function here, so we cannot call it before.
-            identity.checkedActivate(1);
-            assert (identity.mRequestURI != null);
-            identity.checkedActivate(identity.mRequestURI, 2);
-            
-            nonGarbageFreenetURIs.put(identity.mRequestURI, null);
-
-            if(identity instanceof OwnIdentity) {
-                final OwnIdentity ownIdentity = (OwnIdentity) identity;
-                ownIdentity.checkedActivate(1);
-                assert (ownIdentity.mInsertURI != null);
-                ownIdentity.checkedActivate(ownIdentity.mInsertURI, 2);
-                
-                nonGarbageFreenetURIs.put(ownIdentity.mInsertURI, null);
-            }
 		}
-		
-		final Query query = mDB.query();
-		query.constrain(FreenetURI.class);
-		
-		int leakCounter = 0;
-		for(final FreenetURI uri : (ObjectSet<FreenetURI>)query.execute()) {
-			if(!nonGarbageFreenetURIs.containsKey(uri)) {
-                // A FreenetURI currently only contains db4o primitive types (String, arrays, etc.)
-                // and thus we can delete it having to delete its member variables explicitly.
-                mDB.delete(uri);
-				++leakCounter;
-			}
-		}
-		
-		Logger.normal(this, "upgradeDatabaseFormatVersion3(): Deleted " + leakCounter + " leaked FreenetURI.");
-	}
-	
-	/**
-	 * Upgrades database format version 4 to version 5.
-	 * 
-	 * This deletes {@link Identity} objects which duplicate {@link OwnIdentity} objects.
-	 * These could be caused to exist by a bug in {@link #createOwnIdentity(FreenetURI, String, boolean, String)}: It would not properly check whether
-	 * a matching {@link Identity} object already exists when creating an {@link OwnIdentity} object from a certain {@link FreenetURI}.
-	 * See <a href="https://bugs.freenetproject.org/view.php?id=6207">the relevant bugtracker entry</a>.
-	 * 
-	 * Internally, this just calls {@link #upgradeDatabaseFormatVersion2()}: That upgrade function served to fix the aftermath of a bug with the same symptoms,
-	 * so we can just re-use it.
-	 */
-	private void upgradeDatabaseFormatVersion4() {
-		upgradeDatabaseFormatVersion2();
 	}
 
     /**
@@ -1195,13 +1104,6 @@ public final class WebOfTrust extends WebOfTrustInterface
      */
     @SuppressWarnings("unchecked")
     private void upgradeDatabaseFormatVersion12345() {
-        if(getConfig().getDatabaseFormatVersion() <= 3) {
-            // upgradeDatabaseFormatVersion3() deletes leaked FreenetURI objects.
-            // We must call it before this function converts FreenetURI to String, otherwise the
-            // leak detection code will not work.
-            upgradeDatabaseFormatVersion3();
-        }
-        
         Logger.normal(this, "Converting FreenetURI to String...");
         for(Identity identity : getAllIdentities()) {
             identity.upgradeDatabaseFormatVersion12345WithoutCommit();
