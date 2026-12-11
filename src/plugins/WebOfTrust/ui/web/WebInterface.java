@@ -356,7 +356,9 @@ public class WebInterface {
 				Closer.close(dataBucket);
 				Closer.close(filterInput);
 				Closer.close(filterOutput);
-				// Closer.close(output); // We do not have to do that, writeReply() does it for us
+				// writeReply() frees the output, but it isn't called if an exception happens
+				// before, for example for an unknown puzzle. Freeing twice is harmless.
+				Closer.close(output);
 			}
 		}
 		
