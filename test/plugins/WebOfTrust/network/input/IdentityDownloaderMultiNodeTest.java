@@ -12,6 +12,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.lang.reflect.Field;
 import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,6 +43,9 @@ import plugins.WebOfTrust.tnr.ErrorLogRecorder;
 import plugins.WebOfTrust.tnr.XmlSupport;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import plugins.WebOfTrust.util.StopWatch;
+import freenet.client.async.ClientContext;
+import freenet.client.async.USKManager;
+import freenet.client.async.USKRetriever;
 import freenet.keys.FreenetURI;
 import freenet.node.Node;
 
@@ -83,6 +87,24 @@ import freenet.node.Node;
  * Every wait of this test is bounded by a timeout, upon which the test fails with a dump of the
  * download state of all WoTs (see {@link #dumpState()}).
  *
+ * Determinism: The test used to time out in the full test suite under load, waiting for a USK
+ * subscription of an IdentityDownloaderFast to notice a new edition (e.g. "B fetched C@1"), and in
+ * earlier versions for the first insert of an OwnIdentity. Both waited for timing-dependent
+ * mechanisms of fred, not of WoT:
+ * - fred's USK subscriptions learn about a new edition by the ULPRs, i.e. when the insert passes
+ *   a node which had requested the key before, or when the node stores the key. If that is missed,
+ *   e.g. because the nodes are slow, the subscription polls the next edition only after a random
+ *   delay of up to an hour (USKFetcher.sleepTime of fred).
+ * - ULPRs also cause "RecentlyFailed": A key which was not found is not requested again for up to
+ *   5 minutes, which includes the requests of the insert of edition 0 of a USK, see
+ *   {@link #INITIAL_INSERT_TIMEOUT_MS}.
+ * So the nodes run without ULPRs (see {@link #isULPRsEnabled()}), and while waiting for a USK
+ * subscription to notice an edition the test tells fred of the subscriber's node that the edition
+ * exists, see {@link #waitForFetchBySubscription(int, int, long)}. This only replaces fred's
+ * polling: The edition reaches WoT only if the IdentityDownloaderFast is subscribed to the USK.
+ * The downloads of the IdentityDownloaderSlow do not depend on such timing, they fetch the hinted
+ * edition directly, so {@link #waitForFetchByHint(int, int, long)} doesn't help them.
+ *
  * As explained at {@link AbstractMultiNodeTest}, the Nodes cannot be shut down without killing the
  * JVM, so this class contains a single test. */
 public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest {
@@ -98,29 +120,34 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	private static final long INSERT_TIMEOUT_MS = MINUTES.toMillis(3);
 
 	/**
-	 * Timeout of waiting for the first insert of a new {@link OwnIdentity}, which took 30 seconds
-	 * to 6 minutes.
-	 * Before the IdentityInserter can insert edition 0, fred's USKInserter looks up the latest
-	 * edition of the USK. The IdentityDownloaderFast subscribes to every OwnIdentity, so its USK
-	 * subscription fetches the same keys at the same time. If they are not found, fred's
-	 * RecentlyFailed mechanism blocks further requests for them for 5 minutes (RECENTLY_FAILED_TIME
-	 * of FailureTable), which includes the lookup of the insert. A remote USK subscription to the
-	 * new OwnIdentity has the same effect. Restarting the insert does not help.
-	 * This is why {@link #testChainOfTrustIsDownloadedAndScoresAreStable()} creates all
-	 * OwnIdentitys at once, before any Trust: Then this happens at most once, in parallel for all.
+	 * Timeout of waiting for the first insert of a new {@link OwnIdentity}.
+	 * With ULPRs enabled it took 30 seconds to 6 minutes: Before the IdentityInserter can insert
+	 * edition 0, fred's USKInserter looks up the latest edition of the USK. The
+	 * IdentityDownloaderFast subscribes to every OwnIdentity, so its USK subscription fetches the
+	 * same keys at the same time. If they are not found, fred's RecentlyFailed mechanism blocks
+	 * further requests for them for 5 minutes (RECENTLY_FAILED_TIME of FailureTable), which
+	 * includes the lookup of the insert. A remote USK subscription to the new OwnIdentity has the
+	 * same effect. Restarting the insert does not help.
+	 * fred only does RecentlyFailed with ULPRs, which this test disables, see
+	 * {@link #isULPRsEnabled()}. The timeout is kept as upper bound.
+	 * {@link #testChainOfTrustIsDownloadedAndScoresAreStable()} still creates all OwnIdentitys at
+	 * once, before any Trust, so the first inserts run in parallel.
 	 * Notice: The subscription of the IdentityDownloaderFast to new OwnIdentitys may delay their
-	 * first insert in production as well. */
+	 * first insert in production, where ULPRs are enabled. */
 	private static final long INITIAL_INSERT_TIMEOUT_MS = MINUTES.toMillis(7);
 
 	/** Timeout of waiting for a WoT to download a single edition of an {@link Identity}.
-	 *  Usually takes seconds, but see {@link #INITIAL_INSERT_TIMEOUT_MS} for why fred may block a
-	 *  request for 5 minutes. */
+	 *  Usually takes seconds. */
 	private static final long FETCH_TIMEOUT_MS = MINUTES.toMillis(6);
 
 	/** Upper bound for the whole test method, as safety net in addition to the timeouts above. */
 	private static final long TEST_TIMEOUT_MS = 30 * 60 * 1000;
 
 	private static final long POLL_INTERVAL_MS = 250;
+
+	/** Interval in which {@link #waitForFetchBySubscription(int, int, long)} tells fred that the
+	 *  awaited edition exists. */
+	private static final long NUDGE_INTERVAL_MS = 10 * 1000;
 
 	/** Index of the WoT of each OwnIdentity in {@link #getNodes()}. */
 	private static final int A = 0, B = 1, C = 2, D = 3;
@@ -140,16 +167,22 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	@Override public int getNodeCount() {
 		// AbstractMultiNodeTest suggests 10 nodes for networking, but we use one per WoT:
 		// - With 4 nodes every insert passes all nodes, so the USK subscriptions of the
-		//   IdentityDownloaderFast notice a new edition within seconds.
+		//   IdentityDownloaderFast usually notice a new edition within seconds.
 		//   With 10 nodes, in an earlier version of this test, the IdentityDownloaderFast of C did
 		//   not find D@0 within 3 minutes after its insert: fred polls USK subscriptions with an
 		//   increasing random delay of up to an hour, so the test depended on luck.
+		//   waitForFetchBySubscription() now removes that dependency.
 		// - Fewer nodes connect faster at startup.
 		return LABELS.length;
 	}
 
 	@Override public int getWoTCount() {
 		return LABELS.length;
+	}
+
+	/** Disables the ULPRs of fred, see the class-level JavaDoc. */
+	@Override public boolean isULPRsEnabled() {
+		return false;
 	}
 
 	@Override public boolean shouldTerminateAllWoTThreads() {
@@ -206,24 +239,24 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		setTrust(C, D);
 		setTrust(B, C);
 		setTrust(A, B);
-		waitForFetch(C, D, 0);
-		waitForFetch(B, C, 0);
-		waitForFetch(A, B, 0);
+		waitForFetchBySubscription(C, D, 0);
+		waitForFetchBySubscription(B, C, 0);
+		waitForFetchBySubscription(A, B, 0);
 		
 		// Propagate the edition hints to B's trust list: The edition hint for a trustee is only
 		// published once the truster's WoT has fetched the trustee, so the truster has to be
 		// re-inserted after that.
 		long editionOfC = forceReinsert(C); // Now with the hint for D@0
-		waitForFetch(B, C, editionOfC);
+		waitForFetchBySubscription(B, C, editionOfC);
 		long editionOfB = forceReinsert(B); // Now with the hint for C@editionOfC
 		
 		// Phase 3: A must download B by IdentityDownloaderFast, and C and D by
 		// IdentityDownloaderSlow, as soon as the edition of B with the hint for C is available.
 		
 		long convergence = System.nanoTime();
-		waitForFetch(A, B, editionOfB);
-		waitForFetch(A, C, editionOfC);
-		waitForFetch(A, D, 0);
+		waitForFetchBySubscription(A, B, editionOfB);
+		waitForFetchByHint(A, C, editionOfC);
+		waitForFetchByHint(A, D, 0);
 		System.out.println(LOG + "A has downloaded B, C and D! Time: "
 			+ NANOSECONDS.toMillis(System.nanoTime() - convergence) + " ms");
 
@@ -238,13 +271,13 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		StopWatch propagation = new StopWatch();
 		String idOfE = addTrustOfDToNewIdentityE();
 		long editionOfD = forceReinsert(D);
-		waitForFetch(C, D, editionOfD);
+		waitForFetchBySubscription(C, D, editionOfD);
 		editionOfC = forceReinsert(C);
-		waitForFetch(B, C, editionOfC);
+		waitForFetchBySubscription(B, C, editionOfC);
 		editionOfB = forceReinsert(B);
-		waitForFetch(A, B, editionOfB);
-		waitForFetch(A, C, editionOfC);
-		waitForFetch(A, D, editionOfD);
+		waitForFetchBySubscription(A, B, editionOfB);
+		waitForFetchByHint(A, C, editionOfC);
+		waitForFetchByHint(A, D, editionOfD);
 		System.out.println(LOG + "New edition of D has reached A! Time: " + propagation);
 
 		WebOfTrust wotA = mWoTs[A];
@@ -388,15 +421,64 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	private final List<String> mFetchedBeforeInserted
 		= Collections.synchronizedList(new ArrayList<String>());
 
-	/** Waits until the WoT with index fetcher has downloaded and successfully imported the given
-	 *  edition (or a later one) of the OwnIdentity of the WoT with index fetched. */
-	private void waitForFetch(final int fetcher, final int fetched, final long edition)
-			throws Exception {
+	/**
+	 * Waits until the WoT with index fetcher has downloaded and successfully imported the given
+	 * edition (or a later one) of the OwnIdentity of the WoT with index fetched, which its
+	 * IdentityDownloaderSlow downloads by an {@link EditionHint}. */
+	private void waitForFetchByHint(int fetcher, int fetched, long edition) throws Exception {
+		waitForFetch(fetcher, fetched, edition, null);
+	}
+
+	/**
+	 * Same as {@link #waitForFetchByHint(int, int, long)} for an edition which the
+	 * IdentityDownloaderFast of the fetcher downloads by its USK subscription.
+	 * Every {@link #NUDGE_INTERVAL_MS} it tells fred of the fetcher's node that the edition exists
+	 * by {@link USKManager#hintUpdate(FreenetURI, ClientContext)}, as fred's USK subscriptions
+	 * notice new editions only by chance without ULPRs, see the class-level JavaDoc.
+	 * The hint makes the node fetch the block of the edition, and the USK subscription is notified
+	 * when it is stored.
+	 * The hint is only given once the IdentityDownloaderFast is subscribed to a USK edition which
+	 * is not newer than the awaited one, so the test still fails if it doesn't subscribe.
+	 * Giving it before would even prevent the download: If fred knows an edition already when the
+	 * subscription to that same edition starts, it does not pass it to the subscription
+	 * (USKManager.subscribe() only calls onFoundEdition() for newer editions). */
+	private void waitForFetchBySubscription(final int fetcher, final int fetched,
+			final long edition) throws Exception {
+
+		final Node node = getNodes()[fetcher];
+		final FreenetURI uri = mOwnIdentities[fetched].getRequestURI().setSuggestedEdition(edition);
+		final String id = mOwnIdentities[fetched].getID();
+		final IdentityDownloaderController controller
+			= mWoTs[fetcher].getIdentityDownloaderController();
+		final Field downloadsField = IdentityDownloaderFast.class.getDeclaredField("mDownloads");
+		downloadsField.setAccessible(true);
+		waitForFetch(fetcher, fetched, edition, new Runnable() { @Override public void run() {
+			try {
+				USKRetriever subscription;
+				synchronized(controller) {
+					subscription = (USKRetriever)((Map<?, ?>)downloadsField.get(
+						controller.getIdentityDownloaderFast())).get(id);
+				}
+				if(subscription == null
+						|| subscription.getOriginalUSK().suggestedEdition > edition) {
+					return;
+				}
+				node.clientCore.uskManager.hintUpdate(uri, node.clientCore.clientContext);
+			} catch(MalformedURLException | IllegalAccessException e) {
+				throw new RuntimeException(e);
+			}
+		}});
+	}
+
+	/** @param nudge If non-null, is run at the beginning and then every
+	 *      {@link #NUDGE_INTERVAL_MS} while waiting. */
+	private void waitForFetch(final int fetcher, final int fetched, final long edition,
+			Runnable nudge) throws Exception {
 
 		final WebOfTrust wot = mWoTs[fetcher];
 		final String id = mOwnIdentities[fetched].getID();
 		waitFor(LABELS[fetcher] + " fetched " + LABELS[fetched] + "@" + edition, FETCH_TIMEOUT_MS,
-			new Condition() { @Override public boolean isTrue() throws Exception {
+			nudge, new Condition() { @Override public boolean isTrue() throws Exception {
 				synchronized(wot) {
 					try {
 						return wot.getIdentityByID(id).getLastFetchedMaybeValidEdition()
@@ -415,10 +497,26 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	/** Waits until the given condition is true, and fails with {@link #dumpState()} if that takes
 	 *  longer than the given timeout. Does not keep any lock while sleeping. */
 	private void waitFor(String what, long timeoutMs, Condition condition) throws Exception {
+		waitFor(what, timeoutMs, null, condition);
+	}
+
+	/** @param nudge If non-null, is run when starting to wait and then every
+	 *      {@link #NUDGE_INTERVAL_MS} while the condition is false. */
+	private void waitFor(String what, long timeoutMs, Runnable nudge, Condition condition)
+			throws Exception {
+
 		System.out.println(LOG + "Waiting for: " + what + " ...");
 		// Not StopWatch: Its getNanos() and toString() stop it.
 		long start = System.nanoTime();
+		long lastNudge = 0;
+		int nudges = 0; // Number of runs of the nudge, which may decide not to do anything.
 		while(!condition.isTrue()) {
+			if(nudge != null && (nudges == 0
+					|| System.nanoTime() - lastNudge > MILLISECONDS.toNanos(NUDGE_INTERVAL_MS))) {
+				nudge.run();
+				lastNudge = System.nanoTime();
+				++nudges;
+			}
 			if(System.nanoTime() - start > MILLISECONDS.toNanos(timeoutMs)) {
 				String state = dumpState();
 				System.out.println(LOG + "TIMEOUT waiting for: " + what + "\n" + state);
@@ -427,7 +525,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 			sleep(POLL_INTERVAL_MS);
 		}
 		System.out.println(LOG + "Done: " + what + "; Time: "
-			+ NANOSECONDS.toMillis(System.nanoTime() - start) + " ms");
+			+ NANOSECONDS.toMillis(System.nanoTime() - start) + " ms"
+			+ (nudge != null ? "; Nudges: " + nudges : ""));
 	}
 
 	/**

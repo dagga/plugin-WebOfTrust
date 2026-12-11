@@ -157,6 +157,27 @@ public abstract class AbstractMultiNodeTest
 		return "freenet:NONE";
 	}
 
+	/**
+	 * Child classes can override this to disable the ULPRs (Ultra-Lightweight Persistent
+	 * Requests) of the nodes, default: enabled.
+	 * 
+	 * Disabling them makes the timing of the network deterministic, but USK subscriptions then
+	 * notice new editions only when the node fetches or stores them, see
+	 * {@link plugins.WebOfTrust.network.input.IdentityDownloaderMultiNodeTest}:
+	 * - With ULPRs, a node which did not find a key answers further requests for it with
+	 *   "RecentlyFailed" for up to 5 minutes (FailureTable.RECENTLY_FAILED_TIME of fred). This
+	 *   also fails requests which are made after the key was inserted, e.g. the lookup of the
+	 *   latest edition which precedes the first insert of a USK, so they take 30 seconds to 6
+	 *   minutes, depending on the load of the machine. fred only does RecentlyFailed if ULPRs
+	 *   are enabled.
+	 * - In return the ULPRs notify the nodes which requested a key once it is inserted, which
+	 *   USK subscriptions rely on. Under load these notifications can be missed, and fred's USK
+	 *   subscriptions then poll for the next edition only after a random delay of up to an
+	 *   hour. */
+	public boolean isULPRsEnabled() {
+		return true;
+	}
+
     @Before public final void setUpNodes()
             throws NodeInitException, InvalidThresholdException, IOException, FSParseException,
                    PeerParseException, ReferenceSignatureVerificationException, PeerTooOldException,
@@ -207,7 +228,7 @@ public abstract class AbstractMultiNodeTest
         params.ramStore = true;
         params.enableSwapping = ENABLE_SWAPPING;
         params.enableARKs = false; // We only connect the nodes locally, address lookup not needed
-        params.enableULPRs = true;
+        params.enableULPRs = isULPRsEnabled();
         params.enablePerNodeFailureTables = false; // l10n says cooldown is 10m -> too long -> Off
         params.enableSwapQueueing = ENABLE_SWAPPING;
         params.enablePacketCoalescing = true; // On to keep CPU load lower as that's our bottleneck
