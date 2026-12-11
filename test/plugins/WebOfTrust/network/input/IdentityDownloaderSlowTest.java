@@ -198,11 +198,16 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 			false, false, false, 0, 0, null, null, false, false, null, null, null);
 	}
 
-	/** A download at the fake network. Cancelling it calls onFailure() like fred does. */
+	/** A download at the fake network. Cancelling it calls onFailure() on the same thread like
+	 *  fred does, unless it was finished or cancelled already: Then fred's ClientGetter does
+	 *  nothing. */
 	static final class FakeGetter extends ClientGetter {
 		private final ClientGetCallback mCallback;
 
 		boolean mCancelled = false;
+
+		/** Must be set by the test when it calls onSuccess() / onFailure() of the callback. */
+		boolean mFinished = false;
 
 		FakeGetter(ClientGetCallback cb, FreenetURI uri, FetchContext ctx, short prio) {
 			super(cb, uri, ctx, prio);
@@ -210,6 +215,8 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		}
 
 		@Override public void cancel(ClientContext context) {
+			if(mFinished || mCancelled)
+				return;
 			mCancelled = true;
 			mCallback.onFailure(new FetchException(FetchExceptionMode.CANCELLED), this);
 		}
@@ -366,6 +373,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 	/** Only calls onSuccess(), whose result is not applied until
 	 *  {@link IdentityDownloaderSlow#processFinishedDownloads()}. */
 	private void callOnSuccess(FakeGetter g, IdentityXml xml) {
+		g.mFinished = true;
 		byte[] data = xml.toXml().getBytes(UTF8);
 		mSlow.onSuccess(new FetchResult(new ClientMetadata(), new ArrayBucket(data)), g);
 	}
@@ -378,6 +386,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 
 	/** Like {@link #callOnSuccess(FakeGetter, IdentityXml)} for onFailure(). */
 	private void callOnFailure(FakeGetter g, FetchExceptionMode mode) {
+		g.mFinished = true;
 		mSlow.onFailure(new FetchException(mode), g);
 	}
 
@@ -748,6 +757,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 				super.free();
 			}
 		};
+		fetchOf(URI_B, 3).mFinished = true;
 		mSlow.onSuccess(new FetchResult(new ClientMetadata(), failing), fetchOf(URI_B, 3));
 		assertTrue(freed[0]);
 		mSlow.processFinishedDownloads();
@@ -966,6 +976,26 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 			assertEquals(0, mWoT.getIdentityDownloaderController().getIdentityDownloaderSlow()
 				.getQueue().size());
 		}}
+		assertNoErrorsLogged();
+	}
+
+	/** A download which fred has finished but whose result was not applied yet still counts as
+	 *  running. If WoT cancels it meanwhile, e.g. because the target became distrusted, fred
+	 *  ignores the cancel(), and the result is applied later as usual. */
+	@Test public void testCancelOfFinishedDownloadBeforeItsResultIsApplied() throws Exception {
+		setUpChain();
+		mSlow.run();
+		FakeGetter b = fetchOf(URI_B, 3);
+		callOnSuccess(b, new IdentityXml("B", true));
+
+		mWoT.setTrust(mO.getID(), mA.getID(), (byte)-100, "");
+		assertEquals(list(), queue());
+		assertFalse(b.mCancelled);
+		assertEquals(list("B@3"), runningFetches());
+
+		mSlow.processFinishedDownloads();
+		assertEquals(list(), runningFetches());
+		assertEquals(1, statistics().mSucceededDownloads);
 		assertNoErrorsLogged();
 	}
 
