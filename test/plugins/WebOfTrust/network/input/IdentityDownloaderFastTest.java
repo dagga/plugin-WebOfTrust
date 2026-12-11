@@ -596,6 +596,28 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		assertEquals(1, s.mDownloadProcessingFailures);
 	}
 
+	/** fred calls onFound() on its own threads. It must not wait for the WebOfTrust lock nor for
+	 *  the IdentityDownloaderController lock, which WoT holds during a whole trust list import or
+	 *  Score computation, i.e. for minutes on a real node (GitHub issue #5): It only stores the
+	 *  edition to the {@link IdentityFileQueue}. */
+	@Test public void testOnFoundDoesNotWaitForWoTLocks() throws Exception {
+		IdentityFileQueue queue = mWebOfTrust.getIdentityFileQueue();
+		int queued = queue.getStatistics().mTotalQueuedFiles;
+		final USK usk = USK.create(getIdentity(mTrusted).getRequestURI());
+
+		LockHolder locks = new LockHolder(mWebOfTrust);
+		try {
+			locks.assertCompletesWhileLocked("onFound()", new Runnable() {
+				@Override public void run() {
+					mDownloader.onFound(usk, 1, fetchResult("<WoT/>"));
+				}});
+		} finally {
+			locks.release();
+		}
+		assertEquals(queued + 1, queue.getStatistics().mTotalQueuedFiles);
+		assertEquals(1, statistics().mDownloadedEditions);
+	}
+
 	/** Without a Freenet node the {@link IdentityDownloaderFast.DownloadScheduler} is never run
 	 *  automatically, so the callbacks' {@link IdentityDownloaderFast.StartDownloadCommand}s stay
 	 *  queued. */
