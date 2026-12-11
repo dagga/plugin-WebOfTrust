@@ -4298,6 +4298,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 	int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
 			final Map<String, Integer> rankCache) {
 		
+		return computeRankFromScratch_Caching(source, target, rankCache,
+			new ReceivedTrustsCache());
+	}
+
+	/** Same as {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)}, but reads the
+	 *  received Trusts of the identities through the given cache, which the caller may share
+	 *  among multiple calls as long as no Trust is changed meanwhile. */
+	private int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
+			final Map<String, Integer> rankCache, final ReceivedTrustsCache receivedTrusts) {
+		
 		// Check cache for whether we know the solution to this whole function call already
 		{
 			Integer cachedRank = rankCache.get(new ScoreID(source, target).toString());
@@ -4548,23 +4558,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		seen.add(target);
 		Vertex targetVertex = new Vertex(null, target, 0); // For Vertex.updateCacheWithMyPath()
-		for(Trust targetTrust : getReceivedTrusts(target)) {
-			Identity truster = targetTrust.getTruster();
-			int rank = targetTrust.getValue() > 0 ? 1 : Integer.MAX_VALUE;
-			
-			if(truster == source) {
-				// If a direct Trust exists from the OwnIdentity source to the target, then it
-				// must always overwrite any other rank paths. This is a demand of the specification
-				// of the WOT algorithm, see computeAllScoresWithoutCommit().
-				Vertex result = new Vertex(null, target,
-					rank != Integer.MAX_VALUE ? rank + sourceRank : Integer.MAX_VALUE);
-				
-				result.updateCacheWithMyself();
-				return result.rank;
-			}
-			
-			queue.add(new Vertex(targetVertex, truster, rank));
-		}
 		
 		// If a vertex has received a Trust from the source, all other Trusts it has received can
 		// be ignored. Thus, we cache the source Trusts: This allows us to first check for a
@@ -4576,6 +4569,32 @@ public final class WebOfTrust extends WebOfTrustInterface
 		for(Trust sourceTrust : getGivenTrusts(source)) {
 			// TODO: Performance: Add & use Trust.getTrusteeID(), can be computed from Trust ID
 			sourceTrusts.put(sourceTrust.getTrustee(), sourceTrust);
+		}
+		
+		{
+			final Trust targetTrustFromSource = sourceTrusts.get(target);
+			if(targetTrustFromSource != null) {
+				// If a direct Trust exists from the OwnIdentity source to the target, then it
+				// must always overwrite any other rank paths. This is a demand of the specification
+				// of the WOT algorithm, see computeAllScoresWithoutCommit().
+				// Checked before reading the received Trusts of the target: The OwnIdentity
+				// usually trusts popular identities, which receive thousands of Trusts.
+				Vertex result = new Vertex(null, target, targetTrustFromSource.getValue() > 0
+					? 1 + sourceRank : Integer.MAX_VALUE);
+				
+				result.updateCacheWithMyself();
+				return result.rank;
+			}
+		}
+		
+		final ReceivedTrusts targetTrusts = receivedTrusts.get(target);
+		for(int i = 0; i < targetTrusts.trusters.length; ++i) {
+			Identity truster = targetTrusts.trusters[i];
+			int rank = targetTrusts.values[i] > 0 ? 1 : Integer.MAX_VALUE;
+			
+			assert(truster != source) : "Handled by the check of sourceTrusts above";
+			
+			queue.add(new Vertex(targetVertex, truster, rank));
 		}
 		
 		while(!queue.isEmpty()) {
@@ -4631,8 +4650,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 
 			
-			for(Trust trust : getReceivedTrusts(vertex.identity)) {
-				Identity neighbourVertex = trust.getTruster();
+			final ReceivedTrusts trusts = receivedTrusts.get(vertex.identity);
+			for(int i = 0; i < trusts.trusters.length; ++i) {
+				Identity neighbourVertex = trusts.trusters[i];
 				
 				if(seen.contains(neighbourVertex))
 					continue; // Prevent infinite loop
@@ -4645,7 +4665,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// feature of a PQ. But it increases memory usage and runtime to have useless
 				// entries in the PQ.
 				
-				if(trust.getValue() > 0) {
+				if(trusts.values[i] > 0) {
 					queue.add(new Vertex(vertex, neighbourVertex,
 						vertex.rank != Integer.MAX_VALUE ? vertex.rank + 1 : Integer.MAX_VALUE));
 				} else {
@@ -4674,8 +4694,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// rank of MAX_VALUE, it couldn't give it to the target, but it does have it for itself
 			// and thus is not unreachable on its own.
 			boolean isUnreachable = true;
-			for(Trust trust : getReceivedTrusts(maybeUnreachable)) {
-				if(!seen.contains(trust.getTruster())) {
+			for(Identity truster : receivedTrusts.get(maybeUnreachable).trusters) {
+				if(!seen.contains(truster)) {
 					isUnreachable = false;
 					break;
 				}
@@ -4747,7 +4767,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * computation: It computes the Score of a popular identity again each time one of its
 	 * trusters changes, and on the real network an identity receives up to 19,000 trusts, so
 	 * without the cache it would read them from the database each time, see GitHub issue #35.
-	 * 
+	 * The rank computation after a distrust walks the received Trusts backwards from each
+	 * identity whose rank may have changed, and reads those of the popular identities many
+	 * times, too, see {@link WebOfTrust#updateRanksAfterDistrustWithoutCommit(Identity)}.
+	 *
 	 * It only keeps the trusters and the values, in the order of
 	 * {@link WebOfTrust#getReceivedTrusts(Identity)}. It is only valid as long as no Trust is
 	 * created, changed or deleted. Thus, use a new one for each computation.
@@ -5663,11 +5686,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// (It also opportunistically computes even more ranks than we request it to compute, which
 		// is the actual trick. See its JavaDoc)
 		HashMap<String, Integer> rankCache = new HashMap<String, Integer>();
+		// The rank computation walks the received Trusts of the identities backwards, and
+		// this function does not change Trusts, so all of its rank computations can share them.
+		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
 		
 		Score score;
 		while((score = scoreQueue.poll()) != null) {
-			int newRank
-				= computeRankFromScratch_Caching(score.getTruster(), score.getTrustee(), rankCache);
+			int newRank = computeRankFromScratch_Caching(
+				score.getTruster(), score.getTrustee(), rankCache, receivedTrusts);
 			
 			if(score.getRank() == newRank) {
 				assert(!scoresCreated.contains(score.getID()))
