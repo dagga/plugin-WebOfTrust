@@ -3823,8 +3823,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 		Identity truster, Identity trustee, byte newValue, String newComment)
 			throws InvalidParameterException {
 		
-		return setTrustWithoutCommit(truster, trustee, -1, newValue, newComment);
+		return setTrustWithoutCommit(
+			truster, trustee, NO_TRUSTEE_EDITION_HINT, newValue, newComment);
 	}
+
+	/**
+	 * Value for the trusteeEditionHint of
+	 * {@link #setTrustWithoutCommit(Identity, Identity, long, byte, String)} which means the
+	 * caller has no hint, as when the user sets a Trust: A new {@link Trust} gets -1, "unknown",
+	 * as {@link Trust#getTrusteeEdition()}, an existing one keeps its value.
+	 * 
+	 * Passing -1 instead would make {@link Trust#setTrusteeEdition(long)} refuse it for an existing
+	 * Trust with a known edition, e.g. one which createOwnIdentity() gives to a seed identity or
+	 * one whose truster's trust list was imported, and log the warning "Identity is trying to
+	 * decrease an edition hint" although it isn't a remote truster who did so. */
+	private static final long NO_TRUSTEE_EDITION_HINT = Long.MIN_VALUE;
 
 	/**
 	 * NOTICE: The passed trusteeEditionHint is **not** used to create an {@link EditionHint}
@@ -3837,7 +3850,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * wrongly get stored when they should not be stored.
 	 * 
 	 * @see #setTrustWithoutCommit(Identity, Identity, byte, String)
-	 * @param trusteeEditionHint See {@link Trust#setTrusteeEdition(long)} */
+	 * @param trusteeEditionHint See {@link Trust#setTrusteeEdition(long)}, or
+	 *     {@link #NO_TRUSTEE_EDITION_HINT}. */
 	Trust setTrustWithoutCommit(Identity truster, Identity trustee, long trusteeEditionHint,
 			byte newValue, String newComment)
 				throws InvalidParameterException {
@@ -3848,7 +3862,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			final Trust oldTrust = trust.clone();
 			trust.trusterEditionUpdated();
 			// Must be called before Score updates to ensure it is visible to IdentityDownloader
-			trust.setTrusteeEdition(trusteeEditionHint);
+			if(trusteeEditionHint != NO_TRUSTEE_EDITION_HINT)
+				trust.setTrusteeEdition(trusteeEditionHint);
 			trust.setComment(newComment);
 			final boolean valueChanged = trust.getValue() != newValue; 
 			
@@ -3874,7 +3889,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 		} catch (NotTrustedException e) {
 			trust = new Trust(this, truster, trustee, newValue, newComment);
-			trust.setTrusteeEdition(trusteeEditionHint);
+			trust.setTrusteeEdition(
+				trusteeEditionHint != NO_TRUSTEE_EDITION_HINT ? trusteeEditionHint : -1);
 			trust.storeWithoutCommit();
 			
 			mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(null, trust);
@@ -6546,7 +6562,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 		}
 		
-		Logger.normal(this, "Set publishIntroductionPuzzles to " + true + " for " + identity);		
+		Logger.normal(this, "Set publishIntroductionPuzzles to " + publishIntroductionPuzzles
+			+ " for " + identity);
 	}
 	
 	/**

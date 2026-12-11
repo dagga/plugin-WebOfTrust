@@ -355,9 +355,20 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		return result;
 	}
 
+	/** Completes the download successfully, and checks that onSuccess() freed the Bucket of the
+	 *  FetchResult (GitHub issue #10). */
 	private void succeed(FakeGetter g, IdentityXml xml) {
 		byte[] data = xml.toXml().getBytes(UTF8);
-		mSlow.onSuccess(new FetchResult(new ClientMetadata(), new ArrayBucket(data)), g);
+		final boolean[] freed = { false };
+		@SuppressWarnings("serial")
+		ArrayBucket bucket = new ArrayBucket(data) {
+			@Override public void free() {
+				freed[0] = true;
+				super.free();
+			}
+		};
+		mSlow.onSuccess(new FetchResult(new ClientMetadata(), bucket), g);
+		assertTrue(freed[0]);
 	}
 
 	private void fail(FakeGetter g, FetchExceptionMode mode) {
@@ -845,6 +856,44 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		mSlow.run();
 		assertEquals(list(), runningFetches());
 		assertEquals(2, fetchCount());
+	}
+
+	// terminate() /////////////////////////////////////////////////////////////////////////////////
+
+	/** GitHub issue #6: Unloading WoT must cancel all running downloads. Their hints are kept so
+	 *  they are downloaded again in the next session. */
+	@Test public void testTerminateCancelsDownloads() throws Exception {
+		new IdentityXml("A", true).trust(URI_B, 3, 100, "").trust(URI_C, 2, 100, "")
+			.importAs(mWoT, URI_A, 1);
+		mSlow.run();
+		assertEquals(list("B@3", "C@2"), runningFetches());
+		assertEquals(2, mFetches.size());
+		
+		java.io.File database = mWoT.getDatabaseFile();
+		WebOfTrust wot = mWoT;
+		mWoT = null; // Prevent the @After function from terminating it again.
+		wot.terminate();
+		assertTrue(wot.isTerminated());
+		for(FakeGetter g : mFetches)
+			assertTrue(g.getURI().toString(), g.mCancelled);
+		assertEquals(0, ((java.util.Map<?, ?>)getField(mSlow, "mDownloads")).size());
+		// Cancelling is no failure. (statistics() would query the closed database.)
+		assertEquals(0, getField(mSlow, "mFailedPermanentlyDownloads"));
+		assertEquals(0, getField(mSlow, "mFailedTemporarilyDownloads"));
+		
+		WebOfTrust reopened = new WebOfTrust(database.toString());
+		try {
+			IdentityDownloaderSlow slow
+				= reopened.getIdentityDownloaderController().getIdentityDownloaderSlow();
+			synchronized(reopened) {
+			synchronized(reopened.getIdentityDownloaderController()) {
+				assertEquals(2, slow.getQueue().size());
+			}}
+			assertTrue(reopened.verifyDatabaseIntegrity());
+		} finally {
+			reopened.terminate();
+		}
+		assertNoErrorsLogged();
 	}
 
 	// storeAbortFetchCommandWithoutCommit() //////////////////////////////////////////////////////
