@@ -149,6 +149,64 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		unloadWoTAndReopenDatabase().terminate();
 	}
 
+	/**
+	 * If Java may not use enough memory for the upgrade, WoT must not load, and neither modify
+	 * the database nor leave a backup behind: Each failed attempt would leave one otherwise.
+	 * Once the memory suffices WoT must upgrade the very same database. */
+	@Test public void testTooSmallHeapRefusesUpgradeAndLeavesDatabaseUnchanged() throws Exception {
+		File source = getFixture(FIXTURE_BUILD0021);
+		File database = installDatabase(source);
+		File directory = database.getParentFile();
+		long lastModified = database.lastModified();
+
+		System.setProperty(WebOfTrust.UPGRADE_MAX_HEAP_TEST_PROPERTY,
+			Long.toString(WebOfTrust.UPGRADE_HEAP_BASE - 1));
+		try {
+			assertNull("WoT must not upgrade with too little memory", tryLoadWoT());
+			// Also not at the next attempt.
+			assertNull(tryLoadWoT());
+		} finally {
+			System.clearProperty(WebOfTrust.UPGRADE_MAX_HEAP_TEST_PROPERTY);
+		}
+
+		assertArrayEquals(sha256(source), sha256(database));
+		assertEquals(lastModified, database.lastModified());
+		assertEquals(asList(database.getName()), asList(directory.list()));
+
+		WebOfTrust wot = loadWoT();
+		assertEquals(WebOfTrust.DATABASE_FORMAT_VERSION, wot.getConfig().getDatabaseFormatVersion());
+		assertArrayEquals(sha256(source), sha256(new File(directory, BACKUP_NAME)));
+		unloadWoTAndReopenDatabase().terminate();
+	}
+
+	/** The memory which the upgrade needs, calibrated on the measurements of GitHub issue #7. */
+	@Test public void testHeapNeededForUpgrade() {
+		final long mebibyte = 1024 * 1024;
+		// 369136 Trusts: Succeeded with -Xmx512m, whose Runtime.maxMemory() was 494 MiB, and
+		// ran out of memory with -Xmx384m.
+		long measured = WebOfTrust.getHeapNeededForUpgrade(369136);
+		assertTrue(measured <= 494 * mebibyte);
+		assertTrue(measured > 384 * mebibyte);
+		WebOfTrust.checkHeapForUpgrade(369136, 494 * mebibyte, 7);
+		WebOfTrust.checkHeapForUpgrade(369136, Long.MAX_VALUE, 7);
+		// Small databases need little memory.
+		WebOfTrust.checkHeapForUpgrade(0, 64 * mebibyte, 7);
+		WebOfTrust.checkHeapForUpgrade(10000, 128 * mebibyte, 7);
+
+		try {
+			WebOfTrust.checkHeapForUpgrade(369136, 370 * mebibyte, 7);
+			fail("Must refuse");
+		} catch(UnsupportedOperationException e) {
+			String message = e.getMessage();
+			assertTrue(message, message.contains(" 7 "));
+			assertTrue(message, message.contains("369136 trust values"));
+			assertTrue(message, message.contains("about 451 MiB"));
+			assertTrue(message, message.contains("maximum is 370 MiB"));
+			assertTrue(message, message.contains("not changed"));
+			assertTrue(message, message.contains("wrapper.java.maxmemory=512"));
+		}
+	}
+
 	/** The backup function itself: Copies, never overwrites, refuses if it cannot. */
 	@Test public void testBackupDatabaseBeforeUpgrade() throws Exception {
 		File database = new File(mTempFolder.newFolder(), WebOfTrust.DATABASE_FILENAME);

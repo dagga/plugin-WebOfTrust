@@ -156,6 +156,29 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * every startup: Each backup is as large as the database. */
 	static final int DATABASE_UPGRADE_BACKUP_MAX_COUNT = 10;
 
+	/**
+	 * The Java heap which the upgrade of a database to format 8 needs, besides
+	 * {@link #UPGRADE_HEAP_PER_TRUST} per {@link Trust}: upgradeDatabaseFormatVersion7() changes
+	 * all Trusts in a single transaction, so they all stay in memory until it commits.
+	 * {@link #openDatabase(File, boolean)} refuses to upgrade if the heap is smaller than that,
+	 * see {@link #checkHeapForUpgrade(long, long, int)}: Running out of memory during the upgrade
+	 * also broke other parts of the node, e.g. FProxy, and every restart would try again.
+	 *
+	 * Measured in a node on a database of 21146 identities and 369136 Trusts (GitHub issue #7):
+	 * With -Xmx512m, i.e. a {@link Runtime#maxMemory()} of 494 MiB, the upgrade succeeded and
+	 * the live heap reached 405 MiB. With -Xmx384m it ran out of memory. The values here require
+	 * 451 MiB for that database. */
+	static final long UPGRADE_HEAP_BASE = 64L * 1024 * 1024;
+
+	/** @see #UPGRADE_HEAP_BASE */
+	static final long UPGRADE_HEAP_PER_TRUST = 1100;
+
+	/**
+	 * For unit tests only: If this system property is set, {@link #checkHeapForUpgrade(long,
+	 * long, int)} uses its value as the maximal heap instead of {@link Runtime#maxMemory()}.
+	 * A system property because the tests load WoT from its JAR, with a class loader of its own. */
+	static final String UPGRADE_MAX_HEAP_TEST_PROPERTY = "WOT_test_upgradeMaxHeap";
+
 	/* References from the node */
 	
 	/** The node's interface to connect the plugin with the node, needed for retrieval of all other interfaces */
@@ -784,6 +807,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 				  + "upgrade databases, the database was not changed: " + file);
 			}
 
+			// Before the backup: Otherwise each refused attempt would leave one behind.
+			checkHeapForUpgrade(peekTrustCount(file),
+				Long.getLong(UPGRADE_MAX_HEAP_TEST_PROPERTY, Runtime.getRuntime().maxMemory()),
+				formatVersion);
+
 			try {
 				File backup = backupDatabaseBeforeUpgrade(file, formatVersion);
 				Logger.warning(this, "Your WoT database will now be upgraded from format version "
@@ -807,6 +835,38 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 
 		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
+	}
+
+	/** @return The Java heap which upgrading a database with the given number of {@link Trust}s
+	 *      to format 8 needs, see {@link #UPGRADE_HEAP_BASE}. */
+	static long getHeapNeededForUpgrade(long trustCount) {
+		return UPGRADE_HEAP_BASE + trustCount * UPGRADE_HEAP_PER_TRUST;
+	}
+
+	/**
+	 * Refuses to upgrade a database with the given number of {@link Trust}s if the given maximal
+	 * Java heap is smaller than {@link #getHeapNeededForUpgrade(long)}.
+	 *
+	 * @param maxHeap {@link Runtime#maxMemory()}, {@link Long#MAX_VALUE} if there is no limit.
+	 * @throws UnsupportedOperationException With a message for the user, which the node shows as
+	 *     the reason why the plugin could not be loaded. */
+	static void checkHeapForUpgrade(long trustCount, long maxHeap, int formatVersion) {
+		final long needed = getHeapNeededForUpgrade(trustCount);
+		if(maxHeap >= needed)
+			return;
+
+		final long mebibyte = 1024 * 1024;
+		// Runtime.maxMemory() is smaller than -Xmx, e.g. 494 MiB for -Xmx512m, so this asks for
+		// some more, rounded up to a multiple of 128 MiB.
+		final long recommended = ((needed * 11 / 10) / (128 * mebibyte) + 1) * 128;
+		throw new UnsupportedOperationException(
+			"The format version of your WoT database is " + formatVersion + " and must be "
+		  + "upgraded to " + DATABASE_FORMAT_VERSION + ", but Java may not use enough memory for "
+		  + "that: The database contains " + trustCount + " trust values, the upgrade needs about "
+		  + (needed / mebibyte) + " MiB of memory, the maximum is " + (maxHeap / mebibyte)
+		  + " MiB. The database was not changed. Please allow Freenet to use at least "
+		  + recommended + " MiB of memory and restart it: In the file wrapper.conf in the "
+		  + "Freenet directory, set wrapper.java.maxmemory=" + recommended + ".");
 	}
 
 	/**
@@ -1847,6 +1907,22 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * @return The WOT database format version of the given database. -1 if there is no Configuration stored in it or multiple configurations exist.
 	 */
 	@SuppressWarnings("deprecation")
+	/**
+	 * Opens the database read-only, like {@link #peekDatabaseFormatVersion(File)}.
+	 * @return The number of {@link Trust}s stored in it, for
+	 *     {@link #checkHeapForUpgrade(long, long, int)}. */
+	private long peekTrustCount(File dbFile) {
+		ObjectContainer database
+			= Db4o.openFile(getNewDatabaseConfiguration(true), dbFile.getAbsolutePath());
+		try {
+			final Query query = database.query();
+			query.constrain(Trust.class);
+			return query.execute().size();
+		} finally {
+			database.close();
+		}
+	}
+
 	private int peekDatabaseFormatVersion(File dbFile) {
 		if(!dbFile.exists())
 			return -1;
