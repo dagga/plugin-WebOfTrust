@@ -6536,7 +6536,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 		}
 		
-		Logger.normal(this, "Set publishIntroductionPuzzles to " + true + " for " + identity);		
+		Logger.normal(this, "Set publishIntroductionPuzzles to " + publishIntroductionPuzzles
+			+ " for " + identity);
 	}
 	
 	/**
