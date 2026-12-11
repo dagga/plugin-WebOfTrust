@@ -312,6 +312,31 @@ public final class IdentityDownloaderSlow implements
 	private final HashMap<FreenetURI, ClientGetter> mDownloads;
 
 	/**
+	 * Downloads which fred has finished by calling {@link #onSuccess(FetchResult, ClientGetter)}
+	 * or {@link #onFailure(FetchException, ClientGetter)}, in the order of the calls, whose
+	 * results were not applied by {@link #processFinishedDownloads()} yet.
+	 *
+	 * fred calls the callbacks on its own threads. Applying their result requires the locks of
+	 * {@link #mWoT} and {@link #mLock}, which WoT holds during a whole trust list import or Score
+	 * computation - for minutes on a real node after a distrust. So the callbacks only add their
+	 * result here and schedule {@link #mFinishedDownloadsProcessor}, which applies it on a thread
+	 * of WoT. The callbacks thereby never wait for those locks (GitHub issue #5, Mantis 5970).
+	 * The downloads stay in {@link #mDownloads} until their result is applied, so they are not
+	 * started again before.
+	 *
+	 * Guarded by synchronized(mFinishedDownloads), which is the innermost lock: No other lock may
+	 * be acquired while holding it. */
+	private final ArrayList<FinishedDownload> mFinishedDownloads = new ArrayList<>();
+
+	/**
+	 * Runs {@link #processFinishedDownloads()} after {@link #mFinishedDownloads} got a new entry.
+	 * Lifecycle like {@link #mDownloadSchedulerThread}, it is set by {@link #start()} before that
+	 * one.
+	 * Volatile since the callbacks of fred and stop() read it without synchronization. */
+	private volatile DelayedBackgroundJob mFinishedDownloadsProcessor
+		= MockDelayedBackgroundJob.DEFAULT;
+
+	/**
 	 * Key = {@link EditionHint#getURI()} of a download which failed temporarily, value =
 	 * {@link System#nanoTime()} until which {@link #run()} must not retry it, see
 	 * {@link #TEMPORARY_FAILURE_RETRY_DELAY_MS}.
@@ -414,10 +439,12 @@ public final class IdentityDownloaderSlow implements
 			PluginRespirator respirator = mWoT.getPluginRespirator();
 			Ticker ticker;
 			Runnable jobRunnable;
+			Runnable processorRunnable;
 			
 			if(respirator != null) { // We are connected to a node
 				ticker = respirator.getNode().getTicker();
 				jobRunnable = this;
+				processorRunnable = new FinishedDownloadsProcessor();
 			} else { // We are inside of a unit test
 				Logger.warning(this,
 				    "No PluginRespirator available, will never run mDownloadSchedulerThread. "
@@ -438,7 +465,12 @@ public final class IdentityDownloaderSlow implements
 					 //   should not happen since their timing cannot be guaranteed to match the
 					 //   unit tests execution state.
 				}};
+				// Unit tests call processFinishedDownloads() manually, for the same reasons.
+				processorRunnable = jobRunnable;
 			}
+
+			mFinishedDownloadsProcessor = new TickerDelayedBackgroundJob(processorRunnable,
+				"WoT IdentityDownloaderSlow finished downloads", 0, ticker);
 			
 			// Set the volatile mDownloadSchedulerThread after everything which terminate() must
 			// cleanup is initialized to ensure that terminate() can use the variable (without
@@ -512,12 +544,24 @@ public final class IdentityDownloaderSlow implements
 			Logger.error(this, "stop() should not be interrupt()ed.", e);
 		}
 		
+		// Results of finished downloads which arrive from now on are applied by the loop at the
+		// end of this function.
+		mFinishedDownloadsProcessor.terminate();
+		try {
+			mFinishedDownloadsProcessor.waitForTermination(Long.MAX_VALUE);
+		} catch (InterruptedException e) {
+			Logger.error(this, "stop() should not be interrupt()ed.", e);
+		}
+
 		// Nothing can start downloads anymore so we can now cancel the running ones.
 		// We still do need to acquire locks: Downloads may finish concurrently via the onSuccess()
-		// and onFailure() callbacks - which will access the same data structure (mDownloads) as we
-		// do now.
-		synchronized(mWoT) { // For onFailure(), see comment inside the block
+		// and onFailure() callbacks - whose results we apply to the same data structure
+		// (mDownloads) as we access now.
+		synchronized(mWoT) { // For processFinishedDownloads()
 		synchronized(mLock) { // For access of mDownloads
+			// Apply the results which are pending already so we don't cancel finished downloads.
+			processFinishedDownloads();
+
 			// To prevent modification of mDownloads while we iterate over it we must copy it: While
 			// we iterate over it we want to call ClientGetter.cancel() on the entries, but that
 			// will call this.onFailure() on the same thread, which will remove the relevant entries
@@ -537,18 +581,21 @@ public final class IdentityDownloaderSlow implements
 		}
 		
 		// For some downloads onFailure() / onSuccess() may have already been in progress while we
-		// tried to cancel all downloads above.
-		// The functions cannot have returned in the above synchronized{} then because they need
-		// the same locks.
+		// tried to cancel all downloads above, or fred may call them on a different thread than
+		// cancel().
+		// Their results are added to mFinishedDownloads and only removed from mDownloads by
+		// processFinishedDownloads(), which mFinishedDownloadsProcessor won't run anymore.
 		// Thus, to ensure no more onFailure() / onSuccess() are running and all downloads are
-		// really gone, we must wait until mDownloads.size() == 0.
+		// really gone, we must apply their results here until mDownloads.size() == 0.
 		// FIXME: Fix the lack of this in all other WoT/FT classes which start fetches/inserts, and
 		// also in fred class TransferThread.
 		while(true) {
+			synchronized(mWoT) {
 			synchronized(mLock) {
+				processFinishedDownloads();
 				if(mDownloads.size() == 0)
 					break;
-			}
+			}}
 			
 			try {
 				sleep(100);
@@ -628,6 +675,10 @@ public final class IdentityDownloaderSlow implements
 		synchronized(mWoT) {
 		synchronized(mLock) {
 			if(logMINOR) Logger.minor(this, "run()...");
+
+			// Not necessary as mFinishedDownloadsProcessor does it, but gives an accurate
+			// getRunningDownloadCount() in case it didn't get the locks yet.
+			processFinishedDownloads();
 			
 			// We don't have to take a database transaction lock:
 			// We don't write anything to the database here.
@@ -1141,27 +1192,15 @@ public final class IdentityDownloaderSlow implements
 			Closer.close(inputStream);
 			Closer.close(bucket);
 			
-			synchronized(mLock) {
-				// The statistics are updated here instead of at the beginning of the function to
-				// not take mLock before the download is stored to the mOutputQueue: The
-				// IdentityFileProcessor may hold the lock for a long time, and the purpose of
-				// the IdentityFileQueue is to not stall downloads meanwhile.
-				// If storing failed, e.g. due to lack of disk space, the hint was kept so the
-				// download will be retried, so it is counted as a temporary failure, and the
-				// retry is delayed like for other temporary failures.
-				if(queued)
-					++mSucceededDownloads;
-				else
-					++mFailedTemporarilyDownloads;
-				
-				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
-				assert(state == removed);
-				
-				if(!queued)
-					backOffFromRetrying(uri);
-				else if(mDownloads.size() < getMinRunningDownloadCount())
-					mDownloadSchedulerThread.triggerExecution(0);
-			}
+			// The statistics etc. are not updated here but by processFinishedDownloads() to not
+			// wait for mLock: The IdentityFileProcessor and WoT's Score computation may hold the
+			// lock for a long time, and the purpose of the IdentityFileQueue is to not stall
+			// downloads meanwhile.
+			// If storing failed, e.g. due to lack of disk space, the hint was kept so the
+			// download will be retried, so it is counted as a temporary failure, and the
+			// retry is delayed like for other temporary failures.
+			onDownloadFinished(new FinishedDownload(state, uri,
+				queued ? DownloadResult.SUCCEEDED : DownloadResult.FAILED_TEMPORARILY, null));
 		}
 	}
 
@@ -1206,7 +1245,7 @@ public final class IdentityDownloaderSlow implements
 
 	@Override public void onFailure(FetchException e, ClientGetter state) {
 		FreenetURI uri = null;
-		boolean failedTemporarily = false;
+		DownloadResult result = DownloadResult.UNKNOWN_FAILURE;
 		
 		try {
 			uri = state.getURI();
@@ -1217,11 +1256,7 @@ public final class IdentityDownloaderSlow implements
 				
 				// Someone gave us a fake EditionHint to an edition which doesn't actually exist
 				// -> Doesn't make sense to retry.
-				synchronized(mLock) {
-					++mFailedPermanentlyDownloads;
-					++mDataNotFoundDownloads;
-				}
-				dequeueNotDownloadableEdition(uri, e);
+				result = DownloadResult.DATA_NOT_FOUND;
 				
 				// FIXME: Punish the publisher of the bogus hint
 				// NOTICE: Hints for edition 0 must not be punished: Old WoT versions (build0020,
@@ -1232,22 +1267,20 @@ public final class IdentityDownloaderSlow implements
 					Logger.minor(this, "Download cancelled: " + uri);
 					
 				// This happening is a normal part of terminate()ing -> Don't delete the hint
+				result = DownloadResult.CANCELLED;
 			} else if(e.isDefinitelyFatal()) {
 				Logger.error(this, "Download failed fatally, possibly due to corrupt remote data: "
 					+ uri, e);
 				
 				// isDefinitelyFatal() includes post-download problems such as errors in the archive
 				// metadata so we must delete the hint to ensure it doesn't clog the download queue.
-				synchronized(mLock) {
-					++mFailedPermanentlyDownloads;
-				}
-				dequeueNotDownloadableEdition(uri, e);
+				result = DownloadResult.FAILED_PERMANENTLY;
 			} else if(e.isFatal()) {
 				Logger.error(this, "Download failed fatally: " + uri, e);
 				
 				// isFatal() includes temporary problems such as running out of disk space.
 				// Thus don't delete the hint so we can try downloading it again. 
-				failedTemporarily = true;
+				result = DownloadResult.FAILED_TEMPORARILY;
 				// FIXME: It probably would be more safe to replace usage of fred's isFatal(),
 				// and also the above usage of isDefinitelyFatal(), with code of our own which
 				// contains a switch() to handle *all* FetchException failure modes:
@@ -1255,40 +1288,166 @@ public final class IdentityDownloaderSlow implements
 				// fetched because we didn't inspect fred's isFatal() implementation well enough or
 				// because someone changes it.
 				// It would also ensure we do retry stuff which should be retried.
-				
-				synchronized(mLock) {
-					++mFailedTemporarilyDownloads;
-				}
 			} else {
 				Logger.warning(this, "Download failed non-fatally: " + uri, e);
 				
 				// What remains here is problems such as lack of network connectivity so we must
 				// not delete the hint as retrying will likely work.
-				failedTemporarily = true;
-				
-				synchronized(mLock) {
-					++mFailedTemporarilyDownloads;
-				}
+				result = DownloadResult.FAILED_TEMPORARILY;
 			}
 		} catch(Error | RuntimeException e2) {
 			Logger.error(this, "onFailure(): Double fault for: " + uri, e2);
 		} finally {
-			synchronized(mLock) {
-				ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
-				assert(state == removed);
+			onDownloadFinished(new FinishedDownload(state, uri, result, e));
+		}
+	}
 				
-				if(failedTemporarily) {
-					backOffFromRetrying(uri);
-				} else if(mDownloads.size() < getMinRunningDownloadCount()) {
-					// Schedule new downloads. Intentionally don't not do that if the failure mode
-					// is CANCELLED, i.e. if we are shutting down:
-					// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
-					// so we don't need to introduce additional check here which would get executed
-					// during the whole uptime only for being useful for a finite amount of
-					// executions during shutdown.
-					mDownloadSchedulerThread.triggerExecution(0);
+	/** The result of a download, as passed by {@link FinishedDownload} from the callbacks of fred
+	 *  to {@link IdentityDownloaderSlow#processFinishedDownloads()}. */
+	private enum DownloadResult {
+		/** The edition was stored to the {@link IdentityDownloaderSlow#mOutputQueue}. */
+		SUCCEEDED,
+		/** Deletes the hints for the edition. */
+		DATA_NOT_FOUND,
+		/** E.g. corrupt data. Deletes the hints for the edition. */
+		FAILED_PERMANENTLY,
+		/** Keeps the hints. */
+		CANCELLED,
+		/** Keeps the hints, the download is retried after
+		 *  {@link IdentityDownloaderSlow#TEMPORARY_FAILURE_RETRY_DELAY_MS}. Includes downloads which
+		 *  succeeded but could not be stored to the IdentityFileQueue. */
+		FAILED_TEMPORARILY,
+		/** onFailure() failed to determine the result. Keeps the hints. */
+		UNKNOWN_FAILURE
+	}
+
+	/** A download which fred has finished, see {@link IdentityDownloaderSlow#mFinishedDownloads}.
+	 *  Not stored in the database. */
+	private static final class FinishedDownload {
+		final ClientGetter mDownload;
+		
+		/** Null if {@link ClientGetter#getURI()} failed. */
+		final FreenetURI mURI;
+		
+		final DownloadResult mResult;
+		
+		/** Null if the download succeeded. */
+		final FetchException mFailure;
+		
+		FinishedDownload(ClientGetter download, FreenetURI uri, DownloadResult result,
+				FetchException failure) {
+			mDownload = download;
+			mURI = uri;
+			mResult = result;
+			mFailure = failure;
+		}
+	}
+
+	/**
+	 * Called by the callbacks of fred when a download has finished. Must not acquire any lock
+	 * besides {@link #mFinishedDownloads}, see its JavaDoc.
+	 * 
+	 * Exception: If the calling thread holds the locks of {@link #mWoT} and {@link #mLock}
+	 * already, the result is applied at once, as these callbacks used to do. That is the case
+	 * when WoT cancels a download itself, e.g. by {@link #stop()} or
+	 * {@link #storeAbortFetchCommandWithoutCommit(Identity)}: fred calls onFailure() on the thread
+	 * which calls {@link ClientGetter#cancel(ClientContext)}, and those functions expect the
+	 * download to be removed from {@link #mDownloads} once cancel() returns.
+	 * Only the given result is applied then, not the pending ones of other threads: The caller
+	 * may be in the middle of a transaction, which applying a DataNotFound would commit. */
+	private void onDownloadFinished(FinishedDownload d) {
+		if(Thread.holdsLock(mWoT) && Thread.holdsLock(mLock)) {
+			processFinishedDownload(d);
+			return;
+		}
+
+		synchronized(mFinishedDownloads) {
+			mFinishedDownloads.add(d);
+		}
+		mFinishedDownloadsProcessor.triggerExecution(0);
+	}
+
+	/**
+	 * Applies the results of the downloads in {@link #mFinishedDownloads}, in the order in which
+	 * they finished: Updates the statistics, removes the downloads from {@link #mDownloads},
+	 * deletes the hints of editions which cannot be downloaded, and schedules {@link #run()} to
+	 * start further downloads or to retry the temporarily failed ones.
+	 * 
+	 * Acquires the locks of {@link #mWoT} and {@link #mLock}, and the database transaction lock
+	 * if hints are deleted.
+	 * Package-private for unit tests: They don't run the {@link #mFinishedDownloadsProcessor}, see
+	 * {@link #start()}. */
+	void processFinishedDownloads() {
+		synchronized(mWoT) {
+		synchronized(mLock) {
+			while(true) {
+				FinishedDownload d;
+				synchronized(mFinishedDownloads) {
+					if(mFinishedDownloads.isEmpty())
+						return;
+					d = mFinishedDownloads.remove(0);
 				}
+				processFinishedDownload(d);
 			}
+		}}
+	}
+
+	/** Must be called while synchronized on {@link #mWoT} and {@link #mLock}. */
+	private void processFinishedDownload(FinishedDownload d) {
+		FreenetURI uri = d.mURI;
+		
+		try {
+			switch(d.mResult) {
+				case SUCCEEDED:
+					++mSucceededDownloads;
+					break;
+				case DATA_NOT_FOUND:
+					++mFailedPermanentlyDownloads;
+					++mDataNotFoundDownloads;
+					dequeueNotDownloadableEdition(uri, d.mFailure);
+					break;
+				case FAILED_PERMANENTLY:
+					++mFailedPermanentlyDownloads;
+					dequeueNotDownloadableEdition(uri, d.mFailure);
+					break;
+				case FAILED_TEMPORARILY:
+					++mFailedTemporarilyDownloads;
+					break;
+				case CANCELLED:
+				case UNKNOWN_FAILURE:
+					break;
+				default:
+					throw new IllegalStateException("Unknown result: " + d.mResult);
+			}
+		} catch(Error | RuntimeException e) {
+			Logger.error(this, "processFinishedDownload(): Failed for: " + uri, e);
+		} finally {
+			ClientGetter removed = (uri != null ? mDownloads.remove(uri) : null);
+			assert(d.mDownload == removed);
+			
+			if(d.mResult == DownloadResult.FAILED_TEMPORARILY) {
+				backOffFromRetrying(uri);
+			} else if(mDownloads.size() < getMinRunningDownloadCount()) {
+				// Schedule new downloads. Intentionally don't not do that if the failure mode
+				// is CANCELLED, i.e. if we are shutting down:
+				// The shutdown function stop() will disable mDownloadSchedulerThread anyway,
+				// so we don't need to introduce additional check here which would get executed
+				// during the whole uptime only for being useful for a finite amount of
+				// executions during shutdown.
+				mDownloadSchedulerThread.triggerExecution(0);
+			}
+		}
+	}
+
+	/** Runs {@link IdentityDownloaderSlow#processFinishedDownloads()} on
+	 *  {@link IdentityDownloaderSlow#mFinishedDownloadsProcessor}. */
+	private final class FinishedDownloadsProcessor implements PrioRunnable {
+		@Override public void run() {
+			processFinishedDownloads();
+		}
+
+		@Override public int getPriority() {
+			return DOWNLOADER_THREAD_PRIORITY;
 		}
 	}
 
@@ -2247,6 +2406,10 @@ public final class IdentityDownloaderSlow implements
 			synchronized(IdentityDownloaderSlow.this.mWoT) {
 			synchronized(IdentityDownloaderSlow.this.mLock) {
 			synchronized(Persistent.transactionLock(IdentityDownloaderSlow.this.mDB)) {
+				// Include the downloads which have finished but whose results were not applied
+				// yet, as if the callbacks of fred had applied them, which they used to do.
+				processFinishedDownloads();
+
 				mQueuedDownloads = getQueue().size();
 				this.mTotalQueuedDownloadsInSession
 					= IdentityDownloaderSlow.this.mTotalQueuedDownloadsInSession;

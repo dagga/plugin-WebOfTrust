@@ -355,12 +355,29 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		return result;
 	}
 
+	/** Completes the download like fred does: Calls onSuccess() on a thread which doesn't hold
+	 *  WoT's locks. Then applies the result like the IdentityDownloaderSlow does afterwards on a
+	 *  thread of its own, see {@link #callOnSuccess(FakeGetter, IdentityXml)}. */
 	private void succeed(FakeGetter g, IdentityXml xml) {
+		callOnSuccess(g, xml);
+		mSlow.processFinishedDownloads();
+	}
+
+	/** Only calls onSuccess(), whose result is not applied until
+	 *  {@link IdentityDownloaderSlow#processFinishedDownloads()}. */
+	private void callOnSuccess(FakeGetter g, IdentityXml xml) {
 		byte[] data = xml.toXml().getBytes(UTF8);
 		mSlow.onSuccess(new FetchResult(new ClientMetadata(), new ArrayBucket(data)), g);
 	}
 
+	/** Like {@link #succeed(FakeGetter, IdentityXml)} for onFailure(). */
 	private void fail(FakeGetter g, FetchExceptionMode mode) {
+		callOnFailure(g, mode);
+		mSlow.processFinishedDownloads();
+	}
+
+	/** Like {@link #callOnSuccess(FakeGetter, IdentityXml)} for onFailure(). */
+	private void callOnFailure(FakeGetter g, FetchExceptionMode mode) {
 		mSlow.onFailure(new FetchException(mode), g);
 	}
 
@@ -733,6 +750,7 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		};
 		mSlow.onSuccess(new FetchResult(new ClientMetadata(), failing), fetchOf(URI_B, 3));
 		assertTrue(freed[0]);
+		mSlow.processFinishedDownloads();
 		assertEquals(list(), runningFetches());
 		assertEquals(list("A->B@3"), queue());
 		assertEquals(0, mWoT.getIdentityFileQueue().getSize());
@@ -845,6 +863,125 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		mSlow.run();
 		assertEquals(list(), runningFetches());
 		assertEquals(2, fetchCount());
+	}
+
+	// Locking: GitHub issue #5 ///////////////////////////////////////////////////////////////////
+
+	/**
+	 * fred calls onSuccess() and onFailure() on its own threads. They must not wait for the
+	 * WebOfTrust lock nor for the IdentityDownloaderController lock: WoT holds both during a whole
+	 * trust list import or Score computation, which took minutes on a real node, so fred's
+	 * threads would be blocked meanwhile (GitHub issue #5).
+	 * The callbacks only record the result, the IdentityDownloaderSlow applies it with the locks
+	 * held, and the result is the same as if the callbacks had taken the locks. */
+	@Test public void testCallbacksDoNotWaitForWoTLocks() throws Exception {
+		new IdentityXml("A", true).trust(URI_B, 3, 100, "").trust(URI_C, 2, 100, "")
+			.trust(URI_D, 4, 100, "").importAs(mWoT, URI_A, 1);
+		mSlow.run();
+		assertEquals(list("B@3", "C@2", "D@4"), runningFetches());
+		final FakeGetter b = fetchOf(URI_B, 3);
+		final FakeGetter c = fetchOf(URI_C, 2);
+		final FakeGetter d = fetchOf(URI_D, 4);
+		mJob.mDelays.clear();
+
+		LockHolder locks = new LockHolder(mWoT);
+		try {
+			locks.assertCompletesWhileLocked("onSuccess()", new Runnable() {
+				@Override public void run() {
+					callOnSuccess(b, new IdentityXml("B", true));
+				}});
+			locks.assertCompletesWhileLocked("onFailure(DATA_NOT_FOUND)", new Runnable() {
+				@Override public void run() {
+					callOnFailure(c, FetchExceptionMode.DATA_NOT_FOUND);
+				}});
+			locks.assertCompletesWhileLocked("onFailure(ROUTE_NOT_FOUND)", new Runnable() {
+				@Override public void run() {
+					callOnFailure(d, FetchExceptionMode.ROUTE_NOT_FOUND);
+				}});
+		} finally {
+			locks.release();
+		}
+
+		// The results are applied once the IdentityDownloaderSlow gets the locks. Until then the
+		// downloads count as running, so run() cannot start them again.
+		assertEquals(list("B@3", "C@2", "D@4"), runningFetches());
+		assertEquals(list("A->B@3", "A->C@2", "A->D@4"), queue());
+		assertEquals(1, mWoT.getIdentityFileQueue().getSize());
+
+		mSlow.processFinishedDownloads();
+		assertEquals(list(), runningFetches());
+		// B: Hint kept until the edition is imported. C: DataNotFound deletes the hint.
+		// D: Temporary failure keeps the hint.
+		assertEquals(list("A->B@3", "A->D@4"), queue());
+		IdentityDownloaderSlow.IdentityDownloaderSlowStatistics s = statistics();
+		assertEquals(1, s.mSucceededDownloads);
+		assertEquals(1, s.mDataNotFoundDownloads);
+		assertEquals(1, s.mFailedPermanentlyDownloads);
+		assertEquals(1, s.mFailedTemporarilyDownloads);
+		assertEquals(0, s.mRunningDownloads);
+		assertTrue(mJob.mDelays.contains(IdentityDownloaderSlow.TEMPORARY_FAILURE_RETRY_DELAY_MS));
+
+		// D is not retried before the delay, B not before its edition is imported.
+		mSlow.run();
+		assertEquals(list(), runningFetches());
+		assertEquals(1, processOutputQueue());
+		assertEquals(list("A->D@4"), queue());
+		assertNoErrorsLogged();
+	}
+
+	/** run() applies the results of finished downloads before it schedules new ones, so it does
+	 *  not need a separate execution of {@link IdentityDownloaderSlow#processFinishedDownloads()}.
+	 *  The statistics also apply them, so they are up to date. */
+	@Test public void testRunAndStatisticsApplyFinishedDownloads() throws Exception {
+		new IdentityXml("A", true).trust(URI_B, 3, 100, "").trust(URI_C, 2, 100, "")
+			.importAs(mWoT, URI_A, 1);
+		mSlow.run();
+		callOnFailure(fetchOf(URI_B, 3), FetchExceptionMode.DATA_NOT_FOUND);
+		assertEquals(1, statistics().mDataNotFoundDownloads);
+		assertEquals(list("A->C@2"), queue());
+		assertEquals(list("C@2"), runningFetches());
+
+		callOnFailure(fetchOf(URI_C, 2), FetchExceptionMode.DATA_NOT_FOUND);
+		assertEquals(list("C@2"), runningFetches());
+		mSlow.run();
+		assertEquals(list(), runningFetches());
+		assertEquals(list(), queue());
+		assertEquals(2, fetchCount());
+		assertNoErrorsLogged();
+	}
+
+	/** Terminating the IdentityDownloaderSlow applies the results of finished downloads which
+	 *  were not applied yet, e.g. a DataNotFound, which deletes the hint from the database. */
+	@Test public void testTerminateAppliesFinishedDownloads() throws Exception {
+		setUpChain();
+		mSlow.run();
+		callOnFailure(fetchOf(URI_B, 3), FetchExceptionMode.DATA_NOT_FOUND);
+
+		java.io.File database = mWoT.getDatabaseFile();
+		mWoT.terminate();
+		assertTrue(mWoT.isTerminated());
+		mWoT = new WebOfTrust(database.toString());
+		synchronized(mWoT) {
+		synchronized(mWoT.getIdentityDownloaderController()) {
+			assertEquals(0, mWoT.getIdentityDownloaderController().getIdentityDownloaderSlow()
+				.getQueue().size());
+		}}
+		assertNoErrorsLogged();
+	}
+
+	/** Downloads which WoT cancels while holding the locks, e.g. because the target became
+	 *  distrusted, are removed at once, as fred calls onFailure() on the same thread. */
+	@Test public void testCancelWhileHoldingLocksIsAppliedAtOnce() throws Exception {
+		setUpChain();
+		mSlow.run();
+		assertEquals(list("B@3"), runningFetches());
+		final FakeGetter b = fetchOf(URI_B, 3);
+		inTransaction(new Runnable() { @Override public void run() {
+			b.cancel(null);
+			assertEquals(list(), runningFetches());
+		}});
+		assertEquals(list("A->B@3"), queue());
+		assertNoErrorsLogged();
 	}
 
 	// storeAbortFetchCommandWithoutCommit() //////////////////////////////////////////////////////
