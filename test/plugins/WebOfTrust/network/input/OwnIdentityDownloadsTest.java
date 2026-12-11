@@ -473,6 +473,54 @@ public final class OwnIdentityDownloadsTest extends AbstractJUnit4BaseTest {
 		assertFalse(mUSKSubscriber.mRunning.containsKey(o2));
 	}
 
+	/**
+	 * GitHub issue #19 (Mantis 6468): Deleting an OwnIdentity whose restore is in progress while
+	 * another OwnIdentity trusts it failed the assert(computeAllScoresWithoutCommit()) at the end of
+	 * WebOfTrust.deleteOwnIdentity():
+	 * The IdentityDownloaderFast kept the USK subscription which was started at the edition the
+	 * user gave when restoring, but deleteOwnIdentity() keeps that edition as a hint only, the
+	 * replacing non-own Identity is downloaded from edition 0. A USK subscription cannot find
+	 * editions below the one it was started at, so if the edition the user gave does not exist
+	 * the identity would not be found until WoT is restarted. */
+	@Test public void testDeleteRestoredOwnIdentityTrustedByOtherOwnIdentity() throws Exception {
+		FreenetURI insertURI = getRandomInsertURI();
+		String o2 = mWoT.restoreOwnIdentity(usk(insertURI, 10)).getID();
+		mWoT.setTrust(mO1, o2, (byte)100, "");
+		runSchedulers();
+		USKRetriever restoring = mUSKSubscriber.mRunning.get(o2);
+		assertEquals(10, restoring.getOriginalUSK().suggestedEdition);
+		Snapshot before = new Snapshot();
+
+		mWoT.deleteOwnIdentity(o2);
+		assertConsistent();
+
+		Identity deleted = mWoT.getIdentityByID(o2);
+		assertEquals(FetchState.NotFetched, deleted.getCurrentEditionFetchState());
+		assertEquals(0, deleted.getNextEditionToFetch());
+		assertEquals(10, deleted.getLatestEditionHint());
+		USKRetriever now = mUSKSubscriber.mRunning.get(o2);
+		assertNotNull(now);
+		assertTrue(restoring.isCancelled());
+		assertEquals(0, now.getOriginalUSK().suggestedEdition);
+		// Nothing else changed.
+		assertEquals(before.mSubscribeCalls + 1, mUSKSubscriber.mSubscribeCalls);
+		assertEquals(before.mUnsubscribeCalls + 1, mUSKSubscriber.mUnsubscribeCalls);
+		for(String id : before.mSubscriptions.keySet()) {
+			if(!id.equals(o2))
+				assertSame(before.mSubscriptions.get(id), mUSKSubscriber.mRunning.get(id));
+		}
+
+		// Restoring it again keeps the download, also when it is restored with a lower edition:
+		// The subscription was started at an edition which is not higher.
+		mWoT.restoreOwnIdentity(usk(insertURI, 5));
+		runSchedulers();
+		assertSame(now, mUSKSubscriber.mRunning.get(o2));
+		mWoT.deleteOwnIdentity(o2);
+		assertConsistent();
+		assertSame(now, mUSKSubscriber.mRunning.get(o2));
+		assertFalse(now.isCancelled());
+	}
+
 	/** GitHub issue #19 (Mantis 6468): Restoring an OwnIdentity which exists as a downloaded
 	 *  non-own identity, then deleting it, keeps its download as another OwnIdentity trusts it. */
 	@Test public void testDeleteRestoredOwnIdentityWhichWasNonOwn() throws Exception {

@@ -894,7 +894,28 @@ public final class IdentityDownloaderFast implements
 		
 		// The replacement Identity may still be eligible for download if another OwnIdentity trusts
 		// it.
-		if(shouldDownload(newIdentity))
+		if(!shouldDownload(newIdentity))
+			return;
+
+		// If it is, storePreDeleteOwnIdentityCommand() has kept a running download.
+		// That download may have been started at an edition which is higher than the
+		// getNextEditionToFetch() of the replacement: If the OwnIdentity was being restored it
+		// was started at the edition which the user gave, but WebOfTrust.deleteOwnIdentity()
+		// only keeps that edition as a hint so restoring it again with a lower edition stays
+		// possible, and the replacement is downloaded from edition 0.
+		// The USK subscription cannot find editions lower than the one it was started at, so it
+		// must be restarted, which storeRefetchCommandWithoutCommit() does: The FetchState of
+		// the replacement is NotFetched in that case.
+		// (selfTest() checks this. If it isn't done, the assert(computeAllScoresWithoutCommit())
+		// at the end of deleteOwnIdentity() fails, see GitHub issue #19.)
+		// Other running downloads are kept as is to not lose fred's progress on polling the USK.
+		USKRetriever running = mDownloads.get(newIdentity.getID());
+		if(running != null
+				&& running.getOriginalUSK().suggestedEdition > newIdentity.getNextEditionToFetch()) {
+
+			assert(newIdentity.getCurrentEditionFetchState() == FetchState.NotFetched);
+			storeRefetchCommandWithoutCommit(newIdentity);
+		} else
 			storeStartFetchCommandWithoutCommit_Checked(newIdentity);
 	}
 
