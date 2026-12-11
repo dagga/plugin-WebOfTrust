@@ -1853,8 +1853,8 @@ public final class IdentityDownloaderSlow implements
 			// storePreDeleteOwnIdentityCommand() has deleted.
 			// storeEditionHintFromTrustWithoutCommit() only stores eligible hints which
 			// don't exist yet, so this is safe for all given Trusts.
-			// NOTICE: Currently WebOfTrust.deleteOwnIdentity() re-creates the given Trusts
-			// without their Trust.getTrusteeEdition(), so this has no effect yet.
+			// WebOfTrust.deleteOwnIdentity() re-creates the given Trusts with their
+			// Trust.getTrusteeEdition() for this.
 			if(shouldAcceptHintsOf(newIdentity)) {
 				boolean createdHints = false;
 				for(Trust trust : mWoT.getGivenTrusts(newIdentity))

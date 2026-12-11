@@ -1528,6 +1528,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// - Introduction puzzles because we can just download new ones
 			// - IdentityFetcher commands because they aren't persistent across startups anyway
 			// - Subscription and Notification objects because subscriptions are also not persistent across startups.
+			// TODO: The EditionHints of the IdentityDownloaderSlow are persistent but not cloned
+			// either, clone them before putting this function to use.
 			
 			original.terminate();
 			assert(original.isTerminated());
@@ -5880,10 +5882,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 						break;
 					case NotFetched:
 						// This FetchState means that an unfinished restore was in progress.
-						// When adding an OwnIdentity for restoring, the user may specify an edition
-						// so we must preserve it.
-						// However we must *not* use it as next edition to fetch, we must only use
-						// it as hint:
+						// When adding an OwnIdentity for restoring, the user may specify an edition.
+						// We must *not* use it as next edition to fetch of the non-own Identity:
 						// If the edition the user specified when restoring has already fallen out
 						// of the network and restoring thus never completes, it must stay possible
 						// to retry with a lower edition by deleting the OwnIdentity and restoring
@@ -5892,6 +5892,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 						// permanently damage the database: When the user would restore again, the
 						// surrogate Identity which this function here had created would contain
 						// the bogus edition, and the code for restoring would see that and use it.
+						// It is only kept as legacy edition hint, which the IdentityDownloaders
+						// don't use, see Identity.getLatestEditionHint(). (The OwnIdentity's
+						// hint is at least the edition, see restoreEdition(), and the
+						// forceSetNewEditionHint() below copies it anyway.)
+						// IdentityDownloaderSlow.storePreDeleteOwnIdentityCommand(), called above,
+						// has deleted the EditionHint which its storePostRestoreOwnIdentityCommand()
+						// had created from the edition.
 						assert(oldIdentity.isRestoreInProgress());
 						newIdentity.setNewEditionHint(oldIdentity.getNextEditionToFetch());
 
@@ -6110,10 +6117,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 				edition = max(edition, oldIdentity.getLastFetchedEdition());
 				identity.restoreEdition(edition, oldIdentity.getLastFetchedDate());
 				
-				// Keep the edition hint which other identities gave us, as deleteOwnIdentity() does:
-				// The received Trusts below keep their getTrusteeEdition(), from which
-				// IdentityDownloaderSlow re-creates its EditionHints, and the integrity test of
-				// these requires the legacy hint not to be lower.
+				// Keep the legacy edition hint which other identities gave us, as
+				// deleteOwnIdentity() does. The IdentityDownloaders don't use it: The hints of the
+				// trusters are kept by the received Trusts below, they keep their
+				// getTrusteeEdition(), from which IdentityDownloaderSlow re-creates its
+				// EditionHints.
 				if(oldIdentity.getLatestEditionHint() > identity.getLatestEditionHint())
 					identity.forceSetNewEditionHint(oldIdentity.getLatestEditionHint());
 				

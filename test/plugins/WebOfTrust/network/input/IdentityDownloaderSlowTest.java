@@ -551,9 +551,10 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 	 *  insert its editions ourselves, unless the OwnIdentity is being restored. */
 	@Test public void testHintsAboutOwnIdentities() throws Exception {
 		// Restored with edition 2, not downloaded yet.
-		// (A hint for a higher edition of R would be stored as well, but would make
+		// (A hint for a higher edition of R would be stored as well. It used to make
 		// EditionHint.startupDatabaseIntegrityTest() fail as the import of trust lists doesn't
-		// update Identity.getLatestEditionHint() anymore.)
+		// update Identity.getLatestEditionHint() anymore, but that test doesn't compare the hints
+		// with it anymore.)
 		mWoT.restoreOwnIdentity(new FreenetURI(IdentityXml.uriWithEdition(Keys.INSERT_A, 2)));
 		new IdentityXml("A", true).trust(Keys.REQUEST_O, 5, 100, "")
 			.trust(Keys.REQUEST_A, 2, 100, "").importAs(mWoT, URI_A, 1);
