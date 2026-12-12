@@ -3,21 +3,34 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.lang.Math.abs;
+import static java.lang.Math.max;
 import static java.util.Arrays.copyOfRange;
 import static java.util.Arrays.sort;
+import static plugins.WebOfTrust.DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMPUTATION;
+import static plugins.WebOfTrust.XMLTransformer.MAX_IDENTITY_XML_TRUSTEE_AMOUNT;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +54,10 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
 import plugins.WebOfTrust.introduction.IntroductionServer;
 import plugins.WebOfTrust.introduction.OwnIntroductionPuzzle;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloader;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
 import plugins.WebOfTrust.ui.fcp.DebugFCPClient;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.ChangeSet;
 import plugins.WebOfTrust.ui.fcp.FCPInterface;
@@ -60,7 +77,6 @@ import com.db4o.reflect.jdk.JdkReflector;
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
 import freenet.keys.FreenetURI;
-import freenet.keys.USK;
 import freenet.l10n.BaseL10n;
 import freenet.l10n.BaseL10n.LANGUAGE;
 import freenet.l10n.PluginL10n;
@@ -108,7 +124,60 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public static final String SELF_URI = "/WebOfTrust";
 	
 	public static final String DATABASE_FILENAME =  WebOfTrustInterface.WOT_NAME + ".db4o"; 
-	public static final int DATABASE_FORMAT_VERSION = 7;
+	public static final int DATABASE_FORMAT_VERSION = 8;
+
+	/**
+	 * The oldest database format version which {@link #openDatabase(File, boolean)} accepts. It
+	 * refuses existing databases of older formats before writing anything to them, see
+	 * {@link #getTooOldDatabaseFormatMessage(int, File)}.
+	 * 
+	 * 1 is the first format. The upgrade code of the formats 1 to 3 was removed, see
+	 * https://bugs.freenetproject.org/view.php?id=6129: The one of format 3 deleted all
+	 * {@link FreenetURI} objects which were not referenced by the classes which existed in 2013,
+	 * which is dangerous for any newer code. Release build0021 can still upgrade them to format 7.
+	 * Databases of an older format than {@link #DATABASE_FORMAT_VERSION} are copied to a backup
+	 * file before being upgraded, see {@link #backupDatabaseBeforeUpgrade(File, int)}. */
+	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 4;
+
+	/**
+	 * Before {@link #upgradeDB()} upgrades a database of an older format,
+	 * {@link #openDatabase(File, boolean)} copies the database file to a file of the same name
+	 * plus this suffix plus the old format version, e.g. "WebOfTrust.db4o.backup-format7", see
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)}.
+	 * 
+	 * ATTENTION: The name must differ from the ".backup" file of
+	 * {@link #defragmentDatabase(File)}, which deletes it after a successful defragmentation. */
+	static final String DATABASE_UPGRADE_BACKUP_SUFFIX = ".backup-format";
+
+	/**
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)} never overwrites an existing backup, it
+	 * appends "-2", "-3", etc. to the name instead. It refuses to create more than this number
+	 * of backups of the same format version, which would e.g. happen if the upgrade failed at
+	 * every startup: Each backup is as large as the database. */
+	static final int DATABASE_UPGRADE_BACKUP_MAX_COUNT = 10;
+
+	/**
+	 * The Java heap which the upgrade of a database to format 8 needs, besides
+	 * {@link #UPGRADE_HEAP_PER_TRUST} per {@link Trust}: upgradeDatabaseFormatVersion7() changes
+	 * all Trusts in a single transaction, so they all stay in memory until it commits.
+	 * {@link #openDatabase(File, boolean)} refuses to upgrade if the heap is smaller than that,
+	 * see {@link #checkHeapForUpgrade(long, long, int)}: Running out of memory during the upgrade
+	 * also broke other parts of the node, e.g. FProxy, and every restart would try again.
+	 *
+	 * Measured in a node on a database of 21146 identities and 369136 Trusts (GitHub issue #7):
+	 * With -Xmx512m, i.e. a {@link Runtime#maxMemory()} of 494 MiB, the upgrade succeeded and
+	 * the live heap reached 405 MiB. With -Xmx384m it ran out of memory. The values here require
+	 * 451 MiB for that database. */
+	static final long UPGRADE_HEAP_BASE = 64L * 1024 * 1024;
+
+	/** @see #UPGRADE_HEAP_BASE */
+	static final long UPGRADE_HEAP_PER_TRUST = 1100;
+
+	/**
+	 * For unit tests only: If this system property is set, {@link #checkHeapForUpgrade(long,
+	 * long, int)} uses its value as the maximal heap instead of {@link Runtime#maxMemory()}.
+	 * A system property because the tests load WoT from its JAR, with a class loader of its own. */
+	static final String UPGRADE_MAX_HEAP_TEST_PROPERTY = "WOT_test_upgradeMaxHeap";
 
 	/* References from the node */
 	
@@ -127,6 +196,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	
 	/** Used for exporting identities, identity introductions and introduction puzzles to XML and importing them from XML. */
 	private XMLTransformer mXMLTransformer;
+	/** @see #getRequestClient() */
 	private RequestClient mRequestClient;
 
 	/* Worker objects which actually run the plugin */
@@ -142,16 +212,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 	private IdentityInserter mInserter;
 	
 	/**
-	 * Fetches identities when it is told to do so by the plugin:
-	 * - At startup, all known identities are fetched
-	 * - When a new identity is received from a trust list it is fetched
-	 * - When a new identity is received by the IntrouductionServer it is fetched
-	 * - When an identity is manually added it is also fetched.
-	 * - ...
+	 * Fetches remote {@link Identity}s when it is told to do so by the plugin.
+	 * This is usually the case when {@link #shouldFetchIdentity(Identity)} is true.
 	 * 
 	 * The fetched identity files will be enqueued in the {@link #mIdentityFileQueue} for processing
-	 * by the {@link #mIdentityFileProcessor}. */
-	private IdentityFetcher mFetcher;
+	 * by the {@link #mIdentityFileProcessor}.
+	 * 
+	 * TODO: Code quality: Rename to mIdentityDownloader - used to be an IdentityFetcher, hence the
+	 * current name. When doing that, please also search the whole class for instances of the
+	 * string "IdentityFetcher" and change them to "IdentityDownloader" as well. */
+	private IdentityDownloaderController mFetcher;
 	
 	/**
 	 * After {@link #mFetcher} has fetched an identity file, it is queued in this queue
@@ -188,6 +258,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * review the other code which uses this variable for whether it uses incremental computation
 	 * already. */
 	private boolean mFullScoreComputationNeeded = false;
+	
+	/**
+	 * The fetch state of each {@link Identity} whose {@link Score}s the Score computation changed
+	 * as it was before the changes. Key = {@link Identity#getID()}.
+	 * Filled by {@link #storeFetchStateBeforeScoreChange(Identity)}, and processed and cleared by
+	 * {@link #storeFetchCommandsAfterScoreChangesWithoutCommit()} once the Score computation is
+	 * finished.
+	 * 
+	 * It is a member variable, not a local one of the Score computation functions, because
+	 * {@link #updateScoresWithoutCommit(Trust, Trust)} may change some Scores and then decide that
+	 * {@link #mFullScoreComputationNeeded}: The following computation must then know the state
+	 * before the changes of the aborted one. Hence it has the same lifecycle as
+	 * {@link #mFullScoreComputationNeeded}. */
+	private final HashMap<String, FetchStateBeforeScoreChange> mFetchStatesBeforeScoreChange
+		= new HashMap<>();
 	
 	private boolean mTrustListImportInProgress = false;
 	
@@ -227,6 +312,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	@Override
 	public void runPlugin(PluginRespirator myPR) {
 		try {
+			// This used to throw unconditionally to prevent half-finished database formats from
+			// getting into the wild. Databases of older formats are now copied to a backup by
+			// openDatabase() and then upgraded by upgradeDB().
+			
 			Logger.normal(this, "Web Of Trust plugin version " + Version.getMarketingVersion() + " starting up...");
 			
 			/* Catpcha generation needs headless mode on linux */
@@ -238,7 +327,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			/* We should provide an option on the web interface to run this once during next startup and switch to the cloned database */
 			// cloneDatabase(getDatabaseFile(), new File(getUserDataDirectory(), DATABASE_FILENAME + ".clone"));
 			
-			mDB = openDatabase(getDatabaseFile());
+			mDB = openDatabase(getDatabaseFile(), true);
 			
 			mConfig = getOrCreateConfig();
 			
@@ -246,7 +335,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			mPuzzleStore = new IntroductionPuzzleStore(this);
 			
-			// Queried by IdentityFetcher
 			mRequestClient = new RequestClient() {
 	
 				@Override
@@ -272,7 +360,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			mIdentityFileProcessor = new IdentityFileProcessor(
 				mIdentityFileQueue, mPR.getNode().getTicker(), mXMLTransformer);
 
-			mFetcher = new IdentityFetcher(this, getPluginRespirator(), mIdentityFileQueue);
+			mFetcher
+				= new IdentityDownloaderController(this, getPluginRespirator(), mIdentityFileQueue);
 
 
 			// Please ensure that no threads are using the IntroductionPuzzleStore / IdentityFetcher / SubscriptionManager while this is executing.
@@ -286,7 +375,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// Thus, in theory, we should want to start the pipe's daemons in reverse order to
 			// ensure that the receiving ones are available before the ones which fill the pipe.
 			// But nevertheless we don't actually start the IdentityFileProcessor now:
-			// The following IdentityFetcher.start() would feed it with files before this startup
+			// The following mFetcher.start() would feed it with files before this startup
 			// function has completed, so its identity file processing would slow down startup.
 			// Hence we'll start it at the end of this function.
 			/* mIdentityFileProcessor.start(); */
@@ -320,7 +409,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			mInserter.start();
 
-			mIntroductionServer = new IntroductionServer(this, mFetcher);
+			mIntroductionServer = new IntroductionServer(this);
 			mIntroductionServer.start();
 			
 			mIntroductionClient = new IntroductionClient(this);
@@ -363,11 +452,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 	/**
 	 *  Constructor which does not generate an IdentityFetcher, IdentityInster, IntroductionPuzzleStore, user interface, etc.
 	 * For use by the unit tests to be able to run WoT without a node.
+	 * It does not upgrade databases of an older format, it refuses them without modifying them.
 	 * @param databaseFilename The filename of the database.
 	 */
 	public WebOfTrust(String databaseFilename) {
 		setDatabaseFile(new File(databaseFilename));
-		mDB = openDatabase(getDatabaseFile());
+		mDB = openDatabase(getDatabaseFile(), false);
 		
 		mConfig = getOrCreateConfig();
 		
@@ -390,15 +480,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		mIdentityFileProcessor
 			= new IdentityFileProcessor(mIdentityFileQueue, null, mXMLTransformer);
-
-		mFetcher = new IdentityFetcher(this, null, mIdentityFileQueue);
+		
+		mFetcher = new IdentityDownloaderController(this, null, mIdentityFileQueue);
 		
 		// Identity files flow through the following pipe:
 		//     mFetcher -> mIdentityFileQueue -> mIdentityFileProcessor
 		// Thus, in theory, we should want to start the pipe's daemons in reverse order to
 		// ensure that the receiving ones are available before the ones which fill the pipe.
 		// But nevertheless we don't actually start the IdentityFileProcessor now:
-		// The following IdentityFetcher.start() would feed it with files before this startup
+		// The following mFetcher.start() would feed it with files before this startup
 		// function has completed, so its identity file processing would slow down startup.
 		// (This isn't actually the case at the current state of this constructor since this
 		// function is intended for unit tests only and thus the IdentityFetcher won't actually
@@ -418,7 +508,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		mIdentityFileProcessor.start();
 	}
 
-	File getDatabaseFile() {
+	public File getDatabaseFile() {
 		if(mDatabaseFile == null)
 			setDatabaseFile(new File(getUserDataDirectory(), DATABASE_FILENAME));
 		
@@ -474,6 +564,9 @@ public final class WebOfTrust extends WebOfTrustInterface
         	OwnIdentity.class,
         	Trust.class,
         	Score.class,
+        	IdentityDownloaderFast.DownloadSchedulerCommand.class,
+        	IdentityDownloaderFast.StartDownloadCommand.class,
+        	IdentityDownloaderFast.StopDownloadCommand.class,
         	IdentityFetcher.IdentityFetcherCommand.class,
         	IdentityFetcher.AbortFetchCommand.class,
         	IdentityFetcher.StartFetchCommand.class,
@@ -490,6 +583,7 @@ public final class WebOfTrust extends WebOfTrustInterface
         	SubscriptionManager.IdentityChangedNotification.class,
         	SubscriptionManager.ScoreChangedNotification.class,
         	SubscriptionManager.TrustChangedNotification.class,
+        	EditionHint.class,
         	IntroductionPuzzle.class,
         	OwnIntroductionPuzzle.class
         };
@@ -671,18 +765,68 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * ATTENTION: This function is duplicated in the Freetalk plugin, please backport any changes.
 	 * 
 	 * Initializes the plugin's db4o database.
+	 *
+	 * If the database is of an older format than {@link #DATABASE_FORMAT_VERSION}, i.e. if
+	 * {@link #upgradeDB()} will upgrade it, it is first copied to a backup file by
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)}: The upgrade only works in one direction,
+	 * older versions of WoT refuse an upgraded database. The copy is taken before anything opens
+	 * the database for writing. If it fails, this throws without having modified the database.
+	 *
+	 * @param mayUpgrade
+	 *     If false, databases of an older format are refused without modifying them, and without
+	 *     a backup. For the unit test constructor {@link #WebOfTrust(String)}, which cannot
+	 *     upgrade them as {@link #upgradeDB()} needs the subsystems which it doesn't create.
 	 */
-	private synchronized ExtObjectContainer openDatabase(File file) {
+	private synchronized ExtObjectContainer openDatabase(File file, boolean mayUpgrade) {
 		Logger.normal(this, "Opening database using db4o " + Db4o.version());
 		
-		if(peekDatabaseFormatVersion(file) > WebOfTrust.DATABASE_FORMAT_VERSION) {
+		// Opens the database read-only, so it is safe to call before the below checks.
+		final int formatVersion = peekDatabaseFormatVersion(file);
+		
+		if(formatVersion > WebOfTrust.DATABASE_FORMAT_VERSION) {
 			throw new RuntimeException(
 			    "The format of your WoT database is newer than the WoT plugin you tried to load. "
 			  + "Please upgrade to the latest version of the WoT plugin!");
 		}
 		
+		// -1 means that the database doesn't exist yet or contains no Configuration, so it will
+		// be created with the current format.
+		if(formatVersion != -1 && formatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
+			throw new UnsupportedOperationException(
+				getTooOldDatabaseFormatMessage(formatVersion, file));
+		}
+		
 		if(mDB != null) 
 			throw new RuntimeException("Database is opened already!");
+
+		if(formatVersion != -1 && formatVersion < WebOfTrust.DATABASE_FORMAT_VERSION) {
+			if(!mayUpgrade) {
+				throw new UnsupportedOperationException(
+				    "The format version of the WoT database is " + formatVersion + ", expected: "
+				  + WebOfTrust.DATABASE_FORMAT_VERSION + ". The unit test constructor does not "
+				  + "upgrade databases, the database was not changed: " + file);
+			}
+
+			// Before the backup: Otherwise each refused attempt would leave one behind.
+			checkHeapForUpgrade(peekTrustCount(file),
+				Long.getLong(UPGRADE_MAX_HEAP_TEST_PROPERTY, Runtime.getRuntime().maxMemory()),
+				formatVersion);
+
+			try {
+				File backup = backupDatabaseBeforeUpgrade(file, formatVersion);
+				Logger.warning(this, "Your WoT database will now be upgraded from format version "
+				    + formatVersion + " to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Older "
+				    + "versions of WoT cannot use the upgraded database. A copy of the database "
+				    + "before the upgrade was stored in: " + backup.getAbsolutePath());
+			} catch(IOException e) {
+				throw new RuntimeException(
+				    "The format version of your WoT database is " + formatVersion + " and must "
+				  + "be upgraded to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Before that, "
+				  + "WoT copies the database file, but copying failed: " + e.getMessage()
+				  + " The database was not changed. Please make sure there is enough free disk "
+				  + "space and that the directory is writable: " + file.getParentFile(), e);
+			}
+		}
 		
 		try {
 			defragmentDatabase(file);
@@ -691,6 +835,177 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 
 		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
+	}
+
+	/** @return The Java heap which upgrading a database with the given number of {@link Trust}s
+	 *      to format 8 needs, see {@link #UPGRADE_HEAP_BASE}. */
+	static long getHeapNeededForUpgrade(long trustCount) {
+		return UPGRADE_HEAP_BASE + trustCount * UPGRADE_HEAP_PER_TRUST;
+	}
+
+	/**
+	 * Refuses to upgrade a database with the given number of {@link Trust}s if the given maximal
+	 * Java heap is smaller than {@link #getHeapNeededForUpgrade(long)}.
+	 *
+	 * @param maxHeap {@link Runtime#maxMemory()}, {@link Long#MAX_VALUE} if there is no limit.
+	 * @throws UnsupportedOperationException With a message for the user, which the node shows as
+	 *     the reason why the plugin could not be loaded. */
+	static void checkHeapForUpgrade(long trustCount, long maxHeap, int formatVersion) {
+		final long needed = getHeapNeededForUpgrade(trustCount);
+		if(maxHeap >= needed)
+			return;
+
+		final long mebibyte = 1024 * 1024;
+		// Runtime.maxMemory() is smaller than -Xmx, e.g. 494 MiB for -Xmx512m, so this asks for
+		// some more, rounded up to a multiple of 128 MiB.
+		final long recommended = ((needed * 11 / 10) / (128 * mebibyte) + 1) * 128;
+		throw new UnsupportedOperationException(
+			"The format version of your WoT database is " + formatVersion + " and must be "
+		  + "upgraded to " + DATABASE_FORMAT_VERSION + ", but Java may not use enough memory for "
+		  + "that: The database contains " + trustCount + " trust values, the upgrade needs about "
+		  + (needed / mebibyte) + " MiB of memory, the maximum is " + (maxHeap / mebibyte)
+		  + " MiB. The database was not changed. Please allow Freenet to use at least "
+		  + recommended + " MiB of memory and restart it: In the file wrapper.conf in the "
+		  + "Freenet directory, set wrapper.java.maxmemory=" + recommended + ".");
+	}
+
+	/**
+	 * @return The message with which {@link #openDatabase(File, boolean)} refuses a database of
+	 *     a format older than {@link #OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION}. The node shows
+	 *     it to the user as the reason why the plugin could not be loaded. */
+	static String getTooOldDatabaseFormatMessage(int formatVersion, File file) {
+		return "The format version of your WoT database is " + formatVersion + ". It is too old: "
+			+ "This version of the WoT plugin can only upgrade format version "
+			+ OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION + " and newer. The database was not "
+			+ "changed. To keep your identities and trust values, load WoT 0.4.5 build0021 "
+			+ "once, which upgrades the database to format version 7, then load this version. "
+			+ "Or move the database file away to start with a new database: " + file;
+	}
+
+	/**
+	 * Copies the given database file to a new backup file next to it, before
+	 * {@link #upgradeDB()} upgrades the database from the given old format version.
+	 * The name of the backup is the name of the database file plus
+	 * {@link #DATABASE_UPGRADE_BACKUP_SUFFIX} plus the format version, e.g.
+	 * "WebOfTrust.db4o.backup-format7". An existing file is never overwritten: If the name is
+	 * taken, e.g. by the backup of a previous attempt to upgrade, "-2", "-3", ... is appended,
+	 * up to {@link #DATABASE_UPGRADE_BACKUP_MAX_COUNT}.
+	 *
+	 * The copy is first written to a temporary file in the same directory, flushed to disk,
+	 * compared against the database file, and only then renamed to the name of the backup. If
+	 * anything fails the temporary file is deleted, so no partial backup is left behind.
+	 * The database file is only read, never modified.
+	 *
+	 * ATTENTION: The database must not be open for writing while this runs, also not by db4o's
+	 * read-only {@link #peekDatabaseFormatVersion(File)}, which closes it before returning.
+	 *
+	 * @return The backup file.
+	 * @throws IOException If the copy could not be created, e.g. because the disk is full, the
+	 *     directory is not writable, or all names of backups are taken. */
+	static File backupDatabaseBeforeUpgrade(File databaseFile, int formatVersion)
+			throws IOException {
+
+		final File directory = databaseFile.getAbsoluteFile().getParentFile();
+		final String backupName
+			= databaseFile.getName() + DATABASE_UPGRADE_BACKUP_SUFFIX + formatVersion;
+
+		if(!databaseFile.isFile())
+			throw new IOException("Database file does not exist: " + databaseFile);
+
+		final long length = databaseFile.length();
+
+		// Not necessary as writing would fail anyway, but gives a clearer error message.
+		final long usableSpace = directory.getUsableSpace();
+		if(usableSpace > 0 && usableSpace < length) {
+			throw new IOException("Not enough free disk space for a copy of the database: "
+				+ "needed: " + length + " bytes; available: " + usableSpace + " bytes.");
+		}
+
+		File temporary = null;
+		try {
+			temporary = File.createTempFile(backupName + "-", ".tmp", directory);
+
+			final byte[] databaseHash = copyAndHash(databaseFile, temporary);
+
+			// Paranoid check: Read the copy back from the disk and compare it.
+			if(temporary.length() != length || !Arrays.equals(databaseHash, hash(temporary)))
+				throw new IOException("The copy differs from the database file: " + temporary);
+
+			for(int i = 1; i <= DATABASE_UPGRADE_BACKUP_MAX_COUNT; ++i) {
+				final File backup = new File(directory, i == 1 ? backupName : backupName + "-" + i);
+				if(backup.exists())
+					continue;
+
+				try {
+					// Without REPLACE_EXISTING this refuses to overwrite a file which was created
+					// in the meantime.
+					Files.move(temporary.toPath(), backup.toPath());
+				} catch(FileAlreadyExistsException e) {
+					continue;
+				}
+				temporary = null;
+				return backup;
+			}
+
+			throw new IOException("Too many backups of the database exist already: "
+				+ new File(directory, backupName) + " and the files with the suffixes -2 to -"
+				+ DATABASE_UPGRADE_BACKUP_MAX_COUNT + ". Please move them away.");
+		} finally {
+			if(temporary != null && temporary.exists() && !temporary.delete()) {
+				Logger.error(WebOfTrust.class,
+					"Cannot delete temporary copy of the database: " + temporary);
+			}
+		}
+	}
+
+	/**
+	 * Copies source to target and flushes target to the disk.
+	 * @return The SHA-256 hash of the copied data. */
+	private static byte[] copyAndHash(File source, File target) throws IOException {
+		final MessageDigest digest = newSHA256();
+		final FileInputStream in = new FileInputStream(source);
+		try {
+			final FileOutputStream out = new FileOutputStream(target);
+			try {
+				final byte[] buffer = new byte[64 * 1024];
+				int read;
+				while((read = in.read(buffer)) > 0) {
+					digest.update(buffer, 0, read);
+					out.write(buffer, 0, read);
+				}
+				out.flush();
+				out.getFD().sync();
+			} finally {
+				out.close();
+			}
+		} finally {
+			in.close();
+		}
+		return digest.digest();
+	}
+
+	/** @return The SHA-256 hash of the content of the given file. */
+	private static byte[] hash(File file) throws IOException {
+		final MessageDigest digest = newSHA256();
+		final FileInputStream in = new FileInputStream(file);
+		try {
+			final byte[] buffer = new byte[64 * 1024];
+			int read;
+			while((read = in.read(buffer)) > 0)
+				digest.update(buffer, 0, read);
+		} finally {
+			in.close();
+		}
+		return digest.digest();
+	}
+
+	private static MessageDigest newSHA256() {
+		try {
+			return MessageDigest.getInstance("SHA-256");
+		} catch(NoSuchAlgorithmException e) {
+			// Every implementation of Java must support SHA-256.
+			throw new RuntimeException(e);
+		}
 	}
 	
 	/**
@@ -706,6 +1021,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		if(databaseFormatVersion == WebOfTrust.DATABASE_FORMAT_VERSION)
 			return;
+		
+		// openDatabase() refuses them before, this is only a safety net.
+		if(databaseFormatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
+			throw new UnsupportedOperationException(
+				getTooOldDatabaseFormatMessage(databaseFormatVersion, getDatabaseFile()));
+		}
 	
 		Logger.normal(this, "Upgrading database format version " + databaseFormatVersion);
 		
@@ -715,24 +1036,26 @@ public final class WebOfTrust extends WebOfTrustInterface
 		synchronized(mSubscriptionManager) { // For deleteWithoutCommit(Identity) / restoreOwnIdentityWithoutCommit()
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
+				// Initializes Configuration.getConstantRandomPad(), which format 8 added, i.e.
+				// it belongs to upgradeDatabaseFormatVersion7(). But it must be done before all
+				// upgrade functions: EditionHint objects need it, and
+				// upgradeDatabaseFormatVersion4() creates them by restoreOwnIdentityWithoutCommit().
+				if(databaseFormatVersion < 8)
+					mConfig.upgradeDatabaseFormatVersion7();
+
                 // upgradeDatabaseFormatVersion12345() must be called before the individual upgrade
                 // functions. See its JavaDoc.
                 // Notice: The below switch() might call it again. That won't break anything.
                 if (databaseFormatVersion < 5)
                     upgradeDatabaseFormatVersion12345();
 
+				// Formats 1 to 3 are refused, see OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION.
 				switch(databaseFormatVersion) {
-					case 1: upgradeDatabaseFormatVersion1(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 2: upgradeDatabaseFormatVersion2(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-                    case 3:
-                        // The following was done by upgradeDatabaseFormatVersion12345() already.
-                        // It will not work if called a second time, so we don't call it here.
-                        /* upgradeDatabaseFormatVersion3(); */
-                        mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
 					case 4: upgradeDatabaseFormatVersion4(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
                     case 5: upgradeDatabaseFormatVersion12345(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
 					case 6: upgradeDatabaseFormatVersion6(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 7: break;
+					case 7: upgradeDatabaseFormatVersion7(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
+					case 8: break;
 					default:
 						throw new UnsupportedOperationException("Your database is newer than this WOT version! Please upgrade WOT.");
 				}
@@ -753,48 +1076,21 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 	
 	/**
-	 * Upgrades database format version 1 to version 2
-	 */
-	@SuppressWarnings("deprecation")
-	private void upgradeDatabaseFormatVersion1() {
-		Logger.normal(this, "Generating Score IDs...");
-		for(Score score : getAllScores()) {
-			score.generateID();
-			score.storeWithoutCommit();
-		}
-		
-		Logger.normal(this, "Generating Trust IDs...");
-		for(Trust trust : getAllTrusts()) {
-			trust.generateID();
-			trust.storeWithoutCommit();
-		}
-		
-		Logger.normal(this, "Searching for identities with mixed up insert/request URIs...");
-		for(Identity identity : getAllIdentities()) {
-			try {
-				USK.create(identity.getRequestURI());
-			} catch (MalformedURLException e) {
-				if(identity instanceof OwnIdentity) {
-					Logger.error(this, "Insert URI specified as request URI for OwnIdentity, not correcting the URIs as the insert URI" +
-							"might have been published by solving captchas - the identity could be compromised: " + identity);
-				} else {
-					Logger.error(this, "Insert URI specified as request URI for non-own Identity, deleting: " + identity);
-					deleteWithoutCommit(identity);
-				}								
-			}
-		}
-	}
-
-	/**
-	 * Upgrades database format version 2 to version 3
+	 * Upgrades database format version 4 to version 5.
 	 * 
-	 * Issue https://bugs.freenetproject.org/view.php?id=6085 caused creation of OwnIdentity objects which duplicate a non-own
-	 * version of them. This was caused by restoreOwnIdentity() not detecting that there is a non-own version of the identity.
-	 * So we delete the OwnIdentity and use the new restoreOwnIdentity() again.
+	 * This deletes {@link OwnIdentity} objects which duplicate non-own {@link Identity} objects
+	 * and restores a single OwnIdentity from the non-own one by
+	 * {@link #restoreOwnIdentityWithoutCommit(FreenetURI)}.
+	 * These could be caused to exist by a bug in {@link #createOwnIdentity(FreenetURI, String, boolean, String)}: It would not properly check whether
+	 * a matching {@link Identity} object already exists when creating an {@link OwnIdentity} object from a certain {@link FreenetURI}.
+	 * See <a href="https://bugs.freenetproject.org/view.php?id=6207">the relevant bugtracker entry</a>.
 	 * 
-	 * ATTENTION: When changing this, make sure that the changes do not break {@link #upgradeDatabaseFormatVersion4()} - it uses this function internally.
+	 * The upgrade of format 2, which was removed, did the same to fix the aftermath of
+	 * https://bugs.freenetproject.org/view.php?id=6085, which had the same symptoms: That was
+	 * caused by restoreOwnIdentity() not detecting that there is a non-own version of the
+	 * identity.
 	 */
-	private void upgradeDatabaseFormatVersion2() {
+	private void upgradeDatabaseFormatVersion4() {
 		// The fix of restoreOwnIdentity() actually happened in Freenet itself: FreenetURI.deriveRequestURIFromInsertURI() was
 		// fixed to work with certain SSKs. So we need to make sure that we are actually running on a build which has the fix.
 		if(freenet.node.Version.buildNumber() < 1457)
@@ -837,84 +1133,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
-		}		
-	}
-	
-	/**
-     * Upgrades database format version 3 to version 4.<br>
-     * ATTENTION: Must not be called after upgradeDatabaseFormatVersion12345() as that function
-     * changes the way we store FreenetURI. It also deals with calling this function here if
-     * necessary. Thus, all you need to take care of is calling upgradeDatabaseFormatVersion12345().
-     * <br><br>
-	 * 
-	 * This deletes leaked FreenetURI objects. Leaked means that they are not being referenced by any objects which we actually use.
-	 * This was caused by a bug in class Identity, see https://bugs.freenetproject.org/view.php?id=5964
-	 * 
-	 * TODO FIXME: If future code adds member variables of type FreenetURI to {@link Persistent} classes, this function will null them
-	 * out if the developer forgets to adapt it. See https://bugs.freenetproject.org/view.php?id=6129
-	 * Therefore, support for upgrading version 3 databases should be removed after we gave users some time to upgrade all their
-	 * old WOT-installations. It was implemented on 2013-11-07.
-	 */
-	@SuppressWarnings("unchecked")
-	private void upgradeDatabaseFormatVersion3() {
-		// We want to stick all non-leak FreenetURI in a set. Then we want to check for every FreenetURI in the database whether
-		// it is contained in that set. If it is not, it is a leak.
-		// But FreenetURI.equals() does not compare object identity, it only compares semantic identity.
-		// So we cannot use HashSet, we must use IdentityHashMap since it compares object identity instead of equals().
-		final IdentityHashMap<FreenetURI, Object> nonGarbageFreenetURIs = new IdentityHashMap<FreenetURI, Object>();
-		
-		// As of 2013-11-07, I've checked all Persistent classes for storage of FreenetURI. 
-		// The only relevant ones are classes Identity and OwnIdentity. All other classes do not contain FreenetURI as stored member fields.
-		
-		for(final Identity identity : getAllIdentities()) {
-            // Don't use identity.getRequestURI() but rather use the member variable directly:
-            // getRequestURI() won't work before upgradeDatabaseFormatVersion12345() was called.
-            // But that function needs to call this function here, so we cannot call it before.
-            identity.checkedActivate(1);
-            assert (identity.mRequestURI != null);
-            identity.checkedActivate(identity.mRequestURI, 2);
-            
-            nonGarbageFreenetURIs.put(identity.mRequestURI, null);
-
-            if(identity instanceof OwnIdentity) {
-                final OwnIdentity ownIdentity = (OwnIdentity) identity;
-                ownIdentity.checkedActivate(1);
-                assert (ownIdentity.mInsertURI != null);
-                ownIdentity.checkedActivate(ownIdentity.mInsertURI, 2);
-                
-                nonGarbageFreenetURIs.put(ownIdentity.mInsertURI, null);
-            }
 		}
-		
-		final Query query = mDB.query();
-		query.constrain(FreenetURI.class);
-		
-		int leakCounter = 0;
-		for(final FreenetURI uri : (ObjectSet<FreenetURI>)query.execute()) {
-			if(!nonGarbageFreenetURIs.containsKey(uri)) {
-                // A FreenetURI currently only contains db4o primitive types (String, arrays, etc.)
-                // and thus we can delete it having to delete its member variables explicitly.
-                mDB.delete(uri);
-				++leakCounter;
-			}
-		}
-		
-		Logger.normal(this, "upgradeDatabaseFormatVersion3(): Deleted " + leakCounter + " leaked FreenetURI.");
-	}
-	
-	/**
-	 * Upgrades database format version 4 to version 5.
-	 * 
-	 * This deletes {@link Identity} objects which duplicate {@link OwnIdentity} objects.
-	 * These could be caused to exist by a bug in {@link #createOwnIdentity(FreenetURI, String, boolean, String)}: It would not properly check whether
-	 * a matching {@link Identity} object already exists when creating an {@link OwnIdentity} object from a certain {@link FreenetURI}.
-	 * See <a href="https://bugs.freenetproject.org/view.php?id=6207">the relevant bugtracker entry</a>.
-	 * 
-	 * Internally, this just calls {@link #upgradeDatabaseFormatVersion2()}: That upgrade function served to fix the aftermath of a bug with the same symptoms,
-	 * so we can just re-use it.
-	 */
-	private void upgradeDatabaseFormatVersion4() {
-		upgradeDatabaseFormatVersion2();
 	}
 
     /**
@@ -945,13 +1164,6 @@ public final class WebOfTrust extends WebOfTrustInterface
      */
     @SuppressWarnings("unchecked")
     private void upgradeDatabaseFormatVersion12345() {
-        if(getConfig().getDatabaseFormatVersion() <= 3) {
-            // upgradeDatabaseFormatVersion3() deletes leaked FreenetURI objects.
-            // We must call it before this function converts FreenetURI to String, otherwise the
-            // leak detection code will not work.
-            upgradeDatabaseFormatVersion3();
-        }
-        
         Logger.normal(this, "Converting FreenetURI to String...");
         for(Identity identity : getAllIdentities()) {
             identity.upgradeDatabaseFormatVersion12345WithoutCommit();
@@ -997,6 +1209,138 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 
 	/**
+	 * Upgrades database format version 7, the format of release build0021, to version 8, the
+	 * format of the new {@link IdentityDownloader} implementations of
+	 * https://bugs.freenetproject.org/view.php?id=3816<br><br>
+	 *
+	 * - Deletes the commands of the legacy {@link IdentityFetcher}.<br>
+	 * - {@link Configuration#getConstantRandomPad()} is initialized by {@link #upgradeDB()}
+	 *   before this is called, see there.<br>
+	 * - Schedules a defragmentation of the database at the next startup.<br>
+	 * - Sets the missing {@link Identity#getLastFetchedDate()} of fetched Identitys, see
+	 *   {@link Identity#upgradeDatabaseFormatVersion7WithoutCommit()}.<br>
+	 * - Calls {@link Identity#markForRefetch()} upon non-own Identitys whose current edition
+	 *   failed parsing, to fix the leftovers of a bug.<br>
+	 * - Initializes {@link Trust#getTrusteeEdition()} to -1, "unknown", for all Trusts.<br><br>
+	 * 
+	 * It does not create any {@link EditionHint} objects, see the comment at the end of the
+	 * function for why.<br>
+	 * It does not need to notify the {@link IdentityDownloader}s about anything: It is called
+	 * by {@link #upgradeDB()} before {@link IdentityDownloaderController#start()}, and the
+	 * downloaders compute their initial state from the database at start(), see the comment at
+	 * the ParsingFailed loop.<br><br>
+	 * 
+	 * ATTENTION: The upgrade only works in one direction, WoT of format 7 refuses a database of
+	 * format 8. {@link #openDatabase(File, boolean)} copies the database to a backup before, see
+	 * {@link #backupDatabaseBeforeUpgrade(File, int)}. */
+	private void upgradeDatabaseFormatVersion7() {
+		// IdentityFetcher is not being used during normal operation anymore, its only ever used
+		// for debugging (see IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION).
+		// As the IdentityFetcher only deletes its commands at startup, not at shutdown, old
+		// databases may contain stale IdentityFetcherCommand objects which wouldn't get deleted
+		// without starting the legacy IdentityFetcher.
+		// Thus we delete them manually now.
+		Logger.normal(this, "Deleting commands of the legacy IdentityFetcher ...");
+		IdentityFetcher f = new IdentityFetcher(this, null, null, mFetcher);
+		f.deleteAllCommandsWithoutCommit();
+		Logger.normal(this, "Deleting commands of the legacy IdentityFetcher finished.");
+		
+		// Configuration.upgradeDatabaseFormatVersion7() was already called by upgradeDB().
+		// New fields were added to classes, e.g. Trust.mTrusteeTrustListEdition, and the
+		// commands of the legacy IdentityFetcher were deleted. So compact the database by
+		// defragmenting it. This must happen at the next startup, not now:
+		// defragmentDatabase() only works upon a closed database whose format version is current,
+		// and it will be current once upgradeDB() has committed.
+		// This overrides the "defragmentation was just done" set by upgradeDatabaseFormatVersion6()
+		// for even older databases.
+		mConfig.scheduleDefragmentationWithoutCommit();
+		mConfig.storeWithoutCommit();
+		
+		Logger.normal(this, "Initializing missing dates of last fetch ...");
+		int fixedDates = 0;
+		for(Identity i : getAllIdentities()) {
+			if(i.upgradeDatabaseFormatVersion7WithoutCommit()) {
+				i.storeWithoutCommit();
+				++fixedDates;
+			}
+		}
+		Logger.normal(this, "Initialized missing dates of last fetch: " + fixedDates);
+		
+		Logger.normal(this, "Fixing leftovers from markForRefetch() bug ...");
+		for(Identity i : getAllIdentities()) {
+			if(i.getCurrentEditionFetchState() != FetchState.ParsingFailed)
+				continue;
+			
+			// OwnIdentity.markForRefetch() does nothing but log an error: The edition of an
+			// OwnIdentity is managed by the IdentityInserter and restoreOwnIdentity(), and
+			// IdentityDownloaderFast downloads all OwnIdentitys anyway.
+			if(i instanceof OwnIdentity)
+				continue;
+			
+			// Fix for bug in previous version of Identity.markForRefetch():
+			// It would not trigger a refetch upon ParsingFailed.
+			// See commit fb04bb371ad82ddfa786891936ee04b8922d7a48
+			// (Calling markForRefetch() again instead of manually correcting the FetchState
+			// will refetch one more edition than necessary, though that doesn't hurt because
+			// very few Identitys will be affected.)
+			// markForRefetch() demands that the IdentityDownloader is notified, i.e. that
+			// IdentityDownloader.storeRefetchCommandWithoutCommit() is called. That is not
+			// necessary here, and would have no effect, as the IdentityDownloaders aren't started
+			// yet and build their state from the database at start():
+			// - IdentityDownloaderFast.start() deletes all its commands of the previous session,
+			//   which would include the refetch command, and schedules the download of all
+			//   OwnIdentitys and their direct trustees at their getNextEditionToFetch(). So if it
+			//   downloads the Identity it starts at the decreased edition.
+			// - IdentityDownloaderSlow only downloads editions for which it has an EditionHint.
+			//   Its refetch command would only create them from Trust.getTrusteeEdition(), which
+			//   is unknown (-1) for all Trusts after this upgrade. It accepts the hints of the
+			//   trust lists downloaded after the upgrade for every edition above the decreased
+			//   getLastFetchedEdition(), so the Identity is downloaded again once one of its
+			//   trusters publishes a new trust list.
+			// tnr.DatabaseUpgradeFromFormat7Test.testParsingFailedIdentityIsRefetched() tests both.
+			Logger.normal(this, "Calling markForRefetch() upon: " + i);
+			i.markForRefetch();
+			i.storeWithoutCommit();
+		}
+		Logger.normal(this, "Finished fixing leftovers from markForRefetch() bug.");
+		
+		// The new IdentityDownloaderSlow only downloads editions of Identitys for which it has
+		// EditionHint objects. An EditionHint is the edition of an Identity which a single
+		// truster has published in its trust list, and Trust.getTrusteeEdition() keeps a copy of
+		// it. The old database doesn't contain this "truster -> trustee edition" information: We
+		// only stored the highest edition hint of all trusters, Identity.getLatestEditionHint(),
+		// which can be used for DoS by publishing a too high one. So we cannot create any
+		// EditionHint objects, and initialize Trust.getTrusteeEdition() to -1, "unknown".
+		// 
+		// The former FIXME here proposed to bootstrap the EditionHints by re-downloading all
+		// Identitys by Identity.markForRefetch(). We intentionally do NOT do that (decided in
+		// https://bugs.freenetproject.org/view.php?id=3816, "option A"):
+		// - Re-downloading all n Identitys on every upgraded node would be a one-time O(n^2)
+		//   burst of network-wide downloads during the adoption of the release, i.e. exactly
+		//   the load the new IdentityDownloaders are meant to avoid.
+		// - It wouldn't even work: IdentityDownloaderSlow downloads nothing without EditionHints,
+		//   so we would need to create synthetic hints, e.g. from the untrusted
+		//   Identity.getLatestEditionHint().
+		// - The existing data stays valid: All Identitys, Trusts and Scores of the old database
+		//   are kept, so nothing needs to be downloaded again to be usable.
+		// Instead the database converges organically:
+		// - IdentityDownloaderFast subscribes to the USKs of all OwnIdentitys and of the
+		//   Identitys they trust directly, e.g. the seed identities, at every start(). So
+		//   their new editions are downloaded as before.
+		// - Downloading a new edition of a trust list stores EditionHints for the trustees, so
+		//   IdentityDownloaderSlow then downloads the new editions of the Identitys further away,
+		//   hop by hop. Every Identity re-inserts its trust list at least every
+		//   IdentityInserter.MAX_UNCHANGED_TIME_BEFORE_REINSERT (3 days), so each hop takes at
+		//   most about that long until a new edition is noticed.
+		// Until then an Identity which isn't directly trusted by an OwnIdentity stays at the
+		// edition which the old database knew.
+		for(Trust t : getAllTrusts()) {
+			t.upgradeDatabaseFormatVersion7();
+			t.storeWithoutCommit();
+		}
+	}
+
+	/**
 	 * DO NOT USE THIS FUNCTION ON A DATABASE WHICH YOU WANT TO CONTINUE TO USE!
 	 * 
 	 * Debug function for finding object leaks in the database.
@@ -1030,7 +1374,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 		}
 		
-		Logger.normal(this, "checkForDatabaseLeaks(): Deleting all IdentityFetcher commands...");
+		Logger.normal(this, "checkForDatabaseLeaks(): Deleting all IdentityDownloader commands...");
 		mFetcher.deleteAllCommands();
 		
 		Logger.normal(this, "checkForDatabaseLeaks(): Deleting all SubscriptionManager clients...");
@@ -1182,7 +1526,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * 
 	 * HOWEVER this function uses lots of memory as the whole database is copied into memory.
 	 */
+	@SuppressWarnings("unused")
 	private synchronized void cloneDatabase(File sourceDatabase, File targetDatabase) {
+		// TODO: New persistent classes have recently been added to WoT but this function hasn't
+		// been adapted to copy them yet.
+		// For a list of all persistent classes see getNewDatabaseConfiguration().
+		if(true)
+			throw new UnsupportedOperationException("The implementation of this is incomplete!");
+		
+		
 		Logger.normal(this, "Cloning " + sourceDatabase.getAbsolutePath() + " to " + targetDatabase.getAbsolutePath());
 		
 		if(targetDatabase.exists())
@@ -1236,6 +1588,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// - Introduction puzzles because we can just download new ones
 			// - IdentityFetcher commands because they aren't persistent across startups anyway
 			// - Subscription and Notification objects because subscriptions are also not persistent across startups.
+			// TODO: The EditionHints of the IdentityDownloaderSlow are persistent but not cloned
+			// either, clone them before putting this function to use.
 			
 			original.terminate();
 			assert(original.isTerminated());
@@ -1449,14 +1803,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// We couldn't have set mFullScoreComputationNeeded earlier, that would have caused
 				// failing assert() in callees.
 				mFullScoreComputationNeeded = true;
-				finishTrustListImport();
-			} else {
-				// Emulate finishTrustListImport() by just setting this to false instead of calling
-				// finishTrustListImport(): This avoids finishTrustListImport() doing an
-				// expensive assert(computeAllScoresWithoutCommit()).
-				// - We didn't change anything, so there is no need to do expensive tests.
-				mTrustListImportInProgress = false;
 			}
+			finishTrustListImport();
 			
 			Persistent.checkedCommit(mDB, this);
 		}
@@ -1559,6 +1907,22 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * @return The WOT database format version of the given database. -1 if there is no Configuration stored in it or multiple configurations exist.
 	 */
 	@SuppressWarnings("deprecation")
+	/**
+	 * Opens the database read-only, like {@link #peekDatabaseFormatVersion(File)}.
+	 * @return The number of {@link Trust}s stored in it, for
+	 *     {@link #checkHeapForUpgrade(long, long, int)}. */
+	private long peekTrustCount(File dbFile) {
+		ObjectContainer database
+			= Db4o.openFile(getNewDatabaseConfiguration(true), dbFile.getAbsolutePath());
+		try {
+			final Query query = database.query();
+			query.constrain(Trust.class);
+			return query.execute().size();
+		} finally {
+			database.close();
+		}
+	}
+
 	private int peekDatabaseFormatVersion(File dbFile) {
 		if(!dbFile.exists())
 			return -1;
@@ -1660,7 +2024,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	/**
 	 * Capacity is the maximum amount of {@link Score#getScore() Score value} points an
 	 * {@link Identity} can give to an other one by trusting it, see
-	 * {@link #computeScoreValue(OwnIdentity, Identity)}.
+	 * {@link #computeScoreValue(TreeScoreCache, Identity)}.
 	 * 
 	 * When considering the {@link Score#getRank() rank} of an Identity as index to this array, the
 	 * value at a given slot shall be the capacity of the Identity.
@@ -1688,7 +2052,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Of course, as soon as he will start to give trust, he will put more
 	 * people at rank 1 and enlarge his WoT.
 	 */
-	protected static final int capacities[] = {
+	public static final int capacities[] = {
 			100,// Rank 0 : Own identities
 			40,	// Rank 1 : Identities directly trusted by ownIdenties
 			16, // Rank 2 : Identities trusted by rank 1 identities
@@ -1697,6 +2061,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 			1	// Every identity above rank 5 can give 1 point
 	};			// Identities with no rank or rank of Integer.MAX_VALUE have zero capacity.
 	
+	/** ATTENTION: This const is maybe NOT used everywhere, it may be hardcoded in some places! */
+	public static final int OWN_IDENTITY_RANK = 0;
+
+	/** ATTENTION: This const is maybe NOT used everywhere, it may be hardcoded in some places! */
+	public static final int OWN_IDENTITY_CAPACITY = capacities[OWN_IDENTITY_RANK];
+
+	/** ATTENTION: This const is maybe NOT used everywhere, it may be hardcoded in some places! */
+	public static final int OWN_IDENTITY_SCORE = Integer.MAX_VALUE;
 
 	/**
 	 * Same as {@link #capacities} except:
@@ -1730,23 +2102,258 @@ public final class WebOfTrust extends WebOfTrustInterface
 	private int computeCapacity(OwnIdentity truster, Identity trustee, int rank) {
 		if(truster == trustee)
 			return 100;
-		 
+
+		Trust trusterTrust;
 		try {
-            // TODO: Performance: The comment "Security check, if rank computation breaks this will
-            // hit." below sounds like we don't actually need to execute this because the callers
-            // probably do it implicitly. Check if this is true and if yes, convert it to an assert.
-			if(getTrust(truster, trustee).getValue() <= 0) { // Security check, if rank computation breaks this will hit.
-				assert(rank == Integer.MAX_VALUE);
-				return 0;
-			}
-		} catch(NotTrustedException e) { }
-		
+			trusterTrust = getTrust(truster, trustee);
+		} catch(NotTrustedException e) {
+			trusterTrust = null;
+		}
+		return computeCapacity(truster, trustee, rank, trusterTrust);
+	}
+
+	/**
+	 * Same as {@link #computeCapacity(OwnIdentity, Identity, int)} for callers which have
+	 * queried the {@link Trust} of the truster to the trustee already.
+	 *
+	 * @param trusterTrust The return value of getTrust(truster, trustee), null if it threw
+	 *     {@link NotTrustedException}. */
+	private int computeCapacity(OwnIdentity truster, Identity trustee, int rank,
+			Trust trusterTrust) {
+
+		if(truster == trustee)
+			return 100;
+
+		// TODO: Performance: The comment "Security check, if rank computation breaks this will
+		// hit." below sounds like we don't actually need to execute this because the callers
+		// probably do it implicitly. Check if this is true and if yes, convert it to an assert.
+		if(trusterTrust != null && trusterTrust.getValue() <= 0) { // Security check, if rank computation breaks this will hit.
+			assert(rank == Integer.MAX_VALUE);
+			return 0;
+		}
+
 		if(rank == -1 || rank == Integer.MAX_VALUE)
 			return 0;
 		 
 		return (rank < capacities.length) ? capacities[rank] : 1;
 	}
 	
+	/** @see WebOfTrust#mFetchStatesBeforeScoreChange */
+	private static final class FetchStateBeforeScoreChange {
+		/** {@link WebOfTrust#shouldFetchIdentity(Identity)} */
+		final boolean shouldFetch;
+		
+		/** {@link WebOfTrust#getBestCapacity(Identity)}, 0 if the Identity had no Score. */
+		final int bestCapacity;
+		
+		FetchStateBeforeScoreChange(boolean shouldFetch, int bestCapacity) {
+			this.shouldFetch = shouldFetch;
+			this.bestCapacity = bestCapacity;
+		}
+	}
+
+	/** Same as {@link #getBestCapacity(Identity)} but returns 0 if there is no {@link Score}. */
+	private int getBestCapacityOrZero(Identity identity) {
+		try {
+			return getBestCapacity(identity);
+		} catch(NotInTrustTreeException e) {
+			return 0;
+		}
+	}
+
+	/**
+	 * Must be called by the Score computation before it changes, creates or deletes a
+	 * {@link Score} of the given {@link Identity}. Remembers the current fetch state of the
+	 * Identity for {@link #storeFetchCommandsAfterScoreChangesWithoutCommit()}, unless it was
+	 * remembered already since the last call to that, i.e. before an earlier change. */
+	private void storeFetchStateBeforeScoreChange(Identity identity) {
+		if(mFetchStatesBeforeScoreChange.containsKey(identity.getID()))
+			return;
+		
+		mFetchStatesBeforeScoreChange.put(identity.getID(), new FetchStateBeforeScoreChange(
+			shouldFetchIdentity(identity), getBestCapacityOrZero(identity)));
+	}
+
+	/**
+	 * Must be called by the Score computation once it has finished changing the {@link Score}s.
+	 * For each {@link Identity} which was passed to
+	 * {@link #storeFetchStateBeforeScoreChange(Identity)}, compares its fetch state before the
+	 * Score changes with the current one, and:
+	 * - If {@link #shouldFetchIdentity(Identity)} changed from true to false, calls
+	 *   {@link IdentityDownloader#storeAbortFetchCommandWithoutCommit(Identity)}.
+	 * - If its best capacity among all {@link OwnIdentity}s changed from 0 to &gt; 0, calls
+	 *   {@link Identity#markForRefetch()}: Identities with capacity 0 cannot introduce new
+	 *   identities by their trust list, capacity &gt; 0 allows this, so the current trust list
+	 *   must be imported again. This is the rule which {@link XMLTransformer} uses for deciding
+	 *   whether to create the trustees of a trust list: It uses the best capacity, so it is not
+	 *   necessary to refetch an Identity if only its capacity in the trust tree of a single
+	 *   OwnIdentity changed from 0 to &gt; 0 while another OwnIdentity already gave it
+	 *   capacity &gt; 0. In particular, creating a new OwnIdentity which trusts the same seed
+	 *   identities as an existing one must not refetch the whole trust tree, see
+	 *   https://bugs.freenetproject.org/view.php?id=6471
+	 *   It is never called on an {@link OwnIdentity}: Its capacity is always 100, and
+	 *   {@link OwnIdentity#markForRefetch()} must not be used, see
+	 *   https://bugs.freenetproject.org/view.php?id=6475
+	 * - If shouldFetchIdentity() changed from false to true, calls
+	 *   {@link IdentityDownloader#storeStartFetchCommandWithoutCommit(Identity)}.
+	 * - Else, if markForRefetch() was called, calls
+	 *   {@link IdentityDownloader#storeRefetchCommandWithoutCommit(Identity)}.
+	 * - Then for every one of the Identitys, also those for which none of the above applies,
+	 *   calls {@link IdentityDownloader#storeScoresChangedCommandWithoutCommit(Identity)}: Its
+	 *   Scores were changed, which may change the decision of downloaders which decide by more
+	 *   than shouldFetchIdentity(), e.g. by the rank or capacity.
+	 * 
+	 * Afterwards it forgets the remembered fetch states.
+	 * 
+	 * The Score database must be valid when calling this as the IdentityDownloader demands
+	 * that. */
+	private void storeFetchCommandsAfterScoreChangesWithoutCommit() {
+		// We process the identities by ID, sorted, to make the order of the callbacks
+		// deterministic.
+		final ArrayList<String> ids = new ArrayList<>(mFetchStatesBeforeScoreChange.keySet());
+		Collections.sort(ids);
+		
+		final ArrayList<Identity> needAbortFetchCommand = new ArrayList<>();
+		final ArrayList<Identity> needStartFetchCommand = new ArrayList<>();
+		final ArrayList<Identity> needRefetchCommand = new ArrayList<>();
+		final ArrayList<Identity> scoresChanged = new ArrayList<>(ids.size());
+		
+		for(String id : ids) {
+			final FetchStateBeforeScoreChange before = mFetchStatesBeforeScoreChange.get(id);
+			
+			// Query the Identity by ID instead of having stored the object: The callers may have
+			// had clone()s, and the Identity may have been replaced by a different object of the
+			// same ID meanwhile, e.g. by deleteOwnIdentity().
+			final Identity identity;
+			try {
+				identity = getIdentityByID(id);
+			} catch(UnknownIdentityException e) {
+				// Deleted meanwhile: Deletion notifies the IdentityDownloader on its own.
+				continue;
+			}
+			
+			scoresChanged.add(identity);
+			
+			final boolean shouldFetch = shouldFetchIdentity(identity);
+			
+			if(!shouldFetch) {
+				if(before.shouldFetch) {
+					if(logMINOR) {
+						Logger.minor(this,
+							"Fetch status changed from true to false, aborting fetch of "
+							+ identity);
+					}
+					needAbortFetchCommand.add(identity);
+				}
+				continue;
+			}
+			
+			final boolean refetch = before.bestCapacity == 0
+				&& getBestCapacityOrZero(identity) > 0
+				&& !(identity instanceof OwnIdentity);
+			
+			if(refetch) {
+				if(logMINOR)
+					Logger.minor(this, "Best capacity changed from 0 to > 0, refetching " + identity);
+				
+				final Identity oldIdentity = identity.clone();
+				
+				identity.markForRefetch();
+				identity.storeWithoutCommit();
+				
+				// Clients shall determine shouldFetch from the scores of an identity on their own
+				// so there is no need to notify the client about that - but we do tell the client
+				// the state of Identity.getCurrentEditionFetchState() which is changed by
+				// markForRefetch(). Therefore we me must store a notification nevertheless.
+				// (markForRefetch() will not change anything if the current edition had not been
+				// fetched yet.)
+				if(!oldIdentity.equals(identity)) {
+					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
+						oldIdentity, identity);
+				}
+			} else if(logMINOR && !before.shouldFetch) {
+				Logger.minor(this, "Fetch status changed from false to true, fetching " + identity);
+			}
+			
+			// If the Identity wasn't eligible for fetching before then the start command
+			// covers the refetch: The downloaders must start at the current
+			// getNextEditionToFetch(), which markForRefetch() has set.
+			if(!before.shouldFetch)
+				needStartFetchCommand.add(identity);
+			else if(refetch)
+				needRefetchCommand.add(identity);
+		}
+		
+		mFetchStatesBeforeScoreChange.clear();
+		
+		for(Identity i : needAbortFetchCommand)
+			mFetcher.storeAbortFetchCommandWithoutCommit(i);
+		
+		for(Identity i : needStartFetchCommand)
+			mFetcher.storeStartFetchCommandWithoutCommit(i);
+		
+		for(Identity i : needRefetchCommand)
+			mFetcher.storeRefetchCommandWithoutCommit(i);
+		
+		for(Identity i : scoresChanged)
+			mFetcher.storeScoresChangedCommandWithoutCommit(i);
+	}
+
+	/**
+	 * ATTENTION: For debugging purposes only.
+	 * 
+	 * Tests whether the state of {@link #mFetcher} about each {@link Identity} is consistent with
+	 * the Score database, see {@link IdentityDownloader#selfTest(Identity)}. This detects Score
+	 * computation implementations which forgot to call the {@link IdentityDownloader} callbacks.
+	 * For each Identity for which it isn't, repairs it by telling mFetcher the current
+	 * {@link #shouldFetchIdentity(Identity)} state by
+	 * {@link #storeFetchCommandsAfterScoreChangesWithoutCommit()}, as if it had changed.
+	 * 
+	 * Must be called when the Score database is valid and mFetcher has been told about all
+	 * changes of it, i.e. after storeFetchCommandsAfterScoreChangesWithoutCommit().
+	 * 
+	 * Synchronization: Same as {@link #computeAllScoresWithoutCommit()}.
+	 * 
+	 * @return True if the state of mFetcher was correct for all Identitys. */
+	private boolean testAndRepairFetcherStateWithoutCommit() {
+		if(mFetcher == null) // Can be null if Scores are computed by upgradeDB()
+			return true;
+		
+		assert(mFetchStatesBeforeScoreChange.isEmpty());
+		
+		boolean result = true;
+		for(Identity identity : getAllIdentities()) {
+			if(mFetcher.selfTest(identity))
+				continue;
+			
+			result = false;
+			final boolean shouldFetch = shouldFetchIdentity(identity);
+			
+			// We purposely always log an error even if mFullScoreComputationNeeded is true:
+			// The code which set mFullScoreComputationNeeded did so because it didn't compute the
+			// Scores, but whoever did must have told mFetcher about them.
+			Logger.error(this, "Correcting wrong IdentityDownloader state: shouldFetchIdentity(): "
+				+ shouldFetch + "; identity: " + identity, new Exception());
+			
+			// Pretend that shouldFetchIdentity() changed so the fetcher is told about the correct
+			// state.
+			mFetchStatesBeforeScoreChange.put(identity.getID(),
+				new FetchStateBeforeScoreChange(!shouldFetch, getBestCapacityOrZero(identity)));
+		}
+		
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
+		
+		// TODO: Code quality: Also check whether mFetcher downloads Identitys which have been
+		// deleted: IdentityDownloaderFast's DownloadScheduler checks this for its downloads when
+		// it processes its commands. IdentityDownloaderSlow's EditionHints point to Identity
+		// objects so they are deleted along with the Identity. But the legacy IdentityFetcher
+		// isn't checked.
+		// However, such false positives are not security critical: When the XMLTransformer
+		// imports fetched files, it will check whether an Identity exists (and whether it should
+		// be fetched).
+		return result;
+	}
+
 	/**
 	 * Reference-implementation of score computation. This means:<br />
 	 * - It is used by unit tests (and WoT) to check whether the real implementation works<br />
@@ -1773,6 +2380,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * }}}}
 	 * </code>
 	 * 
+	 * TODO: Performance: An old comment somewhere said this keeps too much stuff in memory. Review
+	 * to see if this can be optimized.
+	 * 
 	 * @return True if all stored scores were correct. False if there were any errors in stored scores.
 	 */
 	protected boolean computeAllScoresWithoutCommit() {
@@ -1781,6 +2391,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 		final long beginTime = CurrentTimeUTC.getInMillis();
 		
 		boolean returnValue = true;
+		
+		// The IdentityDownloader callbacks are called *after* updating the Scores as the fetcher
+		// demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
+		// storeFetchCommandsAfterScoreChangesWithoutCommit().
 		
 		// Scores are a rating of an identity from the view of an OwnIdentity so we compute them per OwnIdentity.
 		for(OwnIdentity treeOwner : getAllOwnIdentities()) {
@@ -1937,13 +2551,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 				}
 				
 				boolean needToCheckFetchStatus = false;
-				boolean oldShouldFetch = false;
-				int oldCapacity = 0;
 				
 				// Now we have the rank and the score of the target computed and can check whether the database-stored score object is correct.
 				try {
 					Score currentStoredScore = getScore(treeOwner, target);
-					oldCapacity = currentStoredScore.getCapacity();
 					
 					if(newScore == null) {
 						returnValue = false;
@@ -1951,7 +2562,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 							Logger.error(this, "Correcting wrong score: The identity has no rank and should have no score but score was " + currentStoredScore, new RuntimeException());
 						
 						needToCheckFetchStatus = true;
-						oldShouldFetch = shouldFetchIdentity(target);
+						storeFetchStateBeforeScoreChange(target);
 						
 						currentStoredScore.deleteWithoutCommit();
 						mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(currentStoredScore, null);
@@ -1963,7 +2574,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 								Logger.error(this, "Correcting wrong score: Should have been " + newScore + " but was " + currentStoredScore, new RuntimeException());
 							
 							needToCheckFetchStatus = true;
-							oldShouldFetch = shouldFetchIdentity(target);
+							storeFetchStateBeforeScoreChange(target);
 							
 							final Score oldScore = currentStoredScore.clone();
 							
@@ -1976,112 +2587,59 @@ public final class WebOfTrust extends WebOfTrustInterface
 						}
 					}
 				} catch(NotInTrustTreeException e) {
-					oldCapacity = 0;
-					
 					if(newScore != null) {
 						returnValue = false;
 						if(!mFullScoreComputationNeeded)
 							Logger.error(this, "Correcting wrong score: No score was stored for the identity but it should be " + newScore, new RuntimeException());
 						
 						needToCheckFetchStatus = true;
-						oldShouldFetch = shouldFetchIdentity(target);
+						storeFetchStateBeforeScoreChange(target);
 						
 						newScore.storeWithoutCommit();
 						mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(null, newScore);
 					}
 				}
 
-				if(!needToCheckFetchStatus) {
-					// The Score database was correct, and thus shouldFetchIdentity() cannot have
-					// changed its value since no Score changed - which is why
-					// needToCheckFetchStatus == false is false yet.
-					// However, previously called alternate Score computation implementations could
-					// have forgotten to tell IdentityFetcher the shouldFetchIdentity() value, so
-					// for debugging purposes we now also check whether IdentityFetcher has the
-					// correct state.
-					
-					final boolean realOldShouldFetch = mFetcher.getShouldFetchState(target.getID());
-					final boolean newShouldFetch = shouldFetchIdentity(target);
-					
-					if(realOldShouldFetch != newShouldFetch) {
-						needToCheckFetchStatus = true;
-						returnValue = false;
-						oldShouldFetch = realOldShouldFetch;
-						
-						// We purposely always log an error even if mFullScoreComputationNeeded is
-						// false: needToCheckFetchStatus was false when we entered this branch
-						// because the stored Scores were correct, so the Scores were already
-						// correct before this function was called, and thus the code which
-						// set mFullScoreComputationNeeded wasn't responsible for the wrong
-						// shouldFetchState as it didn't create those Scores either.
-						Logger.error(this, "Correcting wrong IdentityFetcher shouldFetch state: "
-							+ "was: " + realOldShouldFetch + "; should be: " + newShouldFetch + "; "
-							+ "identity: " + target, new Exception());
-					}
-					
-					// ATTENTION if you want to implement an alternate Score computation algorithm:
-					// What we just validated about the previous Score computation run is NOT the 
-					// whole deal of verifying the IdentityFetcher state. What also would have to be
-					// validated is: If the capacity of the identity was 0 before the previous run
-					// and then changed to > 0 in the previous run, then the current edition of the
-					// identity has to be marked as "not fetched". This is because identities with
-					// capacity 0 are not allowed to introduce trustees, but identities with
-					// capacity > 0 are. To get those trustees, we have to re-fetch the identity's
-					// tust list.
-					// We cannot check this here though: The information whether capacity changed
-					// from 0 to > 0 in the previous Score computation run only available *during*
-					// the previous run, not now.
-					// We compensate for this by having a unit test for this situation:
-					// WoTTest.testRefetchDueToCapacityChange()
-					
-					// TODO: Code quality: Instead of only checking the "should fetch?" state for
-					// existing Identitys, also check for those which have been deleted: Obtain the
-					// full list of URIs being fetched from the IdentityFetcher, and check for any
-					// URIs which don't belong to an existing Identity which should be fetched.
-					// However, these false positives are not security critical: When the
-					// XMLTransformer imports fetched files, it will check whether an Identity
-					// exists (and whether should be fetched).
-				}
+				// Whether the IdentityDownloader has the correct state for the target if
+				// needToCheckFetchStatus is false, i.e. if the Scores were correct, is tested by
+				// testAndRepairFetcherStateWithoutCommit() below.
+				// ATTENTION if you want to implement an alternate Score computation algorithm:
+				// What that validates about the previous Score computation run is NOT the 
+				// whole deal of verifying the IdentityFetcher state. What also would have to be
+				// validated is: If the capacity of the identity was 0 before the previous run
+				// and then changed to > 0 in the previous run, then the current edition of the
+				// identity has to be marked as "not fetched". This is because identities with
+				// capacity 0 are not allowed to introduce trustees, but identities with
+				// capacity > 0 are. To get those trustees, we have to re-fetch the identity's
+				// tust list.
+				// We cannot check this here though: The information whether capacity changed
+				// from 0 to > 0 in the previous Score computation run only available *during*
+				// the previous run, not now.
+				// We compensate for this by having a unit test for this situation:
+				// WoTTest.testRefetchDueToCapacityChange()
 				
-				if(needToCheckFetchStatus) {
-					// If fetch status changed from false to true, we need to start fetching it
-					// If the capacity changed from 0 to positive, we need to refetch the current edition: Identities with capacity 0 cannot
-					// cause new identities to be imported from their trust list, capacity > 0 allows this.
-					// If the fetch status changed from true to false, we need to stop fetching it
-					if((!oldShouldFetch || (oldCapacity == 0 && newScore != null && newScore.getCapacity() > 0)) && shouldFetchIdentity(target) ) {
-						returnValue = false;
-						
-						if(logMINOR) {
-							if(!oldShouldFetch)
-								Logger.minor(this, "Fetch status changed from false to true, refetching " + target);
-							else
-								Logger.minor(this, "Capacity changed from 0 to " + newScore.getCapacity() + ", refetching" + target);
-						}
-
-						final Identity oldTarget = target.clone();
-						
-						target.markForRefetch();
-						target.storeWithoutCommit();
-						
-						// Clients shall determine shouldFetch from the scores of an identity on their own so there is no need to notify the client about that
-						// - but we do tell the client the state of Identity.getCurrentEditionFetchState() which is changed by markForRefetch().
-						// Therefore we me must store a notification nevertheless.
-						if(!oldTarget.equals(target)) // markForRefetch() will not change anything if the current edition had not been fetched yet
-							mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldTarget, target);
-
-						mFetcher.storeStartFetchCommandWithoutCommit(target);
-					}
-					else if(oldShouldFetch && !shouldFetchIdentity(target)) {
-						returnValue = false;
-						
-						if(logMINOR) Logger.minor(this, "Fetch status changed from true to false, aborting fetch of " + target);
-
-						mFetcher.storeAbortFetchCommandWithoutCommit(target);
-					}
-				}
+				// The IdentityDownloader is notified about the changes of the fetch state of
+				// target, if any, by storeFetchCommandsAfterScoreChangesWithoutCommit() below.
+				// needToCheckFetchStatus is true if it may have changed.
+				assert(!needToCheckFetchStatus
+					|| mFetchStatesBeforeScoreChange.containsKey(target.getID()));
 			}
 		}
 		
+		// The comparison of the fetch state to the one before the Score changes must happen
+		// after all Scores were computed: The decisions depend on the Scores in the trees of all
+		// OwnIdentitys, see the function.
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
+		
+		// Previously called alternate Score computation implementations could have forgotten to
+		// tell the IdentityDownloader about their changes, so for debugging purposes we now also
+		// check whether it has the correct state.
+		// This must happen after all Scores were computed and the IdentityDownloader was told
+		// about the changes: Its rules of what to download depend on the Scores of all
+		// OwnIdentitys.
+		if(!testAndRepairFetcherStateWithoutCommit())
+			returnValue = false;
+
 		mFullScoreComputationNeeded = false;
 		
 		++mFullScoreRecomputationCount;
@@ -2095,6 +2653,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 	
 	private synchronized void createSeedIdentities() {
+		synchronized(mFetcher) { // For mFetcher.storeStartFetchCommandWithoutCommit()
 		synchronized(mSubscriptionManager) {
 		for(String seedURI : WebOfTrustInterface.SEED_IDENTITIES) {
 			synchronized(Persistent.transactionLock(mDB)) {
@@ -2109,12 +2668,33 @@ public final class WebOfTrust extends WebOfTrustInterface
 						throw new RuntimeException(e); // Should never happen since we are synchronized on the WOT
 					}
 				} else {
-					try {
-						existingSeed.setEdition(new FreenetURI(seedURI).getEdition());
-						mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldExistingSeed, existingSeed);
-						existingSeed.storeAndCommit();
-					} catch(InvalidParameterException e) {
-						/* We already have the latest edition stored */
+					long edition = new FreenetURI(seedURI).getEdition();
+					
+					if(existingSeed.getNextEditionToFetch() < edition) {
+						// TODO: Code quality: It's ugly to use forceSetEdition() because that is
+						// not something we do in the regular control flow anywhere IIRC.
+						// Consider replacing this with creating EditionHint objects by calling
+						// mFetcher.storeNewEditionHint...().
+						
+						existingSeed.forceSetEdition(edition);
+						existingSeed.forceSetCurrentEditionFetchState(FetchState.NotFetched);
+						existingSeed.storeWithoutCommit();
+						
+						// This is called in runPlugin() *after* mFetcher.start(), and existing
+						// users have OwnIdentitys which trust the seeds, so the IdentityDownloaders
+						// may already be downloading the seed at the old edition, or have queued
+						// EditionHints for editions which are now obsolete.
+						// Thus notify mFetcher about the changed getNextEditionToFetch(), as
+						// IdentityDownloader.storeStartFetchCommandWithoutCommit() allows.
+						// If we don't want to download the seed, i.e. no OwnIdentity trusts it
+						// directly or indirectly, then there is nothing to notify: Once that
+						// changes the Score computation will call the callback.
+						if(shouldFetchIdentity(existingSeed))
+							mFetcher.storeStartFetchCommandWithoutCommit(existingSeed);
+						
+						mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
+							oldExistingSeed, existingSeed);
+						Persistent.checkedCommit(mDB, this);
 					}
 				}
 			}
@@ -2123,7 +2703,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 					final Identity newSeed = new Identity(this, seedURI, null, true);
 					// We have to explicitly set the edition number because the constructor only considers the given edition as a hint.
 					if(!IdentityFetcher.DEBUG__NETWORK_DUMP_MODE)
-						newSeed.setEdition(new FreenetURI(seedURI).getEdition());
+						newSeed.forceSetEdition(new FreenetURI(seedURI).getEdition());
 					else {
 						Logger.warning(this, "IdentityFetcher.DEBUG__NETWORK_DUMP_MODE == true: "
 							+ "Using seed edition 0!");
@@ -2140,6 +2720,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				Persistent.checkedRollback(mDB, this, e);
 			}
 			}
+		}
 		}
 		}
 	}
@@ -2225,7 +2806,13 @@ public final class WebOfTrust extends WebOfTrustInterface
             abstract void realRun();
         }
 		
-		final ArrayList<ShutdownThread> shutdownThreads = new ArrayList<ShutdownThread>(8); 
+		final ArrayList<ShutdownThread> shutdownThreads = new ArrayList<>(9);
+		
+		// TODO: Code quality: Most of the things we call stop() etc. upon in the below mini
+		// classes implement interface Daemon nowadays.
+		// Thus we could simplify the boilerplate code below to only consist of:
+		// - an array of type Daemon which contains things such as mFCPInterface, mWebInterface, ...
+		// - a loop to consume the array and create the ShutdownThread mini ojects from it.
 		
 		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
 			if(mFCPInterface != null)
@@ -2252,12 +2839,37 @@ public final class WebOfTrust extends WebOfTrustInterface
 				mInserter.terminate();
 		}});
 		
+		// The identity files flow through the following pipe:
+		//     mFetcher -> mIdentityFileQueue -> mIdentityFileProcessor
+		// So we stop its parts sequentially in a single thread, beginning with the source:
+		// Otherwise download callbacks of mFetcher could still feed files into the stopped
+		// mIdentityFileQueue, see https://bugs.freenetproject.org/view.php?id=4948
+		// The mIdentityFileProcessor is stopped before the queue as it consumes the queue.
+		// The other subsystems are still stopped concurrently with this thread, so this only adds
+		// the time to stop mFetcher to the time to stop the mIdentityFileProcessor.
+		// Each part is stopped even if stopping the previous one threw.
 		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
-			if(mFetcher != null)
-				mFetcher.stop();
-		}});
+			try {
+				// Blocks until the downloads are stopped, see IdentityDownloader.terminate().
+				if(mFetcher != null)
+					mFetcher.terminate();
+			} catch(RuntimeException | Error e) {
+				Logger.error(this, "Error during termination.", e);
+				success.set(false);
+			}
+			
+			try {
+				terminateIdentityFileProcessor();
+			} catch(RuntimeException | Error e) {
+				Logger.error(this, "Error during termination.", e);
+				success.set(false);
+			}
+			
+			if(mIdentityFileQueue != null)
+				mIdentityFileQueue.stop();
+		}
 		
-		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
+		void terminateIdentityFileProcessor() {
 			if(mIdentityFileProcessor != null) {
 				// TODO: Code quality: Make all subsystems support non-blocking terminate() and
 				// waitForTermination(). Then the ShutdownThread/CountDownLatch mechanism can be
@@ -2274,7 +2886,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				}
 			}
 		}});
-
+		
 		shutdownThreads.add(new ShutdownThread() { @Override public void realRun() {
 			if(mSubscriptionManager != null)
 				mSubscriptionManager.stop();
@@ -2536,7 +3148,8 @@ public final class WebOfTrust extends WebOfTrustInterface
                     @Override public int compare(Identity i1, Identity i2) {
                         i1.initializeTransient(WebOfTrust.this);
                         i2.initializeTransient(WebOfTrust.this);
-                        return LongJava6.compare(i1.getEdition(), i2.getEdition());
+                        return LongJava6.compare(
+                            i1.getLastFetchedEdition(), i2.getLastFetchedEdition());
                     }
                 });
                 break;
@@ -2546,7 +3159,8 @@ public final class WebOfTrust extends WebOfTrustInterface
                     @Override public int compare(Identity i1, Identity i2) {
                         i1.initializeTransient(WebOfTrust.this);
                         i2.initializeTransient(WebOfTrust.this);
-                        return -LongJava6.compare(i1.getEdition(), i2.getEdition());
+                        return -LongJava6.compare(
+                            i1.getLastFetchedEdition(), i2.getLastFetchedEdition());
                     }
                 });
                 break;
@@ -2650,6 +3264,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 *   However, the implementations of those functions might cause leaks by forgetting to delete certain object members.
 	 *   If you call this function for ALL identities in a database, EVERYTHING should be deleted and the database SHOULD be empty.
 	 *   You then can check whether the database actually IS empty to test for leakage.
+	 * - In the future it may be used as a foundation for code for garbage collection of Identitys.
+	 *   See https://bugs.freenetproject.org/view.php?id=2509
 	 * 
 	 * You have to lock the WebOfTrust, the IntroductionPuzzleStore, the IdentityFetcher, the
 	 * SubscriptionManager and the Persistent.transactionLock() before calling this function.
@@ -2666,21 +3282,45 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(logDEBUG) Logger.debug(this, "Deleting identity " + identity + " ...");
 			
+			if(mFetcher != null) { // Can be null if we use this function in upgradeDB()
+				if(logDEBUG) Logger.debug(this, "Aborting download of the Identity...");
+				mFetcher.storePreDeleteIdentityCommand(identity);
+			}
+			
 			if(logDEBUG) Logger.debug(this, "Deleting received scores...");
 			for(Score score : getScores(identity)) {
 				score.deleteWithoutCommit();
+				// FIXME: The Score object won't be able to loads its members from the database
+				// at this point because we just deleted it so we should clone() it before
+				// deleteWithoutCommit() and then pass the clone to SubscriptionManager. This
+				// won't need database upgrade code to repair old databases because the
+				// mSubscriptionManager database is currently deleted at every restart (but that
+				// will change soon due to https://freenet.mantishub.io/view.php?id=6113).
+				// This also applies to all other mSubscriptionManager callbacks in this
+				// function.
 				mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(score, null);
 			}
 
 			if(identity instanceof OwnIdentity) {
 				if(logDEBUG) Logger.debug(this, "Deleting given scores...");
 
+				// The Score computation of finishTrustListImport() doesn't see the deleted Scores
+				// as their tree owner is deleted, so tell it to compare the fetch state of their
+				// recipients to the one before the deletion. The identity itself was dealt with
+				// by storePreDeleteIdentityCommand().
+				if(mFetcher != null) {
+					for(Score score : getGivenScores((OwnIdentity)identity)) {
+						if(!score.getTrustee().getID().equals(identity.getID()))
+							storeFetchStateBeforeScoreChange(score.getTrustee());
+					}
+				}
+				
 				for(Score score : getGivenScores((OwnIdentity)identity)) {
 					score.deleteWithoutCommit();
 					mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(score, null);
 				}
 			}
-
+			
 			if(logDEBUG) Logger.debug(this, "Deleting received trusts...");
 			for(Trust trust : getReceivedTrusts(identity)) {
 				trust.deleteWithoutCommit();
@@ -2689,27 +3329,17 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 			if(logDEBUG) Logger.debug(this, "Deleting given trusts...");
 			for(Trust givenTrust : getGivenTrusts(identity)) {
+				// We call computeAllScoresWithoutCommit() by finishTrustListImport() so we do not
+				// have to use removeTrustWithoutCommit() to compute Score changes individually
 				givenTrust.deleteWithoutCommit();
 				mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(givenTrust, null);
-				// We call computeAllScores anyway so we do not use removeTrustWithoutCommit()
 			}
 			
 			mFullScoreComputationNeeded = true; // finishTrustListImport will call computeAllScoresWithoutCommit for us.
 
 			if(logDEBUG) Logger.debug(this, "Deleting associated introduction puzzles ...");
 			mPuzzleStore.onIdentityDeletion(identity);
-			
-			if(logDEBUG) Logger.debug(this, "Storing an abort-fetch-command...");
-			
-			if(mFetcher != null) { // Can be null if we use this function in upgradeDB()
-				mFetcher.storeAbortFetchCommandWithoutCommit(identity);
-				// NOTICE:
-				// If the fetcher did store a db4o object reference to the identity, we would have to trigger command processing
-				// now to prevent leakage of the identity object.
-				// But the fetcher does NOT store a db4o object reference to the given identity. It stores its ID as String only.
-				// Therefore, it is OK that the fetcher does not immediately process the commands now.
-			}
-		
+					
 			if(logDEBUG) Logger.debug(this, "Deleting the identity...");
 			identity.deleteWithoutCommit();
 
@@ -2717,6 +3347,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(!trustListImportWasInProgress)
 				finishTrustListImport();
+			
+			// No such callback exists, see the JavaDoc of storePreDeleteIdentityCommand()
+			/*
+			if(mFetcher != null)
+				mFetcher.storePostDeleteIdentityCommand(oldIdentity);
+			*/
 		}
 		catch(RuntimeException e) {
 			if(!trustListImportWasInProgress)
@@ -2825,6 +3461,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 			throw new NotInTrustTreeException(identity);
 		
 		// TODO: Cache the best score of an identity as a member variable.
+		// TODO: Performance: Return early if bestCapacity == 100 because it cannot get any higher
+		// than that. To ensure this doesn't break if the upper limit is changed add a MAX_CAPACITY
+		// constant and use it in the array/enum which defines all capacities.
 		for(final Score score : scores) 
 			bestCapacity  = Math.max(score.getCapacity(), bestCapacity);
 		
@@ -2852,7 +3491,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * 
 	 * @return Returns true if the identity has any capacity > 0, any score >= 0 or if it is an own identity.
 	 */
-    boolean shouldFetchIdentity(final Identity identity) {
+    public boolean shouldFetchIdentity(final Identity identity) {
 		if(identity instanceof OwnIdentity) {
 			// TODO: Performance: Get rid of the self-score check and just return true.
 			// See main TODO at WoTTest.testSetTrust1().
@@ -2896,6 +3535,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// rank graph could be structured completely differently, where the current distrusted
 			// identity has a much lower rank than the current distrusters, and thus its trustees
 			// have higher voting powers than the current distrusters.
+			// See the unit tests with "Stability" in their names in class WoTTest for examples of
+			// orders of download which are susceptible to instability if we don't do our job
+			// properly.
 			if(bestCapacity > 0 || bestScore >= 0)
 				return true;
 		}
@@ -2917,11 +3559,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Can be used to decide whether changing of a single Score might change the return value of
 	 * the global {@link #shouldFetchIdentity(Identity)}.
 	 */
-	private boolean shouldMaybeFetchIdentity(final Score score) {
+	public boolean shouldMaybeFetchIdentity(final Score score) {
 		Identity identity = score.getTrustee();
 		if(identity instanceof OwnIdentity) {
 			// TODO: Performance: Get rid of the self-score check and just return true.
 			// See main TODO at WoTTest.testSetTrust1().
+			// FIXME: Actually it not only seems to be a performance reason but also possibly a bug
+			// that we query the Score from the database. This function should only decide the
+			// passed Score, not from something else queried from the database!? Investigate why I
+			// wrote the function this way and if it is not necessary then remove this check.
 			try {
 				// Don't use getScore(OwnIdentity, Identity) because the callers pass clone()s to us
 				Score selfScore = getScore(new ScoreID(identity, identity).toString());
@@ -3044,6 +3690,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Gets given trust values of an identity matching a specified trust value criteria.
 	 * You have to synchronize on this WoT when calling the function and processing the returned list!
 	 * 
+	 * TODO: Performance: Review all uses of {@link #getGivenTrusts(Identity)}, which doesn't
+	 * provide a filter for >= 0 / < 0 Trusts, for whether they can be done by this function
+	 * instead. It's faster to let the database do filtering before returning the query results.
+	 * 
 	 * @param truster The identity which given the trust values.
 	 * @param select Trust value criteria, can be > zero, zero or negative. Greater than zero returns all trust values >= 0, zero returns trust values equal to 0.
 	 * 		Negative returns trust values < 0. Zero is included in the positive range by convention because solving an introduction puzzle gives you a value of 0.
@@ -3131,7 +3781,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 	
 	/**
 	 * Gives some {@link Trust} to another Identity.
-	 * It creates or updates an existing Trust object and make the trustee compute its {@link Score}.
+	 * 
+	 * It creates or updates an existing Trust object and computes the received {@link Score}s of
+	 * the trustee.
+	 * It will notify the {@link IdentityDownloader} about resulting changes of whether the trustee
+	 * is eligible for download.
+	 * The {@link SubscriptionManager} will be notified about the changed Trust and changed Scores.
 	 * 
 	 * This function does neither lock the database nor commit the transaction. You have to surround it with
 	 * synchronized(WebOfTrust.this) {
@@ -3142,19 +3797,61 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
 	 * }}}}
 	 * 
+	 * TODO: Performance: This function did not previously return the Trust object like it does now.
+	 * Review all the callers for whether getTrust() calls there can be removed in favor of the
+	 * returned object.
+	 * 
 	 * @param truster The Identity that gives the trust
 	 * @param trustee The Identity that receives the trust
 	 * @param newValue Numeric value of the trust
 	 * @param newComment A comment to explain the given value
 	 * @throws InvalidParameterException if a given parameter isn't valid, see {@link Trust} for details on accepted values.
 	 */
-	protected void setTrustWithoutCommit(Identity truster, Identity trustee, byte newValue, String newComment)
-		throws InvalidParameterException {
+	protected Trust setTrustWithoutCommit(
+		Identity truster, Identity trustee, byte newValue, String newComment)
+			throws InvalidParameterException {
 		
+		return setTrustWithoutCommit(
+			truster, trustee, NO_TRUSTEE_EDITION_HINT, newValue, newComment);
+	}
+
+	/**
+	 * Value for the trusteeEditionHint of
+	 * {@link #setTrustWithoutCommit(Identity, Identity, long, byte, String)} which means the
+	 * caller has no hint, as when the user sets a Trust: A new {@link Trust} gets -1, "unknown",
+	 * as {@link Trust#getTrusteeEdition()}, an existing one keeps its value.
+	 * 
+	 * Passing -1 instead would make {@link Trust#setTrusteeEdition(long)} refuse it for an existing
+	 * Trust with a known edition, e.g. one which createOwnIdentity() gives to a seed identity or
+	 * one whose truster's trust list was imported, and log the warning "Identity is trying to
+	 * decrease an edition hint" although it isn't a remote truster who did so. */
+	private static final long NO_TRUSTEE_EDITION_HINT = Long.MIN_VALUE;
+
+	/**
+	 * NOTICE: The passed trusteeEditionHint is **not** used to create an {@link EditionHint}
+	 * object at the {@link IdentityDownloaderSlow}!  
+	 * Use {@link IdentityDownloaderController#storeNewEditionHintCommandWithoutCommit(EditionHint)}
+	 * if an EditionHint should be stored.  
+	 * FIXME: Consider renaming the parameter to avoid this pitfall. Creating EditionHints
+	 * automatically upon Trust changes would be an alternative, but the explicit mechanism of a
+	 * separate callback for storing hints is probably better because it ensures hints do not
+	 * wrongly get stored when they should not be stored.
+	 * 
+	 * @see #setTrustWithoutCommit(Identity, Identity, byte, String)
+	 * @param trusteeEditionHint See {@link Trust#setTrusteeEdition(long)}, or
+	 *     {@link #NO_TRUSTEE_EDITION_HINT}. */
+	Trust setTrustWithoutCommit(Identity truster, Identity trustee, long trusteeEditionHint,
+			byte newValue, String newComment)
+				throws InvalidParameterException {
+		
+		Trust trust;
 		try { // Check if we are updating an existing trust value
-			final Trust trust = getTrust(truster, trustee);
+			trust = getTrust(truster, trustee);
 			final Trust oldTrust = trust.clone();
 			trust.trusterEditionUpdated();
+			// Must be called before Score updates to ensure it is visible to IdentityDownloader
+			if(trusteeEditionHint != NO_TRUSTEE_EDITION_HINT)
+				trust.setTrusteeEdition(trusteeEditionHint);
 			trust.setComment(newComment);
 			final boolean valueChanged = trust.getValue() != newValue; 
 			
@@ -3163,17 +3860,29 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			trust.storeWithoutCommit();
 			
-			if(!trust.equals(oldTrust))
+			if(!trust.equals(oldTrust)) {
+				// Must be called before Scores are updated to ensure the event queue of the
+				// SubscriptionManager is in correct temporal order:
+				// Changed Scores are caused by changed Trusts, so the event for the changed Trust
+				// must be stored first.
 				mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(oldTrust, trust);
+			}
 			
 			if(valueChanged) {
 				if(logDEBUG) Logger.debug(this, "Updated trust value ("+ trust +"), now updating Score.");
+				// The IdentityDownloaders are notified by the Score computation, which may be
+				// deferred until the end of a trust list import. They have no callback for Trust
+				// changes as they decide by the Scores.
 				updateScoresWithoutCommit(oldTrust, trust);
 			}
 		} catch (NotTrustedException e) {
-			final Trust trust = new Trust(this, truster, trustee, newValue, newComment);
+			trust = new Trust(this, truster, trustee, newValue, newComment);
+			trust.setTrusteeEdition(
+				trusteeEditionHint != NO_TRUSTEE_EDITION_HINT ? trusteeEditionHint : -1);
 			trust.storeWithoutCommit();
+			
 			mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(null, trust);
+			
 			if(logDEBUG) Logger.debug(this, "New trust value ("+ trust +"), now updating Score.");
 			updateScoresWithoutCommit(null, trust);
 		} 
@@ -3183,7 +3892,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		// TODO: Mabye notify clients about this. IMHO it would create too much notifications on trust list import so we don't.
 		// As soon as we have notification-coalescing we might do it.
+		// EDIT: This is not necessary for trust list import, XMLTransformer.importIdentity() calls
+		// it once and for all at the end of the import.
 		// mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(truster);
+		
+		return trust;
 	}
 	
 	/**
@@ -3250,6 +3963,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * 
 	 */
 	protected void removeTrustWithoutCommit(Trust trust) {
+		// FIXME: We must clone() the Trust before deleting it, see the comment at
+		// deleteWithoutCommit(Identity) which was added by the same commit as this comment here.
+		// When fixing this please:
+		// 1) think about whether existing databases could have corruption which needs repair code
+		//    as the SubscriptionManager has been deployed in several releases already. However its
+		//    unlikely as its objects are deleted from the database at every restart currently.
+		// 2) review other calls of the SubscriptionManager's callbacks for the same issue.
+		
 		trust.deleteWithoutCommit();
 		mSubscriptionManager.storeTrustChangedNotificationWithoutCommit(trust, null);
 		updateScoresWithoutCommit(trust, null);
@@ -3267,8 +3988,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 *     try { ... initTrustTreeWithoutCommit(...); Persistent.checkedCommit(mDB, this); }
 	 *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
 	 * }}
+	 * 
+	 * TODO: Code quality: Rename to something else as what it does is creating a Score, not
+	 * a Trust.
 	 *  
 	 * @throws DuplicateScoreException if there already is more than one Score for this identity (should never happen)
+	 *         TODO: Code quality: Throw a plain RuntimeException instead.
 	 */
 	private void initTrustTreeWithoutCommit(OwnIdentity identity) throws DuplicateScoreException {
 		try {
@@ -3276,42 +4001,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 			Logger.error(this, "initTrustTreeWithoutCommit called even though there is already one for " + identity);
 			return;
 		} catch (NotInTrustTreeException e) {
-			final Score score = new Score(this, identity, identity, Integer.MAX_VALUE, 0, 100);
+			final Score score = new Score(this, identity, identity, OWN_IDENTITY_SCORE,
+				OWN_IDENTITY_RANK, OWN_IDENTITY_CAPACITY);
 			score.storeWithoutCommit();
 			mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(null, score);
 		}
-	}
-
-	/**
-	 * Computes the trustee's Score value according to the trusts it has received and the capacity of its trusters in the specified
-	 * trust tree.
-	 * 
-	 * Synchronization:
-	 * You have to synchronize on this WebOfTrust object when using this function.
-	 * 
-	 * @param truster The OwnIdentity that owns the trust tree
-	 * @param trustee The identity for which the score shall be computed.
-	 * @return The new Score of the identity. Integer.MAX_VALUE if the trustee is equal to the truster.
-	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for the trustee (should never happen)
-	 */
-	private int computeScoreValue(OwnIdentity truster, Identity trustee) throws DuplicateScoreException {
-		if(trustee == truster)
-			return Integer.MAX_VALUE;
-		
-		int value = 0;
-		
-		try {
-			return getTrust(truster, trustee).getValue();
-		}
-		catch(NotTrustedException e) { }
-		
-		for(Trust trust : getReceivedTrusts(trustee)) {
-			try {
-				final Score trusterScore = getScore(truster, trust.getTruster());
-				value += ( trust.getValue() * trusterScore.getCapacity() ) / 100;
-			} catch (NotInTrustTreeException e) {}
-		}
-		return value;
 	}
 
 	/** 
@@ -3608,6 +4302,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 	int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
 			final Map<String, Integer> rankCache) {
 		
+		return computeRankFromScratch_Caching(source, target, rankCache,
+			new ReceivedTrustsCache());
+	}
+
+	/** Same as {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)}, but reads the
+	 *  received Trusts of the identities through the given cache, which the caller may share
+	 *  among multiple calls as long as no Trust is changed meanwhile. */
+	private int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
+			final Map<String, Integer> rankCache, final ReceivedTrustsCache receivedTrusts) {
+		
 		// Check cache for whether we know the solution to this whole function call already
 		{
 			Integer cachedRank = rankCache.get(new ScoreID(source, target).toString());
@@ -3858,23 +4562,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		seen.add(target);
 		Vertex targetVertex = new Vertex(null, target, 0); // For Vertex.updateCacheWithMyPath()
-		for(Trust targetTrust : getReceivedTrusts(target)) {
-			Identity truster = targetTrust.getTruster();
-			int rank = targetTrust.getValue() > 0 ? 1 : Integer.MAX_VALUE;
-			
-			if(truster == source) {
-				// If a direct Trust exists from the OwnIdentity source to the target, then it
-				// must always overwrite any other rank paths. This is a demand of the specification
-				// of the WOT algorithm, see computeAllScoresWithoutCommit().
-				Vertex result = new Vertex(null, target,
-					rank != Integer.MAX_VALUE ? rank + sourceRank : Integer.MAX_VALUE);
-				
-				result.updateCacheWithMyself();
-				return result.rank;
-			}
-			
-			queue.add(new Vertex(targetVertex, truster, rank));
-		}
 		
 		// If a vertex has received a Trust from the source, all other Trusts it has received can
 		// be ignored. Thus, we cache the source Trusts: This allows us to first check for a
@@ -3886,6 +4573,32 @@ public final class WebOfTrust extends WebOfTrustInterface
 		for(Trust sourceTrust : getGivenTrusts(source)) {
 			// TODO: Performance: Add & use Trust.getTrusteeID(), can be computed from Trust ID
 			sourceTrusts.put(sourceTrust.getTrustee(), sourceTrust);
+		}
+		
+		{
+			final Trust targetTrustFromSource = sourceTrusts.get(target);
+			if(targetTrustFromSource != null) {
+				// If a direct Trust exists from the OwnIdentity source to the target, then it
+				// must always overwrite any other rank paths. This is a demand of the specification
+				// of the WOT algorithm, see computeAllScoresWithoutCommit().
+				// Checked before reading the received Trusts of the target: The OwnIdentity
+				// usually trusts popular identities, which receive thousands of Trusts.
+				Vertex result = new Vertex(null, target, targetTrustFromSource.getValue() > 0
+					? 1 + sourceRank : Integer.MAX_VALUE);
+				
+				result.updateCacheWithMyself();
+				return result.rank;
+			}
+		}
+		
+		final ReceivedTrusts targetTrusts = receivedTrusts.get(target);
+		for(int i = 0; i < targetTrusts.trusters.length; ++i) {
+			Identity truster = targetTrusts.trusters[i];
+			int rank = targetTrusts.values[i] > 0 ? 1 : Integer.MAX_VALUE;
+			
+			assert(truster != source) : "Handled by the check of sourceTrusts above";
+			
+			queue.add(new Vertex(targetVertex, truster, rank));
 		}
 		
 		while(!queue.isEmpty()) {
@@ -3941,8 +4654,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 
 			
-			for(Trust trust : getReceivedTrusts(vertex.identity)) {
-				Identity neighbourVertex = trust.getTruster();
+			final ReceivedTrusts trusts = receivedTrusts.get(vertex.identity);
+			for(int i = 0; i < trusts.trusters.length; ++i) {
+				Identity neighbourVertex = trusts.trusters[i];
 				
 				if(seen.contains(neighbourVertex))
 					continue; // Prevent infinite loop
@@ -3955,7 +4669,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// feature of a PQ. But it increases memory usage and runtime to have useless
 				// entries in the PQ.
 				
-				if(trust.getValue() > 0) {
+				if(trusts.values[i] > 0) {
 					queue.add(new Vertex(vertex, neighbourVertex,
 						vertex.rank != Integer.MAX_VALUE ? vertex.rank + 1 : Integer.MAX_VALUE));
 				} else {
@@ -3984,8 +4698,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			// rank of MAX_VALUE, it couldn't give it to the target, but it does have it for itself
 			// and thus is not unreachable on its own.
 			boolean isUnreachable = true;
-			for(Trust trust : getReceivedTrusts(maybeUnreachable)) {
-				if(!seen.contains(trust.getTruster())) {
+			for(Identity truster : receivedTrusts.get(maybeUnreachable).trusters) {
+				if(!seen.contains(truster)) {
 					isUnreachable = false;
 					break;
 				}
@@ -3999,8 +4713,119 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 
 	/**
-	 * Computes the trustees's rank in the trust tree of the truster.
-	 * It gets its best ranked non-zero-capacity truster's rank, plus one.
+	 * In-memory cache of the {@link Score}s of the trust tree of a single {@link OwnIdentity}, for
+	 * the incremental Score computation: Computing the Score of an {@link Identity} needs the
+	 * Scores of all its trusters, so without the cache an incremental computation which computes
+	 * the Scores of many identities queries the Score of each popular truster from the database
+	 * once for each of its trustees, see GitHub issue #35.
+	 *
+	 * It contains the Score objects of the database, so it sees the changes of their values.
+	 * It is only valid as long as no Score of the tree is created or deleted, except by its user,
+	 * who must then {@link #put(Identity, Score)} the created Score. Thus, use a new one for each
+	 * computation.
+	 *
+	 * Synchronization: Same as the Score computation which uses it. */
+	private final class TreeScoreCache {
+		final OwnIdentity treeOwner;
+		
+		/** The received Trusts of the identities, may be shared with the caches of other trust
+		 *  trees. */
+		final ReceivedTrustsCache receivedTrusts;
+
+		/** Key = {@link Identity#getID()} of the trustee of the Score, value = the Score, null
+		 *  if the trustee has no Score in the tree. */
+		private final HashMap<String, Score> mScores = new HashMap<>();
+
+		TreeScoreCache(OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
+			this.treeOwner = treeOwner;
+			this.receivedTrusts = receivedTrusts;
+		}
+
+		/** @return Same as {@link WebOfTrust#getScore(OwnIdentity, Identity)} with
+		 *      {@link #treeOwner}, but null instead of throwing {@link NotInTrustTreeException}.
+		 *  @throws DuplicateScoreException Same as getScore(). */
+		Score get(Identity trustee) {
+			final String trusteeID = trustee.getID();
+			Score score = mScores.get(trusteeID);
+			if(score == null && !mScores.containsKey(trusteeID)) {
+				try {
+					score = getScore(treeOwner, trustee);
+				} catch(NotInTrustTreeException e) {
+					score = null;
+				}
+				mScores.put(trusteeID, score);
+			}
+			return score;
+		}
+
+		/** Must be called with each Score of the tree which the user of the cache stores. */
+		void put(Identity trustee, Score score) {
+			assert(score.getTruster() == treeOwner);
+			assert(score.getTrustee() == trustee);
+			mScores.put(trustee.getID(), score);
+		}
+	}
+
+	/**
+	 * In-memory cache of the received {@link Trust}s of identities, for the incremental Score
+	 * computation: It computes the Score of a popular identity again each time one of its
+	 * trusters changes, and on the real network an identity receives up to 19,000 trusts, so
+	 * without the cache it would read them from the database each time, see GitHub issue #35.
+	 * The rank computation after a distrust walks the received Trusts backwards from each
+	 * identity whose rank may have changed, and reads those of the popular identities many
+	 * times, too, see {@link WebOfTrust#updateRanksAfterDistrustWithoutCommit(Identity)}.
+	 *
+	 * It only keeps the trusters and the values, in the order of
+	 * {@link WebOfTrust#getReceivedTrusts(Identity)}. It is only valid as long as no Trust is
+	 * created, changed or deleted. Thus, use a new one for each computation.
+	 * 
+	 * Synchronization: Same as the Score computation which uses it. */
+	private final class ReceivedTrustsCache {
+		/** Key = {@link Identity#getID()} of the trustee. */
+		private final HashMap<String, ReceivedTrusts> mTrusts = new HashMap<>();
+		
+		/** @return The Trusts which the given identity has received. */
+		ReceivedTrusts get(Identity trustee) {
+			final String trusteeID = trustee.getID();
+			ReceivedTrusts result = mTrusts.get(trusteeID);
+			if(result == null) {
+				final ObjectSet<Trust> trusts = getReceivedTrusts(trustee);
+				final Identity[] trusters = new Identity[trusts.size()];
+				final byte[] values = new byte[trusters.length];
+				int i = 0;
+				for(Trust trust : trusts) {
+					trusters[i] = trust.getTruster();
+					values[i] = trust.getValue();
+					++i;
+				}
+				assert(i == trusters.length);
+				result = new ReceivedTrusts(trusters, values);
+				mTrusts.put(trusteeID, result);
+			}
+			return result;
+		}
+	}
+
+	/** The received {@link Trust}s of an identity, see {@link ReceivedTrustsCache}: The Trust at
+	 *  index i was given by trusters[i] and has the value values[i]. */
+	private static final class ReceivedTrusts {
+		final Identity[] trusters;
+		final byte[] values;
+		
+		ReceivedTrusts(Identity[] trusters, byte[] values) {
+			this.trusters = trusters;
+			this.values = values;
+		}
+	}
+
+	/**
+	 * Computes the {@link Score} of the trustee in the trust tree of
+	 * {@link TreeScoreCache#treeOwner}: Its value as {@link #computeScoreValue(TreeScoreCache,
+	 * Identity)}, its rank as follows and its capacity as {@link #computeCapacity(OwnIdentity,
+	 * Identity, int)}. It gets the Scores of the trusters from the given cache, and computes the
+	 * value and the rank with a single pass over the received {@link Trust}s of the trustee.
+	 * 
+	 * Rank: The trustee gets its best ranked non-zero-capacity truster's rank, plus one.
 	 * If it has only received negative trust values from identities which have a non-zero-capacity it gets a rank of Integer.MAX_VALUE (infinite).
 	 * If it has only received trust values from identities with rank of Integer.MAX_VALUE it gets a rank of -1.
 	 * 
@@ -4020,56 +4845,110 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * Synchronization:
 	 * You have to synchronize on this WebOfTrust object when using this function.
 	 * 
-	 * TODO: Code quality: Move the documentation to {@link #computeRankFromScratch(OwnIdentity,
-	 * Identity)} and document that this function here only works if the database content is up to
-	 * date in certain areas.
+	 * TODO: Code quality: Move the documentation of the rank to
+	 * {@link #computeRankFromScratch(OwnIdentity, Identity)} and document that this function here
+	 * only works if the database content is up to date in certain areas.
 	 * 
-	 * @param truster The OwnIdentity that owns the trust tree
-	 * @return The new Rank if this Identity
-	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for the trustee (should never happen)
+	 * @return A new Score object with the computed value, rank and capacity. It is not stored
+	 *     in the database.
+	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for a truster (should never happen)
 	 */
-	private int computeRank(OwnIdentity truster, Identity trustee) throws DuplicateScoreException {
-		if(trustee == truster)
-			return 0;
-		
-		int rank = -1;
-		
-		try {
-			Trust treeOwnerTrust = getTrust(truster, trustee);
-			
-			if(treeOwnerTrust.getValue() > 0)
-				return 1;
-			else
-				return Integer.MAX_VALUE;
-		} catch(NotTrustedException e) { }
-		
-		for(Trust trust : getReceivedTrusts(trustee)) {
-			try {
-				Score score = getScore(truster, trust.getTruster());
+	private Score computeScore(TreeScoreCache scores, Identity trustee)
+			throws DuplicateScoreException {
 
-				if(score.getCapacity() != 0) { // If the truster has no capacity, he can't give his rank
-					// A truster only gives his rank to a trustee if he has assigned a strictly positive trust value
-					if(trust.getValue() > 0 ) {
-						// We give the rank to the trustee if it is better than its current rank or he has no rank yet. 
-						if(rank == -1 || score.getRank() < rank)  
-							rank = score.getRank();						
+		final OwnIdentity treeOwner = scores.treeOwner;
+
+		Trust treeOwnerTrust;
+		try {
+			treeOwnerTrust = trustee != treeOwner ? getTrust(treeOwner, trustee) : null;
+		} catch(NotTrustedException e) {
+			treeOwnerTrust = null;
+		}
+
+		int value;
+		int rank;
+
+		if(trustee == treeOwner) {
+			value = Integer.MAX_VALUE;
+			rank = 0;
+		} else if(treeOwnerTrust != null) {
+			// The decision of the tree owner overrides the trusts of the others, see the
+			// JavaDoc and computeScoreValue().
+			value = treeOwnerTrust.getValue();
+			rank = value > 0 ? 1 : Integer.MAX_VALUE;
+		} else {
+			value = 0;
+			rank = -1;
+
+			final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
+			for(int i = 0; i < trusts.trusters.length; ++i) {
+				final Score trusterScore = scores.get(trusts.trusters[i]);
+				if(trusterScore == null)
+					continue;
+				
+				final byte trustValue = trusts.values[i];
+				final int trusterCapacity = trusterScore.getCapacity();
+				value += (trustValue * trusterCapacity) / 100;
+				
+				if(trusterCapacity != 0) { // If the truster has no capacity, he can't give his rank
+					// A truster only gives his rank to a trustee if he has assigned a strictly
+					// positive trust value
+					if(trustValue > 0) {
+						// We give the rank to the trustee if it is better than its current rank or
+						// he has no rank yet.
+						if(rank == -1 || trusterScore.getRank() < rank)
+							rank = trusterScore.getRank();
 					} else {
-						// If the trustee has no rank yet we give him an infinite rank. because he is distrusted by the truster.
+						// If the trustee has no rank yet we give him an infinite rank because he
+						// is distrusted by the truster.
 						if(rank == -1)
 							rank = Integer.MAX_VALUE;
 					}
 				}
-			} catch (NotInTrustTreeException e) {}
+			}
+
+			if(rank != -1 && rank != Integer.MAX_VALUE)
+				rank = rank + 1;
 		}
-		
-		if(rank == -1)
-			return -1;
-		else if(rank == Integer.MAX_VALUE)
-			return Integer.MAX_VALUE;
-		else
-			return rank+1;
+
+		final int capacity = computeCapacity(treeOwner, trustee, rank, treeOwnerTrust);
+		return new Score(this, treeOwner, trustee, value, rank, capacity);
 	}
-	
+
+	/**
+	 * Computes the trustee's Score value according to the trusts it has received and the capacity
+	 * of its trusters in the trust tree of {@link TreeScoreCache#treeOwner}. It gets the Scores of
+	 * the trusters from the given cache.
+	 * 
+	 * Synchronization:
+	 * You have to synchronize on this WebOfTrust object when using this function.
+	 * 
+	 * @param trustee The identity for which the score shall be computed.
+	 * @return The new Score of the identity. Integer.MAX_VALUE if the trustee is equal to the tree owner.
+	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for a truster (should never happen)
+	 */
+	private int computeScoreValue(TreeScoreCache scores, Identity trustee)
+			throws DuplicateScoreException {
+
+		final OwnIdentity treeOwner = scores.treeOwner;
+
+		if(trustee == treeOwner)
+			return Integer.MAX_VALUE;
+
+		try {
+			return getTrust(treeOwner, trustee).getValue();
+		} catch(NotTrustedException e) { }
+
+		int value = 0;
+		final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
+		for(int i = 0; i < trusts.trusters.length; ++i) {
+			final Score trusterScore = scores.get(trusts.trusters[i]);
+			if(trusterScore != null)
+				value += ( trusts.values[i] * trusterScore.getCapacity() ) / 100;
+		}
+		return value;
+	}
+
 	/**
 	 * Begins the import of a trust list. This sets a flag on this WoT which signals that the import of a trust list is in progress.
 	 * This speeds up setTrust/removeTrust as the score calculation is only performed when {@link #finishTrustListImport()} is called.
@@ -4118,7 +4997,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 		
 		mTrustListImportInProgress = true;
 		assert(!mFullScoreComputationNeeded);
-		assert(computeAllScoresWithoutCommit()); // The database is intact before the import
+		// Check if the Score database is correct before the import so we can tell if incremental
+		// Score updating during the import is bugfree by doing the same test afterwards.
+		assert(DEBUG_INCREMENTAL_SCORE_COMPUTATION ? computeAllScoresWithoutCommit() : true);
 	}
 	
 	/**
@@ -4140,16 +5021,17 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * }}}}
 	 * </code>
 	 * 
-	 * @param e The exception which triggered the abort. Will be logged to the Freenet log file.
+	 * @param t The throwable which triggered the abort. Will be logged to the Freenet log file.
 	 * @param logLevel The {@link LogLevel} to use when logging the abort to the Freenet log file.
 	 */
-	protected void abortTrustListImport(Exception e, LogLevel logLevel) {
+	protected void abortTrustListImport(Throwable t, LogLevel logLevel) {
 		if(logMINOR) Logger.minor(this, "abortTrustListImport()");
 		
 		assert(mTrustListImportInProgress);
 		mTrustListImportInProgress = false;
 		mFullScoreComputationNeeded = false;
-		Persistent.checkedRollback(mDB, this, e, logLevel);
+		mFetchStatesBeforeScoreChange.clear();
+		Persistent.checkedRollback(mDB, this, t, logLevel);
 		assert(computeAllScoresWithoutCommit()); // Test rollback.
 	}
 	
@@ -4209,9 +5091,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 			computeAllScoresWithoutCommit();
 			assert(!mFullScoreComputationNeeded); // It properly clears the flag
 			assert(computeAllScoresWithoutCommit()); // computeAllScoresWithoutCommit() is stable
+		} else {
+			// Check if incremental Score computation yielded correct results as compared to
+			// a full recomputation.
+			assert(DEBUG_INCREMENTAL_SCORE_COMPUTATION ? computeAllScoresWithoutCommit() : true);
 		}
-		else
-			assert(computeAllScoresWithoutCommit()); // Verify whether updateScoresWithoutCommit worked.
 		
 		mTrustListImportInProgress = false;
 	}
@@ -4259,6 +5143,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 			return;
 		}
+		
+		// No full computation is pending, so no fetch states of a previous computation can be
+		// pending. If there are any, they are leftovers of a computation whose transaction was
+		// rolled back (outside of a trust list import, so abortTrustListImport() didn't clear
+		// them), and thus invalid.
+		mFetchStatesBeforeScoreChange.clear();
 
 		StopWatch time = new StopWatch();
 		
@@ -4288,14 +5178,24 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 
 		if(!mFullScoreComputationNeeded && (trustWasCreated || trustWasModified)) {
+			// We've determined that the conditions are met for this function to be able to do its
+			// main job of updating the Scores so we do that now.
+			
+			// The IdentityDownloader callbacks are called *after* updating the Scores as the
+			// fetcher demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
+			// storeFetchCommandsAfterScoreChangesWithoutCommit().
+			
+			// The walk below does not change Trusts, so all trust trees can share it.
+			final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
+			
 			for(OwnIdentity treeOwner : getAllOwnIdentities()) {
-				try {
-					// Throws to abort the update of the trustee's score: If the truster has no rank or capacity in the tree owner's view then we don't need to update the trustee's score.
-					if(getScore(treeOwner, newTrust.getTruster()).getCapacity() == 0)
-						continue;
-				} catch(NotInTrustTreeException e) {
+				final TreeScoreCache scores = new TreeScoreCache(treeOwner, receivedTrusts);
+
+				// If the truster has no rank or capacity in the tree owner's view then we don't
+				// need to update the trustee's score.
+				final Score trusterScore = scores.get(newTrust.getTruster());
+				if(trusterScore == null || trusterScore.getCapacity() == 0)
 					continue;
-				}
 				
 				// FIXME: Performance: Why is this inside the loop, it doesn't depend on anything
 				// which changes during the loop?
@@ -4308,47 +5208,69 @@ public final class WebOfTrust extends WebOfTrustInterface
 				final LinkedList<Trust> unprocessedEdges = new LinkedList<Trust>();
 				unprocessedEdges.add(newTrust);
 
+				// The identities whose Score was computed by this loop and none of whose
+				// trusters' rank or capacity changed since then. Key = Identity.getID().
+				// The Score of an identity only depends on the rank and capacity of the Scores of
+				// its trusters (and on Trusts, which this loop does not change), so computing it
+				// again would yield the same Score as the one which is stored: It would neither
+				// change the Score, nor notify anyone, nor queue anything. So we skip it.
+				// Without this, an identity whose N trusters changed was computed N times, see
+				// GitHub issue #35.
+				// Each change of the rank or capacity of a Score which can change the Scores of
+				// its trustees queues all of its given Trusts below (a change to capacity 0
+				// aborts this loop instead), which removes their trustees from this set, so they
+				// are computed again when the queue reaches the Trusts.
+				final HashSet<String> upToDate = new HashSet<>();
+
 				while(!unprocessedEdges.isEmpty()) {
 					final Trust trust = unprocessedEdges.removeFirst();
 					final Identity trustee = trust.getTrustee();
-					
+
 					if(trustee == treeOwner)
 						continue;
 
-					Score currentStoredTrusteeScore;
+					if(!upToDate.add(trustee.getID()))
+						continue;
 
-					boolean scoreExistedBefore;
-					
-					try {
-						currentStoredTrusteeScore = getScore(treeOwner, trustee);
-						scoreExistedBefore = true;
-					} catch(NotInTrustTreeException e) {
-						scoreExistedBefore = false;
+					Score currentStoredTrusteeScore = scores.get(trustee);
+
+					final boolean scoreExistedBefore = (currentStoredTrusteeScore != null);
+
+					if(!scoreExistedBefore)
 						currentStoredTrusteeScore = new Score(this, treeOwner, trustee, 0, -1, 0);
-					}
-					
-					final Score oldScore = currentStoredTrusteeScore.clone();
-					boolean oldShouldFetch = shouldFetchIdentity(trustee);
-					
-					final int newScoreValue = computeScoreValue(treeOwner, trustee); 
-					final int newRank = computeRank(treeOwner, trustee);
-					final int newCapacity = computeCapacity(treeOwner, trustee, newRank);
-					final Score newScore = new Score(this, treeOwner, trustee, newScoreValue, newRank, newCapacity);
+
+					final int oldValue = currentStoredTrusteeScore.getScore();
+					final int oldRank = currentStoredTrusteeScore.getRank();
+					final int oldCapacity = currentStoredTrusteeScore.getCapacity();
+					// Must be called before any Score of the trustee is changed. If we break out of
+					// the loop to do a full computation instead, the full computation will use it.
+					storeFetchStateBeforeScoreChange(trustee);
+
+					final Score newScore = computeScore(scores, trustee);
 
 					// Normally we couldn't detect the following two cases due to circular trust values. However, if an own identity assigns a trust value,
 					// the rank and capacity are always computed based on the trust value of the own identity so we must also check this here:
 
-					if((oldScore.getRank() >= 0 && oldScore.getRank() < Integer.MAX_VALUE) // It had an inheritable rank
+					if((oldRank >= 0 && oldRank < Integer.MAX_VALUE) // It had an inheritable rank
 							&& (newScore.getRank() == -1 || newScore.getRank() == Integer.MAX_VALUE)) { // It has no inheritable rank anymore
 						mFullScoreComputationNeeded = true;
 						break;
 					}
 					
-					if(oldScore.getCapacity() > 0 && newScore.getCapacity() == 0) {
+					if(oldCapacity > 0 && newScore.getCapacity() == 0) {
 						mFullScoreComputationNeeded = true;
 						break;
 					}
-					
+
+					final boolean scoreChanged = oldValue != newScore.getScore()
+						|| oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity();
+
+					// The state before the change, for the SubscriptionManager. Only if it is
+					// needed: Score.clone() is expensive, it clones the OwnIdentity, which derives
+					// its request URI from its insert URI.
+					final Score oldScore = scoreExistedBefore && scoreChanged
+						? currentStoredTrusteeScore.clone() : null;
+
 					// We are OK to update it now. We must not update the values of the stored score object before determining whether we need
 					// a full score computation - the full computation needs the old values of the object.
 					
@@ -4361,53 +5283,20 @@ public final class WebOfTrust extends WebOfTrustInterface
 					
 					if(currentStoredTrusteeScore.getRank() >= 0) {
 						currentStoredTrusteeScore.storeWithoutCommit();
-						if(!scoreExistedBefore || !oldScore.equals(currentStoredTrusteeScore))
-							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(scoreExistedBefore ? oldScore : null, currentStoredTrusteeScore);
+						if(!scoreExistedBefore)
+							scores.put(trustee, currentStoredTrusteeScore);
+						if(!scoreExistedBefore || scoreChanged)
+							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, currentStoredTrusteeScore);
 					}
 					
-					// If fetch status changed from false to true, we need to start fetching it
-					// If the capacity changed from 0 to positive, we need to refetch the current edition: Identities with capacity 0 cannot
-					// cause new identities to be imported from their trust list, capacity > 0 allows this.
-					// If the fetch status changed from true to false, we need to stop fetching it
-					// FIXME: Performance: This if() has the following inefficiency probably:
-					// Its condition can be true if the following is true:
-					// oldScore.getCapacity()== 0 && newScore.getCapacity() > 0
-					//      && shouldFetchIdentity(trustee)
-					// This CAN be the case if the identity already HAS a positive capacity in the
-					// trust tree of a different tree owner. In that case, we will already have
-					// imported the trustees of the identity because the other tree owner's given
-					// capacity allows it, so there is no real need to refetch the trust list it.
-					// BUT it has been a long time since I worked on the score computation so please
-					// think about this very carefully before you change it.
-					if((!oldShouldFetch || (oldScore.getCapacity()== 0 && newScore.getCapacity() > 0)) && shouldFetchIdentity(trustee)) {
-						if(logMINOR) {
-							if(!oldShouldFetch)
-								Logger.minor(this, "Fetch status changed from false to true, refetching " + trustee);
-							else
-								Logger.minor(this, "Capacity changed from 0 to " + newScore.getCapacity() + ", refetching" + trustee);
-						}
-
-						final Identity oldTrustee = trustee.clone();
-						
-						trustee.markForRefetch();
-						trustee.storeWithoutCommit();
-						
-						// Clients shall determine shouldFetch from the scores of an identity on their own so there is no need to notify the client about that
-						// - but we do tell the client the state of Identity.getCurrentEditionFetchState() which is changed by markForRefetch().
-						// Therefore we me must store a notification nevertheless.
-						if(!oldTrustee.equals(trustee)) // markForRefetch() will not change anything if the current edition had not been fetched yet
-							mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldTrustee, trustee);
-
-						mFetcher.storeStartFetchCommandWithoutCommit(trustee);
-					}
-					else if(oldShouldFetch && !shouldFetchIdentity(trustee)) {
-						if(logMINOR) Logger.minor(this, "Fetch status changed from true to false, aborting fetch of " + trustee);
-
-						mFetcher.storeAbortFetchCommandWithoutCommit(trustee);
-					}
+					// Whether the fetch state changed is decided once all Scores are updated, by
+					// storeFetchCommandsAfterScoreChangesWithoutCommit() below. This resolves the
+					// former FIXME here about refetching an identity whose capacity changed from 0
+					// to > 0 in the tree of one OwnIdentity while it already had capacity > 0 in
+					// the tree of a different one: The decision now uses the best capacity.
 					
 					// If the rank or capacity changed then the trustees might be affected because the could have inherited theirs
-					if(oldScore.getRank() != newScore.getRank() || oldScore.getCapacity() != newScore.getCapacity()) {
+					if(oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity()) {
 						// If this identity has no capacity or no rank then it cannot affect its trustees:
 						// (- If it had none and it has none now then there is none which can be inherited, this is obvious)
 						// - If it had one before and it was removed, this algorithm will have aborted already because a full computation is needed
@@ -4415,6 +5304,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 							// We need to update the trustees of trustee
 							for(Trust givenTrust : getGivenTrusts(trustee)) {
 								unprocessedEdges.add(givenTrust);
+								upToDate.remove(givenTrust.getTrustee().getID());
 							}
 						}
 					}
@@ -4423,6 +5313,11 @@ public final class WebOfTrust extends WebOfTrustInterface
 				if(mFullScoreComputationNeeded)
 					break;
 			}
+			
+			// If a full computation is needed, the Scores are not valid yet, and the full
+			// computation will process the fetch states which we remembered.
+			if(!mFullScoreComputationNeeded)
+				storeFetchCommandsAfterScoreChangesWithoutCommit();
 		}
 
 		if(!mFullScoreComputationNeeded) {
@@ -4470,19 +5365,27 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 		
 		if(!mTrustListImportInProgress) {
+			// We have incremental Score computation nowadays via the above call to
+			// updateScoresAfterDistrustWithoutCommit(), the if()'s first path shouldn't be hit
+			// anymore. TODO: Code quality: Remove it if the assert() doesn't fail.
+			assert(!mFullScoreComputationNeeded);
 			if(mFullScoreComputationNeeded) {
-				// TODO: Optimization: This uses very much CPU and memory. Write a partial computation function...
-				// TODO: Optimization: While we do not have a partial computation function, we could at least optimize computeAllScores to NOT
-				// keep all objects in memory etc.
 				computeAllScoresWithoutCommit();
 				assert(computeAllScoresWithoutCommit()); // computeAllScoresWithoutCommit is stable
 			} else {
-				assert(computeAllScoresWithoutCommit()); // This function worked correctly.
+				// Check if this incremental Score computation function worked correctly as compared
+				// to a full recomputation.
+				assert(
+					DEBUG_INCREMENTAL_SCORE_COMPUTATION ? computeAllScoresWithoutCommit() : true);
 			}
 		} else { // a trust list import is in progress
-			// We not do the following here because it would cause too much CPU usage during debugging: Trust lists are large and therefore 
-			// updateScoresWithoutCommit is called often during import of a single trust list
-			// assert(computeAllScoresWithoutCommit());
+			// We not do the following here because it would cause too much CPU usage during
+			// debugging: Trust lists are large and therefore updateScoresWithoutCommit() is called
+			// many times during import of a single trust list.
+			// We instead do it once in finishTrustListImport().
+			/*
+			   assert(DEBUG_INCREMENTAL_SCORE_COMPUTATION ? computeAllScoresWithoutCommit() : true);
+			 */
 		}
 	}
 
@@ -4526,12 +5429,22 @@ public final class WebOfTrust extends WebOfTrustInterface
 		//    the Trust value has changed.
 		//    This is what the loop after the following loop does.
 		
+		// Caches of the Scores of the trust trees, key = OwnIdentity.getID() of the tree owner.
+		// The rank and capacity updates above have created and deleted all Scores which had to
+		// be, the code below only changes values, so the caches stay valid. The value of a Score
+		// depends on the capacities of the Scores of the trusters, so without them each Score
+		// of a popular truster would be queried once for each of its trustees, see
+		// GitHub issue #35.
+		final HashMap<String, TreeScoreCache> scoreCaches = new HashMap<>();
+		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
+
 		int scoresAffectedByTrustChange = 0;
 		// Normally, we might have to check whether a new Score has to be created due to the changed
 		// trust value - but updateRanksAfterDistrustWithoutCommit() did this already.
 		for(Score score : getScores(distrusted)) {
 			Score oldScore = score.clone();
-			score.setValue(computeScoreValue(score.getTruster(), distrusted));
+			score.setValue(computeScoreValue(
+				getTreeScoreCache(scoreCaches, score.getTruster(), receivedTrusts), distrusted));
 			score.storeWithoutCommit();
 			
 			String id = score.getID();
@@ -4580,18 +5493,17 @@ public final class WebOfTrust extends WebOfTrustInterface
 				if(!scoresWithUpdatedValue.add(scoreID.toString()))
 					continue;
 				
-				Score score;
-				try {
-					// TODO: Performance: Use getScore() which consumes ScoreID
-					score = getScore(treeOwner, trustReceiver);
-				} catch(NotInTrustTreeException e) {
+				final TreeScoreCache scores
+					= getTreeScoreCache(scoreCaches, treeOwner, receivedTrusts);
+				final Score score = scores.get(trustReceiver);
+				if(score == null) {
 					// No need to create it: updateRanksAfterDistrustWithoutCommit() has already
 					// created all scores which could be created.
 					continue;
 				}
 				
 				Score oldScore = score.clone();
-				score.setValue(computeScoreValue(treeOwner, trustReceiver));
+				score.setValue(computeScoreValue(scores, trustReceiver));
 				score.storeWithoutCommit();
 				++scoresAffectedByCapacityChange;
 				 
@@ -4607,6 +5519,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 		scoresWithUpdatedCapacity = null;
 		scoresWithUpdatedValue = null;
+		scoreCaches.clear();
 
 		if(logMINOR) {
 			Logger.minor(this,
@@ -4614,10 +5527,19 @@ public final class WebOfTrust extends WebOfTrustInterface
 			  + "changed capacity: " + time2);
 		}
 
-		// Update SubscriptionManager and IdentityFetcher.
-		// (Instead of having already created events while updating rank, capacity and value, we now
-		// create the events after all three components have been updated to ensure that we only
-		// create one event for each modified Score instead of three.)
+		// We now deploy event callbacks resulting from changed scores, to SubscriptionManager and
+		// IdentityFetcher.
+		// (Instead of having already created events while updating ranks, capacities and values, we
+		// now create the events after all three Score components have been updated to ensure that
+		// we only create one event for each modified Score instead of three. Further, in the case
+		// of IdentityFetcher, we anyway must do this *after* fully updating the Scores as the
+		// fetcher demands the Score db to be valid.)
+		
+		// Key = Identity.getID() of the trustee of the changed Scores.
+		// Value = Map of the changed Scores of that Identity before the change, key = Score.getID(),
+		// value = null if the Score was created.
+		final HashMap<String, HashMap<String, Score>> oldScoresByTrustee = new HashMap<>();
+		
 		for(ChangeSet<Score> changeSet : scoresWhichNeedEventNotification.values()) {
 			Score oldScore = changeSet.beforeChange;
 			Score newScore = changeSet.afterChange;
@@ -4626,54 +5548,84 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, newScore);
 			
-			// Update IdentityFetcher
+			// Collect the old Scores for updating the IdentityDownloader below
 			
-			boolean shouldFetchIdentity_maybeChanged = false;
-			
-			if(oldScore == null ^ newScore == null) {
-				// Score was created or deleted
-				shouldFetchIdentity_maybeChanged = true;
-			} else if(shouldMaybeFetchIdentity(oldScore) != shouldMaybeFetchIdentity(newScore)) {
-				shouldFetchIdentity_maybeChanged = true;
+			final Score anyScore = newScore != null ? newScore : oldScore;
+			// Key by the ID, not by the Identity objects of the Scores: If the Score was changed,
+			// oldScore is a clone() and thus its getTrustee() value also is, see
+			// https://bugs.freenetproject.org/view.php?id=6938
+			// (If the Score was deleted, oldScore is the deleted Score object itself, so the
+			// getTrustee() of the old code before this rewrite never was a clone. Thus it never
+			// stored a clone of an Identity, and databases of old versions need no repair.)
+			final String trusteeID = anyScore.getTrustee().getID();
+			HashMap<String, Score> oldScores = oldScoresByTrustee.get(trusteeID);
+			if(oldScores == null) {
+				oldScores = new HashMap<>();
+				oldScoresByTrustee.put(trusteeID, oldScores);
 			}
-			
-			// TODO: Performance: I am not sure whether a score having been created can cause any
-			// change to shouldFetchIdentity() in this function: I feel like the Score can only be
-			// a distrusting one and thus not cause an Identity to suddenly be wanted.
-			// Thus, if the Score was created, you might avoid executing this branch.
-			if(shouldFetchIdentity_maybeChanged) {
-				Identity target = newScore != null ? newScore.getTrustee() : oldScore.getTrustee();
-				
-				// TODO: Performance: Use a IdentityHashMap<Identity> to only do this once for
-				// every Identity, i.e. not repeat it for every OwnIdentity's Score tree.
-				// As long as we don't, the IdentityFetcher will deduplicate the commands itself,
-				// but database queries are expensive.
-				// On the other hand, keeping all Identitys in memory might cause OOM, and the
-				// amount of hits this would cause is likely small: As long as WOT doesn't have
-				// a public gateway mode, the amount of OwnIdentitys can be assumed to be very small
-				// as only one real user is using WOT.
-				
-				if(shouldFetchIdentity(target)) {
-					// If the capacity changed from 0 to > 0, we have to call markForRefetch(), see
-					// WoTTest.testRefetchDueToCapacityChange().
-					// Currently, we also call it for any changy of shouldFetchIdentity() even if
-					// there was no Score and thus no capacity before - the old Score computation
-					// implementation did this, and I have no time checking whether it is needed.
-					// TODO: Performance: Figure out if this is necessary.
-					Identity oldTarget = target.clone();
-					target.markForRefetch();
-					target.storeWithoutCommit();
-					
-					if(!target.equals(oldTarget)) { // markForRefetch() does nothing on OwnIdentity
-						mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
-							oldTarget, target);
-					}
-					
-					mFetcher.storeStartFetchCommandWithoutCommit(target);
-				} else
-					mFetcher.storeAbortFetchCommandWithoutCommit(target);
-			}
+			oldScores.put(anyScore.getID(), oldScore);
 		}
+		
+		// Update IdentityDownloader: Reconstruct the fetch state of each Identity with changed
+		// Scores as it was before the changes, from its Scores before the changes, and then let
+		// storeFetchCommandsAfterScoreChangesWithoutCommit() compare it with the current one.
+		// This is done *after* fully updating the Scores as the fetcher demands the Score db to be
+		// valid, and to deduplicate the callbacks to one per Identity.
+		for(Map.Entry<String, HashMap<String, Score>> entry : oldScoresByTrustee.entrySet()) {
+			final String trusteeID = entry.getKey();
+			
+			// If updateScoresWithoutCommit() changed Scores before it decided to call us then it
+			// has stored the state before its changes already, which is the one we must use.
+			if(mFetchStatesBeforeScoreChange.containsKey(trusteeID))
+				continue;
+			
+			final HashMap<String, Score> changedOldScores = entry.getValue();
+			final ArrayList<Score> oldScores = new ArrayList<>();
+			try {
+				for(Score current : getScores(getIdentityByID(trusteeID))) {
+					if(!changedOldScores.containsKey(current.getID()))
+						oldScores.add(current); // Unchanged
+				}
+			} catch(UnknownIdentityException e) {
+				throw new RuntimeException(e);
+			}
+			for(Score old : changedOldScores.values()) {
+				if(old != null) // Null if the Score was created
+					oldScores.add(old);
+			}
+			
+			// shouldFetchIdentity() is the logical OR of shouldMaybeFetchIdentity() of all Scores,
+			// see the JavaDoc of the latter.
+			boolean oldShouldFetch = false;
+			int oldBestCapacity = 0;
+			for(Score old : oldScores) {
+				oldShouldFetch |= shouldMaybeFetchIdentity(old);
+				oldBestCapacity = Math.max(oldBestCapacity, old.getCapacity());
+			}
+			
+			mFetchStatesBeforeScoreChange.put(trusteeID,
+				new FetchStateBeforeScoreChange(oldShouldFetch, oldBestCapacity));
+		}
+		
+		// This resolves the former FIXMEs here about deduplicating the markForRefetch() code and
+		// about only calling it if the capacity changed from 0 to > 0, and fixes the case of the
+		// capacity changing from 0 to > 0 without a change of shouldFetchIdentity(), e.g. when the
+		// distrust of an OwnIdentity is removed and the identity gets capacity by the trust of
+		// another identity.
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
+	}
+
+	/** @return The cache of the trust tree of the given OwnIdentity from the given map of caches,
+	 *      created if it doesn't exist yet. Key of the map = {@link OwnIdentity#getID()}. */
+	private TreeScoreCache getTreeScoreCache(HashMap<String, TreeScoreCache> caches,
+			OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
+		
+		TreeScoreCache result = caches.get(treeOwner.getID());
+		if(result == null) {
+			result = new TreeScoreCache(treeOwner, receivedTrusts);
+			caches.put(treeOwner.getID(), result);
+		}
+		return result;
 	}
 
 	private HashMap<String, ChangeSet<Score>>
@@ -4701,12 +5653,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// distrusted identity if it had not received a trust value yet; and by the distrust it
 		// could now be eligible for having one exist.
 		// Thus, we must check whether we need to create a new Score object.
-		// (We do not have to do this for trustees of the distrusted identity: A distrusted
-		// identity must not be allowed to introduce other identities to prevent sybil, so
-		// it cannot give them a Score)
-		// FIXME: Test whether the above is actually true. Do so by attaching a special
-		// marker to the created score values and checking whether they continue to survice 
-		// the loop below which deletes scores.
+		// The trustees of the distrusted identity may need a new Score object as well: Usually
+		// a distrusted identity must not be allowed to introduce other identities to prevent
+		// sybil, so it cannot give them a Score. But this function is also called when an
+		// OwnIdentity removes its zero-or-negative Trust of the distrusted identity. As the
+		// Trust of the OwnIdentity overrode the rank the identity receives from others in the
+		// OwnIdentity's tree, the identity can thereby gain an inheritable rank and give Scores
+		// to its trustees. The loop below creates them, see issue #36.
 		// FIXME: Do something smarter: Maybe we could first look at the changed trust value
 		// to decide whether it could cause a Score object to be created before we do the
 		// expensive database query which follows...
@@ -4737,11 +5690,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 		// (It also opportunistically computes even more ranks than we request it to compute, which
 		// is the actual trick. See its JavaDoc)
 		HashMap<String, Integer> rankCache = new HashMap<String, Integer>();
+		// The rank computation walks the received Trusts of the identities backwards, and
+		// this function does not change Trusts, so all of its rank computations can share them.
+		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
 		
 		Score score;
 		while((score = scoreQueue.poll()) != null) {
-			int newRank
-				= computeRankFromScratch_Caching(score.getTruster(), score.getTrustee(), rankCache);
+			int newRank = computeRankFromScratch_Caching(
+				score.getTruster(), score.getTrustee(), rankCache, receivedTrusts);
 			
 			if(score.getRank() == newRank) {
 				assert(!scoresCreated.contains(score.getID()))
@@ -4786,11 +5742,18 @@ public final class WebOfTrust extends WebOfTrustInterface
 				try  {
 					touchedScore = getScore(treeOwner, neighbour);
 				} catch(NotInTrustTreeException e) {
-					// No need to create a Score: This function is only called upon distrust.
-					// Distrust can only induce Score creation for the distrusted identity, not
-					// for its trustees. We already dealt with creating scores for the distrusted
-					// identity in all score trees.
-					continue;
+					// If the Score has no inheritable rank then the neighbour cannot receive
+					// a Score from it.
+					if(newRank == -1 || newRank == Integer.MAX_VALUE)
+						continue;
+
+					// The Score has newly gained an inheritable rank: Otherwise, the neighbour
+					// would already have a Score. This can happen if an OwnIdentity removed its
+					// distrust, see the comment above the creation of the Scores of the
+					// distrusted identity. Use an initial rank of 0 for the same reason as there.
+					touchedScore = new Score(this, treeOwner, neighbour, 0, 0, 0);
+					touchedScore.storeWithoutCommit();
+					scoresCreated.add(touchedScore.getID());
 				}
 				
 				scoreQueue.add(touchedScore);
@@ -4873,6 +5836,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 			}
 
 			// The identity hasn't received a trust value. Therefore, there is no reason to fetch it and we don't notify the IdentityFetcher.
+			// Once you implement setting a trust value here make sure to call
+			// mFetcher.storeNewEditionHintCommandWithoutCommit().
 			
 			Logger.normal(this, "addIdentity(): " + identity);
 			return identity;
@@ -4892,7 +5857,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public synchronized OwnIdentity createOwnIdentity(FreenetURI insertURI, String nickName,
 			boolean publishTrustList, String context) throws MalformedURLException, InvalidParameterException {
 		
-		synchronized(mFetcher) { // For beginTrustListImport()/setTrustWithoutCommit()
+		synchronized(mFetcher) { // For beginTrustListImport()/setTrustWithoutCommit()/etc.
 		synchronized(mSubscriptionManager) { // For beginTrustListImport()/setTrustWithoutCommit()/storeIdentityChangedNotificationWithoutCommit()
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
@@ -4925,9 +5890,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 			try {
 				identity.storeWithoutCommit();
-				mFetcher.storeStartFetchCommandWithoutCommit(identity);
 				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(null, identity);
 				initTrustTreeWithoutCommit(identity);
+				// Must be called when the Score db is valid, and thus after initTrustTree...()
+				mFetcher.storeStartFetchCommandWithoutCommit(identity);
 
 				beginTrustListImport();
 
@@ -4935,9 +5901,17 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// TODO: Performance: Only recompute the Score tree of the created identity.
 				mFullScoreComputationNeeded = true;
 
-				for(String seedURI : WebOfTrustInterface.SEED_IDENTITIES) {
+				for(String seedURIString : WebOfTrustInterface.SEED_IDENTITIES) {
 					try {
-						setTrustWithoutCommit(identity, getIdentityByURI(seedURI), (byte)100, "Automatically assigned trust to a seed identity.");
+						FreenetURI seedURI = new FreenetURI(seedURIString);
+						
+						setTrustWithoutCommit(
+							identity, getIdentityByURI(seedURI), seedURI.getEdition(),
+							(byte)100, "Automatically assigned trust to a seed identity.");
+						
+						// FIXME: Call mFetcher.storeNewEditionHintCommandWithoutCommit()
+					} catch(MalformedURLException e) {
+						Logger.error(this, "SHOULD NOT HAPPEN: Seed URI is malformed: " + e);
 					} catch(UnknownIdentityException e) {
 						Logger.error(this, "SHOULD NOT HAPPEN: Seed identity not known: " + e);
 					}
@@ -4951,7 +5925,13 @@ public final class WebOfTrust extends WebOfTrustInterface
 				
 	            if(mInserter != null)
 	                mInserter.nextIteration();
-
+	            
+				// If the OwnIdentity we just created was the first one then before we created it
+				// *all* remote Identitys were not eligible for download yet due to a lack of trust.
+				// Now they've become eligible, so there is a lot of them to download and we should
+				// thus start with that immediately.
+				mFetcher.scheduleImmediateCommandProcessing();
+				
 				Logger.normal(this, "Successfully created a new OwnIdentity: " + identity);
 				return identity;
 			}
@@ -4990,46 +5970,96 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 				// This function messes with the score graph manually so it is a good idea to check whether it is intact before and afterwards.
 				assert(computeAllScoresWithoutCommit());
-
+				
+				mFetcher.storePreDeleteOwnIdentityCommand(oldIdentity);
+				
 				final Identity newIdentity;
 				
 				try {
 					newIdentity = new Identity(this, oldIdentity.getRequestURI(), oldIdentity.getNickname(), oldIdentity.doesPublishTrustList());
-				} catch(MalformedURLException e) { // The data was taken from the OwnIdentity so this shouldn't happen
-					throw new RuntimeException(e);
-				} catch (InvalidParameterException e) { // The data was taken from the OwnIdentity so this shouldn't happen
+				} catch(MalformedURLException | InvalidParameterException e) {
+					// The data was taken from the OwnIdentity so this shouldn't happen
 					throw new RuntimeException(e);
 				}
 				
 				newIdentity.setContexts(oldIdentity.getContexts());
 				newIdentity.setProperties(oldIdentity.getProperties());
 				
-				try {
-					newIdentity.setEdition(oldIdentity.getEdition());
-				} catch (InvalidParameterException e) { // The data was taken from old identity so this shouldn't happen
-					throw new RuntimeException(e);
+				newIdentity.setCreationDate(oldIdentity.getCreationDate());
+				// lastFetchedDate and lastChangeDate are handled by the below switch() (the latter
+				// is in some cases done implicitly by onFetched()).
+				
+				switch(oldIdentity.getCurrentEditionFetchState()) {
+					case Fetched:
+						newIdentity.onFetched(oldIdentity.getLastFetchedEdition(), true,
+							oldIdentity.getLastFetchedDate());
+						break;
+					case ParsingFailed:
+						newIdentity.onFetched(oldIdentity.getLastFetchedEdition(), false,
+							oldIdentity.getLastFetchedDate());
+						break;
+					case NotFetched:
+						// This FetchState means that an unfinished restore was in progress.
+						// When adding an OwnIdentity for restoring, the user may specify an edition.
+						// We must *not* use it as next edition to fetch of the non-own Identity:
+						// If the edition the user specified when restoring has already fallen out
+						// of the network and restoring thus never completes, it must stay possible
+						// to retry with a lower edition by deleting the OwnIdentity and restoring
+						// it again with the lower edition.
+						// If we didn't allow that, restoring with a too high edition would
+						// permanently damage the database: When the user would restore again, the
+						// surrogate Identity which this function here had created would contain
+						// the bogus edition, and the code for restoring would see that and use it.
+						// It is only kept as legacy edition hint, which the IdentityDownloaders
+						// don't use, see Identity.getLatestEditionHint(). (The OwnIdentity's
+						// hint is at least the edition, see restoreEdition(), and the
+						// forceSetNewEditionHint() below copies it anyway.)
+						// IdentityDownloaderSlow.storePreDeleteOwnIdentityCommand(), called above,
+						// has deleted the EditionHint which its storePostRestoreOwnIdentityCommand()
+						// had created from the edition.
+						assert(oldIdentity.isRestoreInProgress());
+						newIdentity.setNewEditionHint(oldIdentity.getNextEditionToFetch());
+
+						// No need to copy it, its default will match
+						assert(newIdentity.getCurrentEditionFetchState().equals(
+							oldIdentity.getCurrentEditionFetchState()));
+
+						// The lastFetchedDate is not necessarily new Date(0):
+						// restoreOwnIdentityWithoutCommit() keeps the one of the non-own Identity
+						// which it replaced, as that Identity may have been fetched already.
+						// Keep it as well: The identity *was* fetched at that Date, and keeping it
+						// makes restore and delete symmetric. It is consistent with the FetchState
+						// of NotFetched: Identity.markForRefetch() also keeps the Date.
+						newIdentity.forceSetLastFetchedDate(oldIdentity.getLastFetchedDate());
+
+						// In the above cases we did this implicitely by onFetched(), but we don't
+						// use it here so we must do it manually.
+						newIdentity.forceSetLastChangeDate(oldIdentity.getLastChangeDate());
+						break;
+					default:
+						throw new UnsupportedOperationException("Unknown FetchState: "
+							+ oldIdentity.getCurrentEditionFetchState());
 				}
 				
-				// In theory we do not need to re-fetch the current trust list edition:
-				// The trust list of an own identity is always stored completely in the database, i.e. all trustees exist.
-				// HOWEVER if the user had used the restoreOwnIdentity feature and then used this function, it might be the case that
-				// the current edition of the old OwndIdentity was not fetched yet.
-				// So we set the fetch state to FetchState.Fetched if the oldIdentity's fetch state was like that as well.
-				if(oldIdentity.getCurrentEditionFetchState() == FetchState.Fetched) {
-					newIdentity.onFetched(oldIdentity.getLastFetchedDate());
-				}
-				// An else to set the fetch state to FetchState.NotFetched is not necessary, newIdentity.setEdition() did that already.
+				newIdentity.forceSetNewEditionHint(oldIdentity.getLatestEditionHint());
 
 				newIdentity.storeWithoutCommit();
 
-				// Copy all received trusts.
-				// We don't have to modify them because they are user-assigned values and the assignment
-				// of the user does not change just because the type of the identity changes.
+				// Copy all received Trusts.
+				// We don't use removeTrustWithoutCommit() + setTrustWithoutCommit() here to avoid
+				// triggering expensive Score computation as recomputing Scores is not necessary:
+				// The Score rating of an identity from the perspective of an OwnIdentity as
+				// acquired by the Trusts it has received is independent of whether the rated
+				// identity is an OwnIdentity or non-own Identity.
+				// This is because from the perspective of the rating OwnIdentity the rated
+				// OwnIdentity was a different user and had no special privileges.
 				for(Trust oldReceivedTrust : getReceivedTrusts(oldIdentity)) {
 					Trust newReceivedTrust;
 					try {
 						newReceivedTrust = new Trust(this, oldReceivedTrust.getTruster(), newIdentity,
 								oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
+						// IdentityDownloaderSlow re-creates its EditionHints from it.
+						newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -5038,16 +6068,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
 					// Certain member values such as the edition might not be equal.
 					/* assert(newReceivedTrust.equals(oldReceivedTrust)); */
-
+					
 					oldReceivedTrust.deleteWithoutCommit();
 					newReceivedTrust.storeWithoutCommit();
 				}
 
 				assert(getReceivedTrusts(oldIdentity).size() == 0);
 
-				// Copy all received scores.
-				// We don't have to modify them because the rating of the identity from the perspective of a
-				// different own identity should NOT be dependent upon whether it is an own identity or not.
+				// Copy all received Scores.
+				// We don't have to modify them for the same reason as explained above for Trusts.
 				for(Score oldScore : getScores(oldIdentity)) {
 					Score newScore = new Score(this, oldScore.getTruster(), newIdentity, oldScore.getScore(),
 							oldScore.getRank(), oldScore.getCapacity());
@@ -5062,39 +6091,42 @@ public final class WebOfTrust extends WebOfTrustInterface
 				}
 
 				assert(getScores(oldIdentity).size() == 0);
-
+				
 				// Delete all given scores:
 				// Non-own identities do not assign scores to other identities so we can just delete them.
+				// The resulting potential changes of whether the Identitys which had received the
+				// Scores should be downloaded by mFetcher are passed to it by
+				// storeFetchCommandsAfterScoreChangesWithoutCommit() below. (The
+				// IdentityDownloader interface allows implementations to handle them in
+				// mFetcher.storePreDeleteOwnIdentityCommand() instead.)
+				// The oldIdentity itself is handled by the Pre/Post callbacks of mFetcher.
 				for(Score oldScore : getGivenScores(oldIdentity)) {
-					final Identity trustee = oldScore.getTrustee();
-					// TODO: Performance: It might be possible to accelerate this using
-					// shouldMaybeFetchIdentity() to first check whether shouldFetchIdentity() could
-					// change. shouldMaybeFetchIdentity() does less database queries.
-					final boolean oldShouldFetchTrustee = shouldFetchIdentity(trustee);
-					
+					if(!oldScore.getTrustee().getID().equals(oldIdentity.getID()))
+						storeFetchStateBeforeScoreChange(oldScore.getTrustee());
+				}
+				
+				for(Score oldScore : getGivenScores(oldIdentity)) {
 					oldScore.deleteWithoutCommit();
 					mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, null);
-					
-					// If the OwnIdentity which we are converting was the only source of trust to the trustee
-					// of this Score value, the should-fetch state of the trustee might change to false.
-					if(oldShouldFetchTrustee && shouldFetchIdentity(trustee) == false) {
-						mFetcher.storeAbortFetchCommandWithoutCommit(trustee);
-					}
 				}
 				
 				assert(getGivenScores(oldIdentity).size() == 0);
 
-				// Copy all given trusts:
-				// We don't have to use the removeTrust/setTrust functions because the score graph does not need updating:
-				// - To the rating of the converted identity in the score graphs of other own identities it is irrelevant
-				//   whether it is an own identity or not. The rating should never depend on whether it is an own identity!
-				// - Non-own identities do not have a score graph. So the score graph of the converted identity is deleted
-				//   completely and therefore it does not need to be updated.
+				// Copy all given Trusts:
+				// We also don't have to use removeTrustWithoutCommit() + setTrustWithoutCommit()
+				// here because the Score graph does not need updating:
+				// - The weight of the given Trusts of an identity in the Score graph of other
+				//   OwnIdentitys is the same independent of whether it is an OwnIdentity or
+				//   non-own Identity, similar to the reason explained for received Trusts above.
+				// - Non-own Identitys do not assign Scores to other Identitys so by having deleted
+				//   all its Scores already we're done with the Score graph.
 				for(Trust oldGivenTrust : getGivenTrusts(oldIdentity)) {
 					Trust newGivenTrust;
 					try {
 						newGivenTrust = new Trust(this, newIdentity, oldGivenTrust.getTrustee(),
 								oldGivenTrust.getValue(), oldGivenTrust.getComment());
+						// IdentityDownloaderSlow re-creates its EditionHints from it.
+						newGivenTrust.setTrusteeEdition(oldGivenTrust.getTrusteeEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -5103,23 +6135,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
 					// Certain member values such as the edition might not be equal.
 					/* assert(newGivenTrust.equals(oldGivenTrust)); */
-
+					
 					oldGivenTrust.deleteWithoutCommit();
 					newGivenTrust.storeWithoutCommit();
 				}
 
 				mPuzzleStore.onIdentityDeletion(oldIdentity);
-				mFetcher.storeAbortFetchCommandWithoutCommit(oldIdentity);
-				// NOTICE:
-				// If the fetcher did store a db4o object reference to the identity, we would have to trigger command processing
-				// now to prevent leakage of the identity object.
-				// But the fetcher does NOT store a db4o object reference to the given identity. It stores its ID as String only.
-				// Therefore, it is OK that the fetcher does not immediately process the commands now.
-
+				
 				oldIdentity.deleteWithoutCommit();
-
-				if(shouldFetchIdentity(newIdentity))
-					mFetcher.storeStartFetchCommandWithoutCommit(newIdentity);
 				
 				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, newIdentity);
 				
@@ -5127,7 +6150,12 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// data of the deleted OwnIdentity. 
 				mConfig.scheduleDefragmentationWithoutCommit();
 				mConfig.storeWithoutCommit();
-
+				
+				mFetcher.storePostDeleteOwnIdentityCommand(newIdentity);
+				
+				// Must be called after storePostDeleteOwnIdentityCommand() as specified by it.
+				storeFetchCommandsAfterScoreChangesWithoutCommit();
+				
 				// This function messes with the score graph manually so it is a good idea to check whether it is intact before and afterwards.
 				assert(computeAllScoresWithoutCommit());
 
@@ -5145,7 +6173,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 
 	/**
-	 * NOTICE: When changing this function, please also take care of {@link OwnIdentity.isRestoreInProgress()}
+	 * NOTICE: When changing this function, please also take care of {@link OwnIdentity#isRestoreInProgress()}
 	 * 
 	 * This function does neither lock the database nor commit the transaction. You have to surround it with
 	 * <code>
@@ -5162,168 +6190,217 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public OwnIdentity restoreOwnIdentityWithoutCommit(FreenetURI insertFreenetURI) throws MalformedURLException, InvalidParameterException {
 		Logger.normal(this, "restoreOwnIdentity(): Starting... ");
 		
-		OwnIdentity identity;
-
-			try {
-				long edition = 0;
+		long edition = 0;
+		try {
+			// A negative sign in an USK edition indicates that Freenet should try to fetch
+			// the latest edition before showing something to the user.
+			// This is irrelevant in our case as we will try to fetch the latest edition
+			// anyway, so we can just take the absolute value.
+			// Taking the max(edition, abs(...)) afterwards is necessary because abs()
+			// will return the negative Long.MIN_VALUE if the passed value was MIN_VALUE.
+			// TODO: Code quality: Perhaps instead use Long.MAX_VALUE in that case? This should
+			// also be part of a unit test.
+			edition = max(edition, abs(insertFreenetURI.getEdition()));
+		} catch(IllegalStateException e) {
+			// The user supplied URI did not have an edition specified
+		}
+		
+		try {
+			OwnIdentity identity;
+			
+			try { // If it was seen as non-own Identity already replace it with an OwnIdentity
+				Identity oldIdentity = getIdentityByURI(insertFreenetURI);
 				
-				try {
-					edition = Math.max(edition, insertFreenetURI.getEdition());
-				} catch(IllegalStateException e) {
-					// The user supplied URI did not have an edition specified
+				if(oldIdentity instanceof OwnIdentity) {
+					throw new InvalidParameterException(
+					    getBaseL10n().getString("Exceptions.WebOfTrust.restoreOwnIdentityWithoutCommit.IllegalParameterException.OwnIdentityExistsAlready",
+					        "nickname", oldIdentity.getShortestUniqueNickname()
+					    )
+					);
 				}
 				
-				try { // Try replacing an existing non-own version of the identity with an OwnIdentity
-					Identity oldIdentity = getIdentityByURI(insertFreenetURI);
-					
-					if(oldIdentity instanceof OwnIdentity) {
-						throw new InvalidParameterException(
-						    getBaseL10n().getString("Exceptions.WebOfTrust.restoreOwnIdentityWithoutCommit.IllegalParameterException.OwnIdentityExistsAlready",
-						        "nickname", oldIdentity.getShortestUniqueNickname()
-						    )
-						);
-					}
-					
-					Logger.normal(this, "Restoring an already known identity from Freenet: " + oldIdentity);
-					
-					// Normally, one would expect beginTrustListImport() to happen close to the actual trust list changes later on in this function.
-					// But beginTrustListImport() contains an assert(computeAllScoresWithoutCommit()) and that call to the score computation reference
-					// implementation will fail if two identities with the same ID exist.
-					// This would be the case later on - we cannot delete the non-own version of the OwnIdentity before we modified the trust graph
-					// but we must also store the own version to be able to modify the trust graph.
-					beginTrustListImport();
-					
-					// We already have fetched this identity as a stranger's one. We need to update the database.
-					identity = new OwnIdentity(this, insertFreenetURI, oldIdentity.getNickname(), oldIdentity.doesPublishTrustList());
-					
-					/* We re-fetch the most recent edition to make sure all trustees are imported */
-					edition = Math.max(edition, oldIdentity.getEdition());
-					identity.restoreEdition(edition, oldIdentity.getLastFetchedDate());
+				Logger.normal(this, "Restoring an already known identity from Freenet: " + oldIdentity);
 				
-					identity.setContexts(oldIdentity.getContexts());
-					identity.setProperties(oldIdentity.getProperties());
+				// Normally, one would expect beginTrustListImport() to happen close to the actual trust list changes later on in this function.
+				// But beginTrustListImport() contains an assert(computeAllScoresWithoutCommit()) and that call to the score computation reference
+				// implementation will fail if two identities with the same ID exist.
+				// This would be the case later on - we cannot delete the non-own version of the OwnIdentity before we modified the trust graph
+				// but we must also store the own version to be able to modify the trust graph.
+				beginTrustListImport();
+				
+				mFetcher.storePreRestoreOwnIdentityCommand(oldIdentity);
+				
+				identity = new OwnIdentity(this, insertFreenetURI, oldIdentity.getNickname(), oldIdentity.doesPublishTrustList());
+				
+				edition = max(edition, oldIdentity.getLastFetchedEdition());
+				identity.restoreEdition(edition, oldIdentity.getLastFetchedDate());
+				
+				// Keep the legacy edition hint which other identities gave us, as
+				// deleteOwnIdentity() does. The IdentityDownloaders don't use it: The hints of the
+				// trusters are kept by the received Trusts below, they keep their
+				// getTrusteeEdition(), from which IdentityDownloaderSlow re-creates its
+				// EditionHints.
+				if(oldIdentity.getLatestEditionHint() > identity.getLatestEditionHint())
+					identity.forceSetNewEditionHint(oldIdentity.getLatestEditionHint());
+				
+				identity.setContexts(oldIdentity.getContexts());
+				identity.setProperties(oldIdentity.getProperties());
+				
+				// Notice: The lastFetchedDate and lastInsertDate were already handled by the
+				// above call to restoreEdition().
+				// Preserving the Dates isn't very precise as restoring an OwnIdentity usually
+				// means the user has just created a fresh database and the dates aren't
+				// propagated across the network and thus wrong in the non-own Identity.
+				// But we still do so because:
+				// - future implementations of IdentityDownloader may propagate an estimate
+				//   of the Dates on the network to allow people to easily notice if someone
+				//   creates a fake identity with the same name as a much older one.
+				// - it ensures the lastFetchedDate, which we did already preserve above because
+				//   the non-own Identity may have been fetched already, cannot be before the
+				//   creationDate, which would cause the startup database integrity test of the
+				//   OwnIdentity to fail because the creationDate being after lastFetchedDate
+				//   doesn't make any sense.
+				identity.setCreationDate(oldIdentity.getCreationDate());
+				identity.forceSetLastChangeDate(oldIdentity.getLastChangeDate());
+				
+				identity.storeWithoutCommit();
+				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
+				initTrustTreeWithoutCommit(identity);
+
+				// Copy all received Trusts.
+				// We don't use removeTrustWithoutCommit() + setTrustWithoutCommit() here to avoid
+				// triggering expensive Score computation as recomputing Scores is not necessary:
+				// The Score rating of an identity from the perspective of an OwnIdentity as
+				// acquired by the Trusts it has received is independent of whether the rated
+				// identity is an OwnIdentity or non-own Identity.
+				// This is because from the perspective of the rating OwnIdentity the rated
+				// OwnIdentity is a different user and has no special privileges.
+				for(Trust oldReceivedTrust : getReceivedTrusts(oldIdentity)) {
+					Trust newReceivedTrust = new Trust(this, oldReceivedTrust.getTruster(), identity,
+							oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
+					// IdentityDownloaderSlow re-creates its EditionHints from it.
+					newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
 					
-					identity.storeWithoutCommit();
-					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
-					initTrustTreeWithoutCommit(identity);
+					// The following assert() cannot be added because it would always fail:
+					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
+					// Certain member values such as the edition might not be equal.
+					// TODO: Code quality: Add equalsShallow() and use that. Apply the same concept
+					// for Score in the below loop, and at deleteOwnIdentity().
+					/* assert(newReceivedTrust.equals(oldReceivedTrust)); */
+					
+					oldReceivedTrust.deleteWithoutCommit();
+					newReceivedTrust.storeWithoutCommit();
+				}
+				
+				// Copy all received Scores.
+				// We don't have to modify them for the same reason as explained above for Trusts.
+				for(Score oldScore : getScores(oldIdentity)) {
+					Score newScore = new Score(this, oldScore.getTruster(), identity, oldScore.getScore(),
+							oldScore.getRank(), oldScore.getCapacity());
+					
+					// The following assert() cannot be added because it would always fail:
+					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
+					// Certain member values such as the edition might not be equal.
+					/* assert(newScore.equals(oldScore)); */
+					
+					oldScore.deleteWithoutCommit();
+					newScore.storeWithoutCommit();
+				}
+				
+				// Only OwnIdentitys assign Scores to other Identitys so there are no old *given*
+				// Scores to copy, there only were received ones.
+				// Now that the Identity is becoming an OwnIdentity we will have to ensure its given
+				// Scores are computed by using setTrustWithoutCommit() to re-create its given
+				// Trusts after we've deleted the old ones.
+				// We can for now only delete the Trust objects, not re-create them, as the Score
+				// computation code which is invoked by setTrustWithoutCommit() would not work
+				// if two Identitys with the same ID existed at the same time.
+				// Thus while deleting the Trusts we store them in this List temporarily and
+				// feed them to setTrustWithoutCommit() later on after we're done with deleting the
+				// old Identity.
+				List<Trust> oldGivenTrusts = getGivenTrusts(oldIdentity);
+				
+				// TODO: No need to copy after this is fixed:
+				// https://bugs.freenetproject.org/view.php?id=6596
+				oldGivenTrusts = new ArrayList<>(oldGivenTrusts);
+				
+				for(Trust oldGivenTrust : oldGivenTrusts) {
+					// We will have to call getters on the Trust after its deletion - which
+					// wouldn't be able to load their value from the database after the object was
+					// already deleted. So we load the values now.
+					oldGivenTrust.activateFully();
+					
+					oldGivenTrust.deleteWithoutCommit();
+				}
+				
+				// We do not call finishTrustListImport() now: It might trigger execution of computeAllScoresWithoutCommit
+				// which would re-create scores of the old identity. We later call it AFTER deleting the old identity.
+				/* finishTrustListImport(); */
 	
-					// Copy all received trusts.
-					// We don't have to modify them because they are user-assigned values and the assignment
-					// of the user does not change just because the type of the identity changes.
-					for(Trust oldReceivedTrust : getReceivedTrusts(oldIdentity)) {
-						Trust newReceivedTrust = new Trust(this, oldReceivedTrust.getTruster(), identity,
-								oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
-						
-						// The following assert() cannot be added because it would always fail:
-						// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
-						// Certain member values such as the edition might not be equal.
-						/* assert(newReceivedTrust.equals(oldReceivedTrust)); */
-						
-						oldReceivedTrust.deleteWithoutCommit();
-						newReceivedTrust.storeWithoutCommit();
-					}
-					
-					assert(getReceivedTrusts(oldIdentity).size() == 0);
-		
-					// Copy all received scores.
-					// We don't have to modify them because the rating of the identity from the perspective of a
-					// different own identity should NOT be dependent upon whether it is an own identity or not.
-					for(Score oldScore : getScores(oldIdentity)) {
-						Score newScore = new Score(this, oldScore.getTruster(), identity, oldScore.getScore(),
-								oldScore.getRank(), oldScore.getCapacity());
-						
-						// The following assert() cannot be added because it would always fail:
-						// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
-						// Certain member values such as the edition might not be equal.
-						/* assert(newScore.equals(oldScore)); */
-						
-						oldScore.deleteWithoutCommit();
-						newScore.storeWithoutCommit();
-						
-						// Nothing has changed about the actual score so we do not notify.
-						// mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, newScore);
-					}
-					
-					assert(getScores(oldIdentity).size() == 0);
-					
-					// What we do NOT have to deal with is the given scores of the old identity:
-					// Given scores do NOT exist for non-own identities, so there are no old ones to update.
-					// Of cause there WILL be scores because it is an own identity now.
-					// They will be created automatically when updating the given trusts
-					// - so thats what we will do now.
-					
-					// Copy all given trusts at first instead of using removeTrustWithoutCommit()
-					// and immediately afterwards setTrustWithoutCommit() because those functions
-					// would be confused by both the OwnIdentity and non-own Identity object being
-					// in the database at the same time.
-					// Thus we will first delete the non-own Identity and then re-set the trusts.
-					final ObjectSet<Trust> oldGivenTrusts = getGivenTrusts(oldIdentity);
-					
-					// TODO: No need to copy after this is fixed:
-					// https://bugs.freenetproject.org/view.php?id=6596
-					final ArrayList<Trust> oldGivenTrustsCopy
-						= new ArrayList<Trust>(oldGivenTrusts);
-					
-					for(Trust oldGivenTrust : oldGivenTrusts)
-						oldGivenTrust.deleteWithoutCommit();
-					
-					assert(getGivenTrusts(oldIdentity).size() == 0);
-					
-					// We do not call finishTrustListImport() now: It might trigger execution of computeAllScoresWithoutCommit
-					// which would re-create scores of the old identity. We later call it AFTER deleting the old identity.
-					/* finishTrustListImport(); */
-		
-					mPuzzleStore.onIdentityDeletion(oldIdentity);
-					mFetcher.storeAbortFetchCommandWithoutCommit(oldIdentity);
-					// NOTICE:
-					// If the fetcher did store a db4o object reference to the identity, we would have to trigger command processing
-					// now to prevent leakage of the identity object.
-					// But the fetcher does NOT store a db4o object reference to the given identity. It stores its ID as String only.
-					// Therefore, it is OK that the fetcher does not immediately process the commands now.
-					
-					oldIdentity.deleteWithoutCommit();
-					
-					// Update all given trusts. This will also cause given scores to be computed,
-					// which is why we had not set them yet.
-					// FIXME: Performance: This could maybe be optimized by setting
-					// mFullScoreComputationNeeded to true. Do benchmarks.
-					for(Trust givenTrust : oldGivenTrustsCopy)
-						setTrustWithoutCommit(identity, givenTrust.getTrustee(), givenTrust.getValue(), givenTrust.getComment());
-					
-					mFetcher.storeStartFetchCommandWithoutCommit(identity);
-					
-					finishTrustListImport();
-				} catch (UnknownIdentityException e) { // The identity did NOT exist as non-own identity yet so we can just create an OwnIdentity and store it.
-					identity = new OwnIdentity(this, insertFreenetURI, null, false);
-					
-					Logger.normal(this, "Restoring not-yet-known identity from Freenet: " + identity);
-					
-					identity.restoreEdition(edition, null);
-					
-					// Store the new identity
-					identity.storeWithoutCommit();
-					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(null, identity);
-					
-					initTrustTreeWithoutCommit(identity);
-					mFetcher.storeStartFetchCommandWithoutCommit(identity);
-				}
-
-				// This function messes with the trust graph manually so it is a good idea to check whether it is intact afterwards.
-				assert(computeAllScoresWithoutCommit());
+				mPuzzleStore.onIdentityDeletion(oldIdentity);
 				
-				Logger.normal(this, "restoreOwnIdentity(): Finished.");
-				return identity;
+				oldIdentity.deleteWithoutCommit();
+				
+				// Re-create all given Trusts. This will also cause given Scores to be computed,
+				// which is why we had not set them yet.
+				// And it will tell mFetcher to start downloads of trustees which became eligible
+				// for download due to now having received a chain of Trust from an OwnIdentity.
+				// FIXME: Performance: This could maybe be optimized by setting
+				// mFullScoreComputationNeeded to true to delay Score computation until finishTrustListImport().
+				// Do benchmarks. However first the problem of storePostRestoreOwnIdentityCommand() having to be
+				// called before finishTrustListImport() as elaborated below must be resolved.
+				// Calling it after that would also ensure that the existing documentation of
+				// storePostRestoreOwnIdentityCommand() is fully correct against future changes:
+				// It claims the Score database has been updated when it is called, but
+				// the purpose of beginTrustListImport() and finishTrustListImport() used to be
+				// to defer Score computation until the latter is called. Currently that isn't the
+				// case anymore (as Score computation was optimized recently as part of build0018)
+				// but it may be changed in the future to defer it again for certain optimizations.
+				for(Trust givenTrust : oldGivenTrusts)
+					setTrustWithoutCommit(identity, givenTrust.getTrustee(), givenTrust.getValue(), givenTrust.getComment());
+				
+				// Tell mFetcher to start downloading the restored OwnIdentity.
+				// Must be called before finishTrustListImport(): That function contains asserts to
+				// check whether Identitys which should be downloaded are in fact being downloaded.
+				mFetcher.storePostRestoreOwnIdentityCommand(identity);
+				
+				finishTrustListImport();
+			} catch (UnknownIdentityException e) { // The identity did NOT exist as non-own identity yet so we can just create an OwnIdentity and store it.
+				identity = new OwnIdentity(this, insertFreenetURI, null, false);
+				
+				Logger.normal(this, "Restoring not-yet-known identity from Freenet: " + identity);
+				
+				identity.restoreEdition(edition, null);
+				
+				// Store the new identity
+				identity.storeWithoutCommit();
+				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(null, identity);
+				
+				initTrustTreeWithoutCommit(identity);
+				mFetcher.storePostRestoreOwnIdentityCommand(identity);
 			}
-			catch(RuntimeException e) {
-				if(mTrustListImportInProgress) { // We don't execute beginTrustListImport() in all code paths of this function
-					// Does rollback for us. The outside will do another duplicate rollback() because the JavaDoc tells it to.
-					// But thats acceptable to keep the transaction code pattern the same everywhere.
-					abortTrustListImport(e); 
-				}
-				// The callers of this function are obliged to do Persistent.checkedRollbackAndThrow() for us, so we can and must throw the exception out.
-				throw e;
+			
+			// Start downloading the OwnIdentity immediately so the user does not have to wait much.
+			mFetcher.scheduleImmediateCommandProcessing();
+			
+			// This function messes with the trust graph manually so it is a good idea to check whether it is intact afterwards.
+			assert(computeAllScoresWithoutCommit());
+			
+			Logger.normal(this, "restoreOwnIdentity(): Finished.");
+			return identity;
+		}
+		catch(RuntimeException | MalformedURLException | InvalidParameterException e) {
+			if(mTrustListImportInProgress) { // We don't execute beginTrustListImport() in all code paths of this function
+				// Does rollback for us. The outside will do another duplicate rollback() because the JavaDoc tells it to.
+				// But thats acceptable to keep the transaction code pattern the same everywhere.
+				// Log the checked exceptions at WARNING only: They are caused by invalid user
+				// input, e.g. a request URI instead of an insert URI, not by a bug.
+				abortTrustListImport(e,
+					e instanceof RuntimeException ? LogLevel.ERROR : LogLevel.WARNING);
 			}
-
+			// The callers of this function are obliged to do Persistent.checkedRollbackAndThrow() for us, so we can and must throw the exception out.
+			throw e;
+		}
 	}
 	
 	/**
@@ -5343,6 +6420,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 			catch(RuntimeException e) {
 				Persistent.checkedRollbackAndThrow(mDB, this, e);
 				throw e; // The compiler doesn't know that the above function throws, so it would complain about a missing return statement without this.
+			}
+			catch(MalformedURLException | InvalidParameterException e) {
+				// checkedRollbackAndThrow() only accepts RuntimeException, and wrapping the checked
+				// exception in one would hide it from our callers which are documented to receive
+				// it (and from the unit tests which check for it). So roll back and then throw the
+				// original exception.
+				// Log at WARNING, not ERROR: These exceptions are caused by invalid user input, e.g.
+				// a request URI instead of an insert URI, not by a bug.
+				Persistent.checkedRollback(mDB, this, e, LogLevel.WARNING);
+				throw e;
 			}
 		}
 		}
@@ -5469,7 +6556,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 		}
 		
-		Logger.normal(this, "Set publishIntroductionPuzzles to " + true + " for " + identity);		
+		Logger.normal(this, "Set publishIntroductionPuzzles to " + publishIntroductionPuzzles
+			+ " for " + identity);
 	}
 	
 	/**
@@ -5599,11 +6687,17 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public SubscriptionManager getSubscriptionManager() {
 		return mSubscriptionManager;
 	}
-	
-	IdentityFetcher getIdentityFetcher() {
+
+	/** @deprecated Use {@link #getIdentityDownloaderController()} instead */
+	@Deprecated
+	IdentityDownloaderController getIdentityFetcher() {
+		return getIdentityDownloaderController();
+	}
+
+	public IdentityDownloaderController getIdentityDownloaderController() {
 		return mFetcher;
 	}
-	
+
 	public IdentityFileQueue getIdentityFileQueue() {
 		return mIdentityFileQueue;
 	}
@@ -5636,13 +6730,14 @@ public final class WebOfTrust extends WebOfTrustInterface
 		return mFCPInterface;
 	}
 
-    /**
-     * @return A {@link RequestClient} which shall be used by {@link IdentityFetcher} and
-     *         {@link IdentityInserter} to group their Freenet data transfers into the same
-     *         scheduling group.<br>
-     *         Identity fetches and inserts belong together, so it makes sense to use the same
-     *         RequestClient for them.
-     */
+	/**
+	 * A {@link RequestClient} which is used by {@link Identity} downloaders/uploaders to group
+	 * their Freenet data transfers into a scheduling group.
+	 * There is a separate RequestClient for {@link IntroductionPuzzle}s:
+	 * {@link IntroductionPuzzleStore#getRequestClient()}.
+	 * 
+	 * See file "developer-documentation/RequestClient and priority map.txt" for an overview of
+	 * which downloaders/uploaders use which RequestClient.  */
 	public RequestClient getRequestClient() {
 		return mRequestClient;
 	}

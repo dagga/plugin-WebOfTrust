@@ -3,19 +3,25 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust.util;
 
-import java.util.concurrent.TimeUnit;
-
-import freenet.support.TimeUtil;
+import static freenet.support.TimeUtil.formatTime;
+import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
 /** Utility class for measuring execution time of code. */
 public final class StopWatch {
 
 	private final long mStartTime = System.nanoTime();
 
-	/**
-	 * We use Long so we can flag as "empty" using a value of null.
-	 * We do not use long and "-1" instead of null because {@link System#nanoTime()} does not
-	 * specify whether the return value is always positive. */
+	/** {@link #mStartTime} plus the runtime of the StopWatch.  
+	 *  Null if {@link #stop()} was not called yet.
+	 * 
+	 *  NOTICE: This does NOT accurately represent the absolute point in time at which the
+	 *  StopWatch was stopped! It merely can be used to accurately compute the delta
+	 *  `mStopTime - {@link #mStartTime}` as a means to compute the runtime of the StopWatch.  
+	 *  See {@link #add(StopWatch)} for the reason.
+	 * 
+	 *  We use Long so we can flag the StopWatch as "empty" using a value of null.  
+	 *  We do not use long and "-1" instead of null because {@link System#nanoTime()} does not
+	 *  specify whether the return value is always positive. */
 	private Long mStopTime = null;
 
 
@@ -23,22 +29,32 @@ public final class StopWatch {
 		mStopTime = System.nanoTime();
 	}
 
-	public long getNanos() {
-		if(mStopTime == null)
+	public void stopIfNotStoppedYet() {
+		if(!wasStopped())
 			stop();
-		
+	}
+
+	public boolean wasStopped() {
+		return mStopTime != null;
+	}
+
+	public long getNanos() {
+		stopIfNotStoppedYet();
 		return mStopTime - mStartTime;
 	}
 
 	public void divideNanosBy(long divisor) {
+		stopIfNotStoppedYet();
 		mStopTime = mStartTime + (mStopTime - mStartTime) / divisor;
 	}
 
 	public String toString() {
-		if(mStopTime == null)
-			stop();
-		
-		return TimeUtil.formatTime(TimeUnit.NANOSECONDS.toMillis(mStopTime - mStartTime), 3, true);
+		return formatTime(NANOSECONDS.toMillis(getNanos()), 3, true);
+	}
+
+	public void add(StopWatch other) {
+		stopIfNotStoppedYet();
+		mStopTime += other.getNanos();
 	}
 
 }

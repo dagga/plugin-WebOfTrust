@@ -5,6 +5,7 @@ package plugins.WebOfTrust;
 
 import static java.lang.Integer.parseInt;
 import static plugins.WebOfTrust.introduction.IntroductionServer.PUZZLE_COUNT_PROPERTY;
+import static plugins.WebOfTrust.util.DateUtil.waitUntilCurrentTimeUTCIsAfter;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
@@ -547,6 +548,129 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	}
 
 	/**
+	 * Removing a distrust of an {@link OwnIdentity} can give the formerly distrusted identity a
+	 * rank which it can inherit to its trustees: The trust of the OwnIdentity overrides the
+	 * rank which the identity receives from other identities, so once it is removed the
+	 * identity's rank is computed from the trusts it received from the others.
+	 * Its trustees, which had no {@link Score} before, must then receive one.
+	 *
+	 * Regression test for https://github.com/dagga/plugin-WebOfTrust/issues/36: The incremental
+	 * Score computation updated the Score of the formerly distrusted identity but did not create
+	 * the Scores of its trustees. */
+	public void testRemoveTrust_OwnDistrustRemovalGivesRankToTrustees()
+			throws MalformedURLException, InvalidParameterException, NotInTrustTreeException,
+			UnknownIdentityException {
+
+		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "o", true, null);
+		Identity a = mWoT.addIdentity(requestUriA);
+		Identity b = mWoT.addIdentity(requestUriB);
+		Identity c = mWoT.addIdentity(requestUriC);
+		Identity d = mWoT.addIdentity(requestUriM1);
+		Identity e = mWoT.addIdentity(requestUriM2);
+
+		mWoT.setTrust(o, a, (byte) 100, "");
+		mWoT.setTrust(a, b, (byte) 100, "");
+		mWoT.setTrust(b, c, (byte) 100, "");
+		mWoT.setTrust(c, d, (byte) 100, "");
+		mWoT.setTrust(c, e, (byte) -20, "");
+		// Overrides the rank of 2 which b receives from a: b gets rank Integer.MAX_VALUE and
+		// thus cannot give a rank to its trustees.
+		mWoT.setTrust(o, b, (byte) -100, "");
+
+		Score scoreB = mWoT.getScore(o, b);
+		assertEquals(Integer.MAX_VALUE, scoreB.getRank());
+		assertEquals(0, scoreB.getCapacity());
+		assertEquals(-100, scoreB.getScore());
+		for(Identity i : new Identity[] { c, d, e }) {
+			try {
+				mWoT.getScore(o, i);
+				fail("Trustees of a distrusted identity should have no Score: " + i);
+			} catch(NotInTrustTreeException ex) {}
+		}
+
+		mWoT.removeTrust(o.getID(), b.getID());
+		flushCaches();
+
+		scoreB = mWoT.getScore(o, b);
+		assertEquals(2, scoreB.getRank());
+		assertEquals(16, scoreB.getCapacity());
+		assertEquals(40, scoreB.getScore());
+
+		Score scoreC = mWoT.getScore(o, c);
+		assertEquals(3, scoreC.getRank());
+		assertEquals(6, scoreC.getCapacity());
+		assertEquals(16, scoreC.getScore());
+
+		Score scoreD = mWoT.getScore(o, d);
+		assertEquals(4, scoreD.getRank());
+		assertEquals(2, scoreD.getCapacity());
+		assertEquals(6, scoreD.getScore());
+
+		Score scoreE = mWoT.getScore(o, e);
+		assertEquals(Integer.MAX_VALUE, scoreE.getRank());
+		assertEquals(0, scoreE.getCapacity());
+		assertEquals(-1, scoreE.getScore());
+
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+	}
+
+	/**
+	 * Tests whether {@link WebOfTrust#verifyAndCorrectStoredScores()} detects and corrects the
+	 * three kinds of wrong stored {@link Score}s: a missing Score, a Score with wrong value, rank
+	 * and capacity, and a Score of an identity which is not in the trust tree. */
+	public void testVerifyAndCorrectStoredScores() throws MalformedURLException,
+			InvalidParameterException, NotInTrustTreeException, UnknownIdentityException {
+
+		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "o", true, null);
+		Identity a = mWoT.addIdentity(requestUriA);
+		Identity b = mWoT.addIdentity(requestUriB);
+		Identity c = mWoT.addIdentity(requestUriC);
+		Identity d = mWoT.addIdentity(requestUriM1);
+
+		mWoT.setTrust(o, a, (byte) 100, "");
+		mWoT.setTrust(a, b, (byte) 100, "");
+		mWoT.setTrust(a, c, (byte) -50, "");
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+
+		synchronized(mWoT) {
+		synchronized(Persistent.transactionLock(mWoT.getDatabase())) {
+			mWoT.getScore(o, b).deleteWithoutCommit();
+
+			Score scoreC = mWoT.getScore(o, c);
+			scoreC.setValue(5);
+			scoreC.setRank(3);
+			scoreC.setCapacity(6);
+			scoreC.storeWithoutCommit();
+
+			new Score(mWoT, o, d, 10, 2, 16).storeWithoutCommit();
+
+			Persistent.checkedCommit(mWoT.getDatabase(), this);
+		}
+		}
+		flushCaches();
+
+		assertFalse(mWoT.verifyAndCorrectStoredScores());
+		flushCaches();
+
+		Score scoreB = mWoT.getScore(o, b);
+		assertEquals(2, scoreB.getRank());
+		assertEquals(16, scoreB.getCapacity());
+		assertEquals(40, scoreB.getScore());
+
+		Score scoreC = mWoT.getScore(o, c);
+		assertEquals(Integer.MAX_VALUE, scoreC.getRank());
+		assertEquals(0, scoreC.getCapacity());
+		assertEquals(-20, scoreC.getScore());
+
+		try {
+			mWoT.getScore(o, d);
+			fail("Identity without trust should have no Score");
+		} catch(NotInTrustTreeException e) {}
+
+		assertTrue(mWoT.verifyAndCorrectStoredScores());
+	}
+
+	/**
 	 * Test whether spammer resistance works properly.
 	 */
 	public void testMalicious() throws Exception {
@@ -741,12 +865,49 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		assertTrue("B score: " + scoreB, scoreB > 0);
 	}
 	
+	/**
+	 * Tests {@link WebOfTrust#getGivenTrustsSortedDescendingByLastSeen(Identity)}
+	 * for sorting descending by {@link Identity#getLastFetchedDate()}. */
 	public void testGetGivenTrustsSortedDescendingByLastSeen() throws MalformedURLException, InvalidParameterException, InterruptedException {
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner
 
-		Identity a = new Identity(mWoT, requestUriA, "A", true); Thread.sleep(10); a.onFetched(); a.storeAndCommit();
-		Identity b = new Identity(mWoT, requestUriB, "B", true); Thread.sleep(10); b.onFetched(); b.storeAndCommit();
-		Identity c = new Identity(mWoT, requestUriC, "C", true); Thread.sleep(10); c.onFetched(); c.storeAndCommit();
+		Identity c = new Identity(mWoT, requestUriC, "C", true);
+		waitUntilCurrentTimeUTCIsAfter(c.getCreationDate());
+		Identity b = new Identity(mWoT, requestUriB, "B", true);
+		waitUntilCurrentTimeUTCIsAfter(b.getCreationDate());
+		Identity a = new Identity(mWoT, requestUriA, "A", true);
+		
+		// Descending sort order by getCreationDate(): a, b, c
+		assert(a.getCreationDate().after(b.getCreationDate()));
+		assert(b.getCreationDate().after(c.getCreationDate()));
+		
+		a.onFetchedAndParsedSuccessfully(0);
+		waitUntilCurrentTimeUTCIsAfter(a.getLastFetchedDate());
+		b.onFetchedAndParsedSuccessfully(0);
+		waitUntilCurrentTimeUTCIsAfter(b.getLastFetchedDate());
+		c.onFetchedAndParsedSuccessfully(0);
+		
+		// Descending sort order by getLastFetchedDate(): c, b, a
+		// - which is what we will want the code under test to use. Notice that this is different
+		// from the sort order by getCreationDate() we checked for before and to the one by
+		// getLastChangeDate() we will check for afterwards. This ensures we test for accidentally
+		// using those as sort order instead of the desired getLastFetchedDate().
+		assert(c.getLastFetchedDate().after(b.getLastFetchedDate()));
+		assert(b.getLastFetchedDate().after(a.getLastFetchedDate()));
+
+		c.updated();
+		waitUntilCurrentTimeUTCIsAfter(c.getLastChangeDate());
+		b.updated();
+		waitUntilCurrentTimeUTCIsAfter(b.getLastChangeDate());
+		a.updated();
+
+		// Descending sort order by getLastChangeDate(): a, b, c
+		assert(a.getLastChangeDate().after(b.getLastChangeDate()));
+		assert(b.getLastChangeDate().after(c.getLastChangeDate()));
+		
+		c.storeAndCommit();
+		b.storeAndCommit();
+		a.storeAndCommit();
 		
 		mWoT.setTrust(o, a, (byte)0, "");
 		mWoT.setTrust(o, b, (byte)1, "");
@@ -760,7 +921,13 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 			assertFalse(abc.hasNext());
 		}
 		
-		a.onFetched(); a.storeAndCommit();
+		// A new edition: Fetching edition 0 again would need a markForRefetch() first, and the
+		// above Trust of 0 doesn't cause one as it doesn't give capacity to a.
+		a.onFetchedAndParsedSuccessfully(1);
+		a.storeAndCommit();
+
+		assert(a.getLastFetchedDate().after(c.getLastFetchedDate()));
+		assert(c.getLastFetchedDate().after(b.getLastFetchedDate()));
 		
 		{
 			ObjectSet<Trust> abc = mWoT.getGivenTrustsSortedDescendingByLastSeen(o);
@@ -801,10 +968,16 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * Test for {@link restoreOwnIdentity}: No identity with the given ID exists.
 	 */
 	public void testRestoreOwnIdentity_Nonexistent()
-	        throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
-	        NotInTrustTreeException {
-	    
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       NotInTrustTreeException, InterruptedException {
+		
 		final FreenetURI insertURI = new FreenetURI("USK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/WebOfTrust/10");
+		
+		
+		// Preserve the current time and wait until it has passed so we can test whether the Dates
+		// of the restore are correctly initialized to current time of the restore.
+		final Date beforeRestore = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeRestore);
 		
 		mWoT.restoreOwnIdentity(insertURI);
 		
@@ -829,14 +1002,20 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		
 		// End of initTrustTree copy
 
-		assertEquals("The edition of the supplied URI can be used because the owner of the identity supplied it.", insertURI.getEdition(), restored.getEdition());
-		assertEquals("Edition hint should be equal to the edition.", restored.getEdition(), restored.getLatestEditionHint());
+		assertEquals(
+			"The edition of the URI can be used because the owner of the identity supplied it.",
+			insertURI.getEdition(), restored.getNextEditionToFetch());
+		assertEquals("Edition hint should be equal to the edition.",
+			restored.getNextEditionToFetch(), restored.getLatestEditionHint());
 		assertEquals("The current edition should be marked as not fetched.", FetchState.NotFetched, restored.getCurrentEditionFetchState());
 		assertEquals("The current edition should NOT be marked for inserting.", false, restored.needsInsert());
 		
+		assertTrue(restored.getCreationDate().after(beforeRestore));
+		assertTrue(restored.getLastChangeDate().after(beforeRestore));
 		assertEquals("The identity was not fetched yet so the last-fetched date should be zero.", new Date(0), restored.getLastFetchedDate());
-		assertTrue("The last insert date of the identity should be set to current time to prevent reinsert of old editions", 
-				(CurrentTimeUTC.getInMillis() - restored.getLastInsertDate().getTime()) < 10*1000); // Allow some delta to compensate execution time between restoreOwnIdentity() and this line.
+		// The last insert date of the identity should be set to current time to prevent reinsert of
+		// old editions
+		assertTrue(restored.getLastInsertDate().after(beforeRestore));
 		
 		assertEquals("We cannot know the nickname yet", null, restored.getNickname());
 		assertEquals("We should assume the identity does not insert a trust list for as long as we don't know", false, restored.doesPublishTrustList());
@@ -851,8 +1030,14 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * 
 	 *  NOTICE: {@link testDeleteOwnIdentity_Dangling()} is similar to this function. Also apply improvements there if possible.
 	 */
-	public void testRestoreOwnIdentity_ExistingAsDanglingNonOwnIdentityAlready() throws MalformedURLException, InvalidParameterException, UnknownIdentityException, NotInTrustTreeException {
+	public void testRestoreOwnIdentity_ExistingAsDanglingNonOwnIdentityAlready()
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       NotInTrustTreeException, InterruptedException {
+		
 		final Identity oldNonOwnIdentity = new Identity(mWoT, requestUriO, "TestNickname", true);
+		
+		// Make Dates distinct so we can test for mixups
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
 		
 		oldNonOwnIdentity.addContext("testContext1");
 		oldNonOwnIdentity.addContext("testContext2");
@@ -861,10 +1046,25 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		
 		// FetchState.Fetched should NOT be copied to the OwnIdentity: In cases of low trust we do not store the
 		// full trust list of a non-own identity. We need to re-fetch the current trust list therefore.
-		oldNonOwnIdentity.setEdition(10);
-		oldNonOwnIdentity.onFetched();
+		oldNonOwnIdentity.onFetchedAndParsedSuccessfully(10);
+		assert(oldNonOwnIdentity.getLastFetchedEdition() == 10);
+		assert(oldNonOwnIdentity.getCurrentEditionFetchState() == FetchState.Fetched);
+		
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastFetchedDate());
+		oldNonOwnIdentity.updated(); // Make getLastChangeDate() distinct
 		
 		oldNonOwnIdentity.storeAndCommit();
+		
+		// The replacement OwnIdentity should preserve some Dates in a reasonable fashion. It might
+		// wrongly instead use the current time for them. To be able to test for that, ensure the
+		// current time is after all dates of the original Identity.
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastChangeDate());
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastFetchedDate());
+		// Preserve the current time and wait until it has passed so we can test whether the dates
+		// of the replacement are wrongly initialized to the current time of the restore.
+		final Date beforeRestore = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeRestore);
 		
 		// We use an edition which is lower than the edition of the old identity so we can test whether the too-low edition
 		// does not overwrite the known latest edition.
@@ -891,14 +1091,29 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		// End of initTrustTree copy
 		
 		assertEquals(oldNonOwnIdentity.getRequestURI(), restoredOwnIdentity.getRequestURI());
-		assertEquals("An obsolete edition in the insert URI should not overwrite a higher edition in the known request URI", oldNonOwnIdentity.getEdition(), restoredOwnIdentity.getEdition());
-		assertEquals(restoredOwnIdentity.getEdition(), restoredOwnIdentity.getLatestEditionHint());
+		// An obsolete edition in the insert URI should not overwrite a higher edition in the known
+		// request URI
+		assertEquals(oldNonOwnIdentity.getLastFetchedEdition(),
+		           restoredOwnIdentity.getNextEditionToFetch());
+		assertEquals(FetchState.NotFetched, restoredOwnIdentity.getCurrentEditionFetchState());
+		assertEquals(oldNonOwnIdentity.getLatestEditionHint(), restoredOwnIdentity.getLatestEditionHint());
 		assertEquals("We don't always store the full trust list of non-own identities, current edition should be re-fetched", FetchState.NotFetched, restoredOwnIdentity.getCurrentEditionFetchState());
 		assertFalse("Since the current edition needs to be re-fetched we should NOT insert it", restoredOwnIdentity.needsInsert());
 		
-		assertEquals(oldNonOwnIdentity.getLastFetchedDate(), restoredOwnIdentity.getLastFetchedDate());
-		assertTrue("The last insert date of the identity should be set to current time to prevent reinsert of old editions", 
-				(CurrentTimeUTC.getInMillis() - restoredOwnIdentity.getLastInsertDate().getTime()) < 10*1000); // Allow some delta to compensate execution time between restoreOwnIdentity() and this line.
+		// Check dates for the most simple error of initializing them with the current time.
+		assertFalse(restoredOwnIdentity.getCreationDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastChangeDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastFetchedDate().after(beforeRestore));
+		// More precise Date checks
+		assertEquals(oldNonOwnIdentity.getCreationDate(),
+		           restoredOwnIdentity.getCreationDate());
+		assertEquals(oldNonOwnIdentity.getLastChangeDate(),
+		           restoredOwnIdentity.getLastChangeDate());
+		assertEquals(oldNonOwnIdentity.getLastFetchedDate(),
+		           restoredOwnIdentity.getLastFetchedDate());
+		// The last insert date of the identity should be set to current time to prevent reinsert of
+		// old editions
+		assertTrue(restoredOwnIdentity.getLastInsertDate().after(beforeRestore));
 		
 		assertEquals(oldNonOwnIdentity.getNickname(), restoredOwnIdentity.getNickname());
 		assertEquals(oldNonOwnIdentity.doesPublishTrustList(), restoredOwnIdentity.doesPublishTrustList());
@@ -911,29 +1126,61 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * - The identity exists as non-own identity already.
 	 * - The user-provided insert URI contains a higher edition than the current known edition, it should override it therefore. 
 	 */
-	public void testRestoreOwnIdentity_NewEdition() throws MalformedURLException, InvalidParameterException, UnknownIdentityException {
+	public void testRestoreOwnIdentity_NewEdition()
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       InterruptedException {
+		
 		final Identity oldNonOwnIdentity = new Identity(mWoT, requestUriO, "TestNickname", true);
 		
-		// FetchState.Fetched should NOT be copied to the OwnIdentity:
+		// Make Dates distinct so we can test for mixups
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
+		
+		// Edition and FetchState should NOT be copied to the OwnIdentity:
 		// The insert URI we pass to restoreOwnIdentity provides a higher edition number.
-		oldNonOwnIdentity.setEdition(10);
-		oldNonOwnIdentity.onFetched();
+		oldNonOwnIdentity.onFetchedAndParsedSuccessfully(3);
+		assert(oldNonOwnIdentity.getNextEditionToFetch() == 4);
+		assert(oldNonOwnIdentity.getCurrentEditionFetchState() == FetchState.Fetched);
+		
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastFetchedDate());
+		oldNonOwnIdentity.updated(); // Make getLastChangeDate() distinct
 		
 		oldNonOwnIdentity.storeAndCommit();
+		
+		// The replacement OwnIdentity should preserve some Dates in a reasonable fashion. It might
+		// wrongly instead use the current time for them. To be able to test for that, ensure the
+		// current time is after all dates of the original Identity.
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastChangeDate());
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getLastFetchedDate());
+		// Preserve the current time and wait until it has passed so we can test whether the dates
+		// of the replacement are wrongly initialized to the current time of the restore.
+		final Date beforeRestore = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeRestore);
 		
 		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(11));
 		
 		flushCaches();
 		final OwnIdentity restoredOwnIdentity = mWoT.getOwnIdentityByURI(requestUriO);
 		
-		assertEquals(11, restoredOwnIdentity.getEdition());
-		assertEquals(restoredOwnIdentity.getEdition(), restoredOwnIdentity.getLatestEditionHint());
+		assertEquals(11, restoredOwnIdentity.getNextEditionToFetch());
+		assertEquals(11, restoredOwnIdentity.getLatestEditionHint());
 		assertEquals(FetchState.NotFetched, restoredOwnIdentity.getCurrentEditionFetchState());
 		assertFalse("Since the current edition needs to be re-fetched we should NOT insert it", restoredOwnIdentity.needsInsert());
 		
-		assertEquals(oldNonOwnIdentity.getLastFetchedDate(), restoredOwnIdentity.getLastFetchedDate());
-		assertTrue("The last insert date of the identity should be set to current time to prevent reinsert of old editions", 
-				(CurrentTimeUTC.getInMillis() - restoredOwnIdentity.getLastInsertDate().getTime()) < 10*1000); // Allow some delta to compensate execution time between restoreOwnIdentity() and this line.
+		// Check dates for the most simple error of initializing them with the current time.
+		assertFalse(restoredOwnIdentity.getCreationDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastChangeDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastFetchedDate().after(beforeRestore));
+		// More precise Date checks
+		assertEquals(oldNonOwnIdentity.getCreationDate(),
+		           restoredOwnIdentity.getCreationDate());
+		assertEquals(oldNonOwnIdentity.getLastChangeDate(),
+		           restoredOwnIdentity.getLastChangeDate());
+		assertEquals(oldNonOwnIdentity.getLastFetchedDate(),
+		           restoredOwnIdentity.getLastFetchedDate());
+		// The last insert date of the identity should be set to current time to prevent reinsert of
+		// old editions
+		assertTrue(restoredOwnIdentity.getLastInsertDate().after(beforeRestore));
 	}
 	
 	/**
@@ -1013,25 +1260,51 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * - At the point of execution, the identity exists as non-own Identity but the current edition was not fetched yet.
 	 * - Then restoreOwnIdentity is called upon the unfetched Identity.
 	 */
-	public void testRestoreOwnIdentity_Unfetched() throws InvalidParameterException, MalformedURLException, UnknownIdentityException, NotInTrustTreeException {
+	public void testRestoreOwnIdentity_Unfetched()
+			throws InvalidParameterException, MalformedURLException, UnknownIdentityException,
+			       NotInTrustTreeException, InterruptedException {
+		
 		// addIdentity should set the FetchState of the identity to NotFetched as desired by this test
 		mWoT.addIdentity(requestUriO);
+		Identity i = mWoT.getIdentityByURI(requestUriO);
+		assertEquals(new Date(0), i.getLastFetchedDate());
 		
-		// We use an edition which is lower than the edition of the old identity so we can test whether the too-low edition
-		// does not overwrite the known latest edition.
+		waitUntilCurrentTimeUTCIsAfter(i.getCreationDate());
+		i.updated(); // Make getLastChangeDate() distinct so we can test for mixups.
+		i.storeAndCommit();
+		
+		// The replacement OwnIdentity should preserve some Dates in a reasonable fashion. It might
+		// wrongly instead use the current time for them. To be able to test for that, ensure the
+		// current time is after all dates of the original Identity.
+		waitUntilCurrentTimeUTCIsAfter(i.getCreationDate());
+		waitUntilCurrentTimeUTCIsAfter(i.getLastChangeDate());
+		// Preserve the current time and wait until it has passed so we can test whether the dates
+		// of the replacement are wrongly initialized to the current time of the restore.
+		final Date beforeRestore = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeRestore);
+		
 		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(5));
 		
 		flushCaches();
 		final OwnIdentity restoredOwnIdentity = mWoT.getOwnIdentityByURI(requestUriO);
 		
-		assertEquals(5, restoredOwnIdentity.getEdition());
+		assertEquals(5, restoredOwnIdentity.getNextEditionToFetch());
 		assertEquals(5, restoredOwnIdentity.getLatestEditionHint());
 		assertEquals(FetchState.NotFetched, restoredOwnIdentity.getCurrentEditionFetchState());
 		assertFalse("Since the current edition needs to be re-fetched we should NOT insert it", restoredOwnIdentity.needsInsert());
 		
-		assertEquals("The identity was not fetched yet so the last-fetched date should be zero.", new Date(0), restoredOwnIdentity.getLastFetchedDate());
-		assertTrue("The last insert date of the identity should be set to current time to prevent reinsert of old editions", 
-				(CurrentTimeUTC.getInMillis() - restoredOwnIdentity.getLastInsertDate().getTime()) < 10*1000); // Allow some delta to compensate execution time between restoreOwnIdentity() and this line.
+		// Check dates for the most simple error of initializing them with the current time.
+		assertFalse(restoredOwnIdentity.getCreationDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastChangeDate().after(beforeRestore));
+		assertFalse(restoredOwnIdentity.getLastFetchedDate().after(beforeRestore));
+		// More precise Date checks
+		assertEquals(i.getCreationDate(), restoredOwnIdentity.getCreationDate());
+		assertEquals(i.getLastChangeDate(), restoredOwnIdentity.getLastChangeDate());
+		// The identity was not fetched yet so the last-fetched date should be zero.
+		assertEquals(new Date(0), restoredOwnIdentity.getLastFetchedDate());
+		// The last insert date of the identity should be set to current time to prevent reinsert of
+		// old editions
+		assertTrue(restoredOwnIdentity.getLastInsertDate().after(beforeRestore));
 	}
 	
 	/**
@@ -1040,24 +1313,133 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * - Unfortunately, at the point of execution {@link WebOfTrust.restoreOwnIdentity()}, the identity was unknown, therefore marked for fetching but never fetched yet.
 	 * - Then deleteOwnIdentity is called with the unfetched OwnIdentity as parameter.
 	 */
-	public void testDeleteOwnIdentity_Unfetched() throws MalformedURLException, InvalidParameterException, UnknownIdentityException {
+	public void testDeleteOwnIdentity_Unfetched()
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       InterruptedException {
+		
 		// Restoring a unknown identity should mark the FetchState as NotFetched as this test desires
 		// Further, it is a nice special case to immediately delete a restored identity.
 		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(5));
 		final OwnIdentity oldOwnIdentity = mWoT.getOwnIdentityByURI(insertUriO);
+		
+		// Make getLastChangeDate() distinct so we can test for mixups
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getCreationDate());
+		oldOwnIdentity.updated();
+		oldOwnIdentity.storeAndCommit();
+		
+		// The replacement Identity should preserve some Dates in a reasonable fashion. It might
+		// wrongly instead use the current time for them. To be able to test for that, ensure the
+		// current time is after all dates of the original OwnIdentity.
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getCreationDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastChangeDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastInsertDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastFetchedDate());
+		// Preserve the current time and wait until it has passed so we can test whether the dates
+		// of the replacement are wrongly initialized to the current time of the deletion.
+		final Date beforeDeletion = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeDeletion);
 		
 		mWoT.deleteOwnIdentity(oldOwnIdentity.getID());
 		
 		flushCaches();
 		final Identity replacementNonOwnIdentity = mWoT.getIdentityByURI(insertUriO);
 		
-		assertEquals(5, replacementNonOwnIdentity.getEdition());
+		// The edition 5 which we had passed to restoreOwnIdentity() must not be used:
+		// It might not be fetchable anymore because it fell out of the network, so it must be
+		// possible for the user to notice that and try again with a lower edition.
+		// Before being able to call restoreOwnIdentity() again with a lower edition, the user must
+		// use deleteOwnIdentity(). So if deleteOwnIdentity() preserved the bogus edition, the
+		// database would be permanently damaged because restoreOwnIdentity() afterwards would
+		// re-use the unfetchable edition of the replacement non-own Identity.
+		// So it must not preserve it.
+		assertEquals(0, replacementNonOwnIdentity.getNextEditionToFetch());
+		// We can use 5 as a hint however as hints are thrown away after they failed to fetch.
 		assertEquals(5, replacementNonOwnIdentity.getLatestEditionHint());
 		assertEquals(FetchState.NotFetched, replacementNonOwnIdentity.getCurrentEditionFetchState());
 		
+		// Check dates for the most simple error of initializing them with the current time.
+		assertFalse(replacementNonOwnIdentity.getCreationDate().after(beforeDeletion));
+		assertFalse(replacementNonOwnIdentity.getLastChangeDate().after(beforeDeletion));
+		assertFalse(replacementNonOwnIdentity.getLastFetchedDate().after(beforeDeletion));
+		// More precise Date checks
+		assertEquals(oldOwnIdentity.getCreationDate(),
+		  replacementNonOwnIdentity.getCreationDate());
+		// Notice: At first look, one would say that the LastChangeDate of the replacement needs to
+		// equal the CreationDate of the original because the Identity wasn't fetched yet and thus
+		// cannot have been changed.
+		// But: It could have been fetched already and then marked as being unfetched by Score
+		// computation calling Identity.markForRefetch().
+		assertEquals(oldOwnIdentity.getLastChangeDate(),
+		  replacementNonOwnIdentity.getLastChangeDate());
 		assertEquals(new Date(0), replacementNonOwnIdentity.getLastFetchedDate());
 	}
-	
+
+	/**
+	 * Test for {@link WebOfTrust#deleteOwnIdentity(String)}:
+	 * - The identity had been fetched as a non-own Identity, then
+	 *   {@link WebOfTrust#restoreOwnIdentity(FreenetURI)} was used upon it with an edition which
+	 *   was not fetched yet. The restore keeps the {@link Identity#getLastFetchedDate()} of the
+	 *   non-own Identity (see {@link #testRestoreOwnIdentity_NewEdition()}).
+	 * - Then deleteOwnIdentity() is called before the restore completed.
+	 * - Then the identity is restored again with a lower edition.
+	 *
+	 * deleteOwnIdentity() used to assert that the last fetched date of an OwnIdentity whose
+	 * restore is in progress is new Date(0), which isn't true in this case. */
+	public void testDeleteOwnIdentity_UnfetchedRestoreOfFetchedIdentity()
+			throws MalformedURLException, InvalidParameterException, UnknownIdentityException,
+			       InterruptedException {
+
+		final Identity oldNonOwnIdentity = new Identity(mWoT, requestUriO, "TestNickname", true);
+		waitUntilCurrentTimeUTCIsAfter(oldNonOwnIdentity.getCreationDate());
+		oldNonOwnIdentity.onFetchedAndParsedSuccessfully(3);
+		oldNonOwnIdentity.storeAndCommit();
+		final Date fetchedDate = oldNonOwnIdentity.getLastFetchedDate();
+
+		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(7));
+		final OwnIdentity restoredOwnIdentity = mWoT.getOwnIdentityByURI(insertUriO);
+		assertTrue(restoredOwnIdentity.isRestoreInProgress());
+		assertEquals(7, restoredOwnIdentity.getNextEditionToFetch());
+		assertEquals(fetchedDate, restoredOwnIdentity.getLastFetchedDate());
+
+		// Make Dates distinct so we can test for mixups
+		waitUntilCurrentTimeUTCIsAfter(restoredOwnIdentity.getLastInsertDate());
+		restoredOwnIdentity.updated();
+		restoredOwnIdentity.storeAndCommit();
+		waitUntilCurrentTimeUTCIsAfter(restoredOwnIdentity.getLastChangeDate());
+		final Date beforeDeletion = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeDeletion);
+
+		mWoT.deleteOwnIdentity(restoredOwnIdentity.getID());
+
+		flushCaches();
+		final Identity replacementNonOwnIdentity = mWoT.getIdentityByURI(requestUriO);
+		assertFalse(replacementNonOwnIdentity instanceof OwnIdentity);
+
+		// Same as testDeleteOwnIdentity_Unfetched(): The edition of the unfinished restore is
+		// only kept as hint.
+		assertEquals(0, replacementNonOwnIdentity.getNextEditionToFetch());
+		assertEquals(7, replacementNonOwnIdentity.getLatestEditionHint());
+		assertEquals(FetchState.NotFetched, replacementNonOwnIdentity.getCurrentEditionFetchState());
+
+		assertEquals(restoredOwnIdentity.getCreationDate(),
+		  replacementNonOwnIdentity.getCreationDate());
+		assertEquals(restoredOwnIdentity.getLastChangeDate(),
+		  replacementNonOwnIdentity.getLastChangeDate());
+		// The identity *was* fetched at that Date, so like restoreOwnIdentity() the deletion must
+		// keep it instead of resetting it to "never fetched".
+		assertEquals(fetchedDate, replacementNonOwnIdentity.getLastFetchedDate());
+
+		// Restoring again with a lower edition must be possible.
+		mWoT.restoreOwnIdentity(new FreenetURI(insertUriO).setSuggestedEdition(2));
+		flushCaches();
+		final OwnIdentity restoredAgain = mWoT.getOwnIdentityByURI(insertUriO);
+		assertTrue(restoredAgain.isRestoreInProgress());
+		assertEquals(2, restoredAgain.getNextEditionToFetch());
+		assertEquals(7, restoredAgain.getLatestEditionHint());
+		assertEquals(fetchedDate, restoredAgain.getLastFetchedDate());
+		assertEquals(oldNonOwnIdentity.getCreationDate(), restoredAgain.getCreationDate());
+	}
+
 	/**
 	 * Test for {@link restoreOwnIdentity}:
 	 * - The identity to delete does not exist. Deleting should fail.
@@ -1092,21 +1474,44 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * 
 	 *  NOTICE: {@link testRestoreOwnIdentity_ExistingAsDanglingNonOwnIdentityAlready} is similar to this function. Also apply improvements there if possible.
 	 */
-	public void testDeleteOwnIdentity_Dangling() throws MalformedURLException, UnknownIdentityException, InvalidParameterException {
-		final Identity oldOwnIdentity = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "TestNickname", true, "testContext0");
+	public void testDeleteOwnIdentity_Dangling()
+			throws MalformedURLException, UnknownIdentityException, InvalidParameterException,
+			       InterruptedException {
+		
+		final OwnIdentity oldOwnIdentity = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "TestNickname", true, "testContext0");
+		
+		// Ensure that Dates are distinct so we can check for mixups
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getCreationDate());
 		
 		oldOwnIdentity.addContext("testContext1");
 		oldOwnIdentity.addContext("testContext2");
 		oldOwnIdentity.setProperty("testProperty1", "testValue1");
 		oldOwnIdentity.setProperty("testProperty2", "testValue2");
 		
-		// FetchState.Fetched should be copied to the non-own Identity:
+		// Edition and FetchState should be copied to the non-own Identity:
 		// For own identities, all information stored on the network is also stored in the local database
 		// - A re-fetch of the current edition is NOT needed.
-		oldOwnIdentity.setEdition(10);
-		oldOwnIdentity.onFetched();
+		oldOwnIdentity.onInserted(10);
+		assert(oldOwnIdentity.getCurrentEditionFetchState() == FetchState.Fetched);
+		assert(oldOwnIdentity.getLastFetchedEdition() == 10);
+		assert(oldOwnIdentity.getLatestEditionHint() == 10);
+		
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastFetchedDate());
+		oldOwnIdentity.updated(); // Make getLastChangeDate() distinct
 		
 		oldOwnIdentity.storeAndCommit();
+		
+		// The replacement Identity should preserve some Dates in a reasonable fashion. It might
+		// wrongly instead use the current time for them. To be able to test for that, ensure the
+		// current time is after all dates of the original OwnIdentity.
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getCreationDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastChangeDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastInsertDate());
+		waitUntilCurrentTimeUTCIsAfter(oldOwnIdentity.getLastFetchedDate());
+		// Preserve the current time and wait until it has passed so we can test whether the dates
+		// of the replacement are wrongly initialized to the current time of the deletion.
+		final Date beforeDeletion = CurrentTimeUTC.get();
+		waitUntilCurrentTimeUTCIsAfter(beforeDeletion);
 		
 		mWoT.deleteOwnIdentity(oldOwnIdentity.getID());
 		
@@ -1127,11 +1532,25 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		// End of initTrustTree copy
 		
 		assertEquals(oldOwnIdentity.getRequestURI(), replacementNonOwnIdentity.getRequestURI());
-		assertEquals(oldOwnIdentity.getEdition(), replacementNonOwnIdentity.getEdition());
-		assertEquals(replacementNonOwnIdentity.getEdition(), replacementNonOwnIdentity.getLatestEditionHint());
+		assertEquals(oldOwnIdentity.getLastFetchedEdition(),
+		  replacementNonOwnIdentity.getLastFetchedEdition());
+		assertEquals(oldOwnIdentity.getLatestEditionHint(),
+		  replacementNonOwnIdentity.getLatestEditionHint());
 		assertEquals("We always store the full trust list of own identities, current edition does not have to be re-fetched", FetchState.Fetched, replacementNonOwnIdentity.getCurrentEditionFetchState());
 		
-		assertEquals(oldOwnIdentity.getLastFetchedDate(), replacementNonOwnIdentity.getLastFetchedDate());
+		// Check dates for the most simple error of initializing them with the current time.
+		assertFalse(replacementNonOwnIdentity.getCreationDate().after(beforeDeletion));
+		assertFalse(replacementNonOwnIdentity.getLastChangeDate().after(beforeDeletion));
+		assertFalse(replacementNonOwnIdentity.getLastFetchedDate().after(beforeDeletion));
+		// More precise Date checks
+		assertEquals(oldOwnIdentity.getCreationDate(),
+		  replacementNonOwnIdentity.getCreationDate());
+		// New LastChangeDate must equal old LastFetchDate because for non-own Identitys manual
+		// changes are not possible, they can only be changed by being fetched.
+		assertEquals(oldOwnIdentity.getLastFetchedDate(),
+		  replacementNonOwnIdentity.getLastChangeDate());
+		assertEquals(oldOwnIdentity.getLastFetchedDate(),
+		  replacementNonOwnIdentity.getLastFetchedDate());
 		
 		assertEquals(oldOwnIdentity.getNickname(), replacementNonOwnIdentity.getNickname());
 		assertEquals(oldOwnIdentity.doesPublishTrustList(), replacementNonOwnIdentity.doesPublishTrustList());
@@ -1232,17 +1651,16 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		// Test whether capacity 0 to > 0 change causes an already fetched edition to be refetched
 		
 		mWoT.setTrust(truster, trustee, (byte) 0, "should cause capacity 0");
-		trustee.setEdition(1);
-		trustee.onFetched();
+		trustee.onFetchedAndParsedSuccessfully(1);
 		trustee.storeAndCommit();
 		Score score = mWoT.getScore(truster, trustee);
 		assertEquals(0, score.getCapacity());
-		assertEquals(1, trustee.getEdition());
+		assertEquals(2, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.Fetched, trustee.getCurrentEditionFetchState());
 		
 		mWoT.setTrust(truster, trustee, (byte) 1, "should cause capacity > 0");
 		assertTrue(score.getCapacity() > 0);
-		assertEquals(1, trustee.getEdition());
+		assertEquals(1, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.NotFetched, trustee.getCurrentEditionFetchState());
 		
 		// Test whether capacity 0 to > 0 causes edition to be decreased if the current edition
@@ -1250,12 +1668,12 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		
 		mWoT.setTrust(truster, trustee, (byte) 0, "should cause capacity 0");
 		assertEquals(0, score.getCapacity());
-		assertEquals(1, trustee.getEdition());
+		assertEquals(1, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.NotFetched, trustee.getCurrentEditionFetchState());
 		
 		mWoT.setTrust(truster, trustee, (byte) 1, "should cause capacity > 0");
 		assertTrue(score.getCapacity() > 0);
-		assertEquals(0, trustee.getEdition());
+		assertEquals(0, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.NotFetched, trustee.getCurrentEditionFetchState());
 		
 		// Test whether edition is not wrongly decreased to being negative (which would be an
@@ -1263,12 +1681,12 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		
 		mWoT.setTrust(truster, trustee, (byte) 0, "should cause capacity 0");
 		assertEquals(0, score.getCapacity());
-		assertEquals(0, trustee.getEdition());
+		assertEquals(0, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.NotFetched, trustee.getCurrentEditionFetchState());
 		
 		mWoT.setTrust(truster, trustee, (byte) 1, "should cause capacity > 0");
 		assertTrue(score.getCapacity() > 0);
-		assertEquals(0, trustee.getEdition());
+		assertEquals(0, trustee.getNextEditionToFetch());
 		assertEquals(FetchState.NotFetched, trustee.getCurrentEditionFetchState());
 	}
 }

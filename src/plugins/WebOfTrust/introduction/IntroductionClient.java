@@ -32,6 +32,7 @@ import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.exceptions.UnknownPuzzleException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.TransferThread;
 
@@ -70,7 +71,7 @@ import freenet.support.io.ResumeFailedException;
  * 
  * @author xor (xor@freenetproject.org)
  */
-public final class IntroductionClient extends TransferThread  {
+public final class IntroductionClient extends TransferThread implements Daemon {
 
 	private static final int STARTUP_DELAY = toIntExact(MINUTES.toMillis(3));
 	private static final int THREAD_PERIOD = toIntExact(HOURS.toMillis(1));
@@ -164,7 +165,7 @@ public final class IntroductionClient extends TransferThread  {
 		return NativeThread.LOW_PRIORITY;
 	}
 
-	/** {@inheritDoc} */
+	/** @return {@link IntroductionPuzzleStore#getRequestClient()} */
     @Override public RequestClient getRequestClient() {
         return mPuzzleStore.getRequestClient();
     }
@@ -486,10 +487,11 @@ public final class IntroductionClient extends TransferThread  {
 		
 		assert(!puzzle.wasInserted());
 		
-		RandomAccessBucket tempB = mTBF.makeBucket(XMLTransformer.MAX_INTRODUCTION_BYTE_SIZE + 1);
+		RandomAccessBucket tempB = null;
 		OutputStream os = null;
 		
 		try {
+			tempB = mTBF.makeBucket(XMLTransformer.MAX_INTRODUCTION_BYTE_SIZE + 1);
 			os = tempB.getOutputStream();
 			mWoT.getXMLTransformer().exportIntroduction((OwnIdentity)puzzle.getSolver(), os);
 			os.close(); os = null;
@@ -721,9 +723,11 @@ public final class IntroductionClient extends TransferThread  {
 		/* No synchronization because the worst thing which can happen is that we insert it again */
 		
 		try {
-			if(e.getMode() == InsertExceptionMode.CANCELLED)
+			// The braces are needed: Without them the following "else" would belong to the
+			// "if(logDEBUG)", and a collision wouldn't mark the puzzle as inserted.
+			if(e.getMode() == InsertExceptionMode.CANCELLED) {
 				if(logDEBUG) Logger.debug(this, "Insert cancelled: " + state.getURI());
-			else if(e.getMode() == InsertExceptionMode.COLLISION) {
+			} else if(e.getMode() == InsertExceptionMode.COLLISION) {
 				Logger.normal(this, "Insert of puzzle solution collided, puzzle was solved already, marking as inserted: " + state.getURI());
 				markPuzzleSolutionAsInserted(state);
 			}

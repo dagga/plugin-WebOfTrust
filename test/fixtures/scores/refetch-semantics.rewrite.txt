@@ -1,0 +1,137 @@
+# initial state of X | trust change | Score computation => capacity of X in O's tree before -> after | state of X after
+NotFetched@0 | O: none -> 100 | incremental => none -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: none -> 100 | full => none -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: none -> 100 | incremental => none -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+NotFetched@7 | O: none -> 100 | full => none -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+Fetched@5 | O: none -> 100 | incremental => none -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+Fetched@5 | O: none -> 100 | full => none -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+ParsingFailed@3 | O: none -> 100 | incremental => none -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+ParsingFailed@3 | O: none -> 100 | full => none -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+NotFetched@0 | O: none -> 0 | incremental => none -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: none -> 0 | full => none -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: none -> 0 | incremental => none -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: none -> 0 | full => none -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: none -> 0 | incremental => none -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: none -> 0 | full => none -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: none -> 0 | incremental => none -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: none -> 0 | full => none -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: none -> -50 | incremental => none -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: none -> -50 | full => none -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: none -> -50 | incremental => none -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: none -> -50 | full => none -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: none -> -50 | incremental => none -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: none -> -50 | full => none -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: none -> -50 | incremental => none -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: none -> -50 | full => none -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: 0 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 0 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 0 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+NotFetched@7 | O: 0 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+Fetched@5 | O: 0 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+Fetched@5 | O: 0 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+ParsingFailed@3 | O: 0 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+ParsingFailed@3 | O: 0 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+NotFetched@0 | O: -50 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: -50 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: -50 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+NotFetched@7 | O: -50 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+Fetched@5 | O: -50 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+Fetched@5 | O: -50 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+ParsingFailed@3 | O: -50 -> 100 | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+ParsingFailed@3 | O: -50 -> 100 | full => 0 -> 40 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+NotFetched@0 | O: 100 -> 0 | incremental => 40 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 100 -> 0 | full => 40 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 100 -> 0 | incremental => 40 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 100 -> 0 | full => 40 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 100 -> 0 | incremental => 40 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 100 -> 0 | full => 40 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 100 -> 0 | incremental => 40 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 100 -> 0 | full => 40 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: 100 -> -50 | incremental => 40 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 100 -> -50 | full => 40 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 100 -> -50 | incremental => 40 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 100 -> -50 | full => 40 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 100 -> -50 | incremental => 40 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 100 -> -50 | full => 40 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 100 -> -50 | incremental => 40 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 100 -> -50 | full => 40 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: 0 -> -50 | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 0 -> -50 | full => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 0 -> -50 | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 0 -> -50 | full => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 0 -> -50 | incremental => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 0 -> -50 | full => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 0 -> -50 | incremental => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 0 -> -50 | full => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: -50 -> 0 | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: -50 -> 0 | full => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: -50 -> 0 | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: -50 -> 0 | full => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: -50 -> 0 | incremental => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: -50 -> 0 | full => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: -50 -> 0 | incremental => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: -50 -> 0 | full => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: 100 -> removed | incremental => 40 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 100 -> removed | full => 40 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 100 -> removed | incremental => 40 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 100 -> removed | full => 40 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 100 -> removed | incremental => 40 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 100 -> removed | full => 40 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 100 -> removed | incremental => 40 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 100 -> removed | full => 40 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: 0 -> removed | incremental => 0 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 0 -> removed | full => 0 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 0 -> removed | incremental => 0 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 0 -> removed | full => 0 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 0 -> removed | incremental => 0 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 0 -> removed | full => 0 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 0 -> removed | incremental => 0 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 0 -> removed | full => 0 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: -50 -> removed | incremental => 0 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: -50 -> removed | full => 0 -> none | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: -50 -> removed | incremental => 0 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: -50 -> removed | full => 0 -> none | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: -50 -> removed | incremental => 0 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: -50 -> removed | full => 0 -> none | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: -50 -> removed | incremental => 0 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: -50 -> removed | full => 0 -> none | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | H: 100, O: 0 -> removed (capacity 0 -> 16) | incremental => 0 -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | H: 100, O: 0 -> removed (capacity 0 -> 16) | full => 0 -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | H: 100, O: 0 -> removed (capacity 0 -> 16) | incremental => 0 -> 16 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+NotFetched@7 | H: 100, O: 0 -> removed (capacity 0 -> 16) | full => 0 -> 16 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+Fetched@5 | H: 100, O: 0 -> removed (capacity 0 -> 16) | incremental => 0 -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+Fetched@5 | H: 100, O: 0 -> removed (capacity 0 -> 16) | full => 0 -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+ParsingFailed@3 | H: 100, O: 0 -> removed (capacity 0 -> 16) | incremental => 0 -> 16 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+ParsingFailed@3 | H: 100, O: 0 -> removed (capacity 0 -> 16) | full => 0 -> 16 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+NotFetched@0 | H: 100, O: 100 -> removed (capacity 40 -> 16) | incremental => 40 -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | H: 100, O: 100 -> removed (capacity 40 -> 16) | full => 40 -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | H: 100, O: 100 -> removed (capacity 40 -> 16) | incremental => 40 -> 16 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | H: 100, O: 100 -> removed (capacity 40 -> 16) | full => 40 -> 16 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | H: 100, O: 100 -> removed (capacity 40 -> 16) | incremental => 40 -> 16 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | H: 100, O: 100 -> removed (capacity 40 -> 16) | full => 40 -> 16 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | H: 100, O: 100 -> removed (capacity 40 -> 16) | incremental => 40 -> 16 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | H: 100, O: 100 -> removed (capacity 40 -> 16) | full => 40 -> 16 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O: none, H: none -> 100 (capacity none -> 16) | incremental => none -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: none, H: none -> 100 (capacity none -> 16) | full => none -> 16 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: none, H: none -> 100 (capacity none -> 16) | incremental => none -> 16 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+NotFetched@7 | O: none, H: none -> 100 (capacity none -> 16) | full => none -> 16 | fetchState=NotFetched rawEdition=6 nextEditionToFetch=6
+Fetched@5 | O: none, H: none -> 100 (capacity none -> 16) | incremental => none -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+Fetched@5 | O: none, H: none -> 100 (capacity none -> 16) | full => none -> 16 | fetchState=NotFetched rawEdition=5 nextEditionToFetch=5
+ParsingFailed@3 | O: none, H: none -> 100 (capacity none -> 16) | incremental => none -> 16 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+ParsingFailed@3 | O: none, H: none -> 100 (capacity none -> 16) | full => none -> 16 | fetchState=NotFetched rawEdition=2 nextEditionToFetch=2
+NotFetched@0 | O: 0, H: none -> 100 (capacity stays 0) | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O: 0, H: none -> 100 (capacity stays 0) | full => 0 -> 0 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O: 0, H: none -> 100 (capacity stays 0) | incremental => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O: 0, H: none -> 100 (capacity stays 0) | full => 0 -> 0 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O: 0, H: none -> 100 (capacity stays 0) | incremental => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O: 0, H: none -> 100 (capacity stays 0) | full => 0 -> 0 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O: 0, H: none -> 100 (capacity stays 0) | incremental => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O: 0, H: none -> 100 (capacity stays 0) | full => 0 -> 0 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+NotFetched@0 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@0 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | full => 0 -> 40 | fetchState=NotFetched rawEdition=0 nextEditionToFetch=0
+NotFetched@7 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | incremental => 0 -> 40 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+NotFetched@7 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | full => 0 -> 40 | fetchState=NotFetched rawEdition=7 nextEditionToFetch=7
+Fetched@5 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | incremental => 0 -> 40 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+Fetched@5 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | full => 0 -> 40 | fetchState=Fetched rawEdition=5 nextEditionToFetch=6
+ParsingFailed@3 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | incremental => 0 -> 40 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4
+ParsingFailed@3 | O2: 100, O: 0 -> 100 (capacity in O's tree 0 -> 40) | full => 0 -> 40 | fetchState=ParsingFailed rawEdition=3 nextEditionToFetch=4

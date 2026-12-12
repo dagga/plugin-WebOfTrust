@@ -27,6 +27,7 @@ import com.db4o.ext.ExtObjectSet;
 import com.db4o.ext.ObjectInfo;
 import com.db4o.query.Query;
 
+import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;
@@ -125,6 +126,14 @@ public abstract class Persistent implements Serializable {
 	 *         Persistent.checkedRollback(...);
 	 *     }
 	 * }}
+	 * 
+	 * NOTICE:  
+	 * Implementations of functions which have this annotation **must not** commit the transaction.  
+	 * They are allowed to rollback the transaction as long as they do throw an exception as
+	 * part of that, e.g. using {@link Persistent#checkedRollbackAndThrow(ExtObjectContainer,
+	 * Object, RuntimeException)}, although only throwing is the recommended approach.  
+	 * These requirements ensure the functions don't wrongly commit/rollback only parts of the
+	 * externally managed transaction which would break consistency of the database.
 	 * 
 	 * NOTICE: This annotation was only recently introduced to prepare replacing the "WithoutCommit"
 	 * suffix on many functions with it. Many functions will still have the suffix instead of
@@ -452,6 +461,12 @@ public abstract class Persistent implements Serializable {
 	 * } 
 	 */
 	protected void storeWithoutCommit() {
+		// TODO: Code quality: Use activateFully() and get rid of the depth parameter of the 
+		// function we call here, or at least make it private:
+		// The existence of the depth-consuming function makes child classes likely to use the
+		// depth consuming function instead of this one, and that makes them duplicate the depth
+		// constant in their code base; i.e. they have to not only specify it at their
+		// activateFully() override, but also at their storeWithoutCommit().
 		storeWithoutCommit(1);
 	}
 	
@@ -484,6 +499,12 @@ public abstract class Persistent implements Serializable {
 	 * } 
 	 */
 	protected void deleteWithoutCommit() {
+		// TODO: Code quality: Use activateFully() and get rid of the depth parameter of the 
+		// function we call here, or at least make it private:
+		// The existence of the depth-consuming function makes child classes likely to use the
+		// depth consuming function instead of this one, and that makes them duplicate the depth
+		// constant in their code base; i.e. they have to not only specify it at their
+		// activateFully() override, but also at their deleteWithoutCommit().
 		deleteWithoutCommit(1);
 	}
 	
@@ -527,8 +548,18 @@ public abstract class Persistent implements Serializable {
 	}
 	
 	/**
-	 * ATTENTION: Only use this in clone():
-	 * For debugging purposes, the creation Date shall tell clearly when this object was created, it should never change.
+	 * ATTENTION: Only use this in {@link #clone()},
+	 * {@link WebOfTrust#restoreOwnIdentity(FreenetURI)} and
+	 * {@link WebOfTrust#deleteOwnIdentity(String)}:
+	 * For debugging purposes, the creation Date shall tell clearly when this object was created, it
+	 * should never change if possible.
+	 * (The exceptions like {@link #clone()} are allowed to keep the creation date making sense when
+	 * copying objects of subclasses which contain other dates such as last modification date:
+	 * The creation date shouldn't be after the other dates of an object as that wouldn't make any
+	 * sense, so it is sometimes necessary to preserve it when cloning / copying subclasses.)
+	 * 
+	 * TODO: Code quality: Rename to forceSetCreationDate() to match WoT's naming convention for
+	 * dangerous setters.
 	 */
 	protected void setCreationDate(final Date creationDate) {
 		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
@@ -888,6 +919,43 @@ public abstract class Persistent implements Serializable {
 		}
 	}
 	
+	/**
+	 * Integrity test of the objects which {@link #deserialize(WebOfTrustInterface, byte[])}
+	 * returns, to check whether serialization works properly.
+	 *
+	 * The default implementation is {@link #startupDatabaseIntegrityTest()}. Classes must override
+	 * it to not check the invariants between this object and other objects which that function
+	 * checks for objects in the database:
+	 * The serialized objects are snapshots, typically the old and new versions of a changed object
+	 * which the {@link SubscriptionManager} stores in its Notifications. They are taken in the
+	 * middle of a transaction, where such invariants don't have to hold yet. Also, a snapshot of
+	 * the old version of an object references clones of the current versions of the other objects,
+	 * see e.g. {@link Trust#clone()}.
+	 * For example {@link XMLTransformer#importIdentity(freenet.keys.FreenetURI,
+	 * java.io.InputStream)} marks the new edition of an Identity as fetched before updating its
+	 * given {@link Trust}s, so the old version of such a Trust has the previous
+	 * {@link Trust#getTrusterEdition()} but references a truster which is fetched at the new
+	 * edition. */
+	protected void serializedSnapshotIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest();
+	}
+
+	/**
+	 * A version of {@link #serializedSnapshotIntegrityTest()} which is suitable for use in
+	 * assert() statements.
+	 *
+	 * @return True if {@link #serializedSnapshotIntegrityTest()} did not throw, false if it threw
+	 *     an Exception. */
+	final boolean serializedSnapshotIntegrityTestBoolean() {
+		try {
+			serializedSnapshotIntegrityTest();
+			return true;
+		} catch(Exception e) {
+			Logger.error(this, "serializedSnapshotIntegrityTest() failed", e);
+			return false;
+		}
+	}
+
 	/** Inverse function of {@link #serialize()}. */
 	static final Persistent deserialize(final WebOfTrustInterface wot, final byte[] data) {
 		ByteArrayInputStream bis = null;
@@ -898,7 +966,7 @@ public abstract class Persistent implements Serializable {
 			ois = new ObjectInputStream(bis);
 			final Persistent deserialized = (Persistent)ois.readObject();
 			deserialized.initializeTransient(wot);
-			assert(deserialized.startupDatabaseIntegrityTestBoolean());
+			assert(deserialized.serializedSnapshotIntegrityTestBoolean());
 			return deserialized;
 		} catch(IOException e) {
 			throw new RuntimeException(e);

@@ -4,6 +4,7 @@
 package plugins.WebOfTrust;
 
 import static java.lang.Thread.sleep;
+import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.junit.Assert.*;
 
 import java.net.MalformedURLException;
@@ -78,17 +79,44 @@ public final class IdentityFetcherTest extends AbstractMultiNodeTest {
 			insertedIdentity = insertingWoT.createOwnIdentity("i1", true, null).clone();
 			trustingIdentity = fetchingWoT.createOwnIdentity("i2", true, null).clone();
 			
-			fetchingWoT.addIdentity(insertedIdentity.getRequestURI().toString());
-			// The Identity has to receive a Trust, otherwise it won't be eligible for download.
-			fetchingWoT.setTrust(trustingIdentity.getID(), insertedIdentity.getID(), (byte)100, "");
-			
 			// Disable upload of puzzles to reduce load and thus speed things up.
 			// TODO: Code quality: Benchmark whether this actually helps enough to justify having
 			// unrelated code here.
 			insertingWoT.setPublishIntroductionPuzzles(insertedIdentity.getID(), false);
 			fetchingWoT.setPublishIntroductionPuzzles(trustingIdentity.getID(), false);
+		}}
+		
+		// Automatically scheduled for execution on a Thread by createOwnIdentity().
+		/* insertingWoT.getIdentityInserter().iterate(); */
+		
+		// Wait for the insert before fetchingWoT learns about the Identity: Its
+		// IdentityDownloaderFast subscribes to the USK of a directly trusted Identity at once.
+		// If that happens before the first edition exists, fred's USK polling of the not yet
+		// existing edition backs off, sometimes for longer than an hour, and the RecentlyFailed
+		// table of the nodes can additionally delay the insert by 5 minutes. The test then waited
+		// without bound. That this delay is a concern for users too is tracked by the benchmarks
+		// on real nodes; this test is about inserting and fetching.
+		System.out.println("IdentityFetcherTest: Waiting for Identity to be inserted...");
+		StopWatch insertTime = new StopWatch();
+		long deadline = System.currentTimeMillis() + MINUTES.toMillis(10);
+		while(true) {
+			synchronized(insertingWoT) {
+				OwnIdentity i = insertingWoT.getOwnIdentityByID(insertedIdentity.getID());
+				if(i.getLastInsertDate().after(new Date(0)))
+					break;
+			} // Must not keep the lock while sleeping to allow WoT's threads to acquire it!
+			assertTrue("Timeout waiting for the insert", System.currentTimeMillis() < deadline);
+			sleep(1000);
+		}
+		System.out.println("IdentityFetcherTest: Identity inserted! Time: " + insertTime);
+		
+		synchronized(insertingWoT) {
+		synchronized(fetchingWoT) {
+			fetchingWoT.addIdentity(insertedIdentity.getRequestURI().toString());
+			// The Identity has to receive a Trust, otherwise it won't be eligible for download.
+			fetchingWoT.setTrust(trustingIdentity.getID(), insertedIdentity.getID(), (byte)100, "");
 			
-			// This will be equals after the identity was inserted & fetched.
+			// This will be equals after the identity was fetched.
 			// (Checking equals() of the whole Identity wouldn't make sense here because comparing
 			// an OwnIdentity against a non-own Identity will always return false, so only check
 			// the nickname!)
@@ -97,45 +125,21 @@ public final class IdentityFetcherTest extends AbstractMultiNodeTest {
 				 fetchingWoT.getIdentityByID(insertedIdentity.getID()).getNickname());
 		}}
 		
-		// Automatically scheduled for execution on a Thread by createOwnIdentity().
-		/* insertingWoT.getIdentityInserter().iterate(); */
-		
 		// Automatically scheduled for execution by setTrust()'s callees.
 		/* fetchingWoT.getIdentityFetcher().run(); */
 		
-		System.out.println("IdentityFetcherTest: Waiting for Identity to be inserted/fetched...");
-		StopWatch insertTime = new StopWatch();
+		System.out.println("IdentityFetcherTest: Waiting for Identity to be fetched...");
 		StopWatch fetchTime = new StopWatch();
-		boolean inserted = false;
-		boolean fetched = false;
-		do {
-			// Check whether Identity was inserted and print the time it took to insert it.
-			// Notice: We intentionally don't wait for this in a separate loop before waiting for it
-			// to be fetched: Due to redundancy the amount of data to insert is larger than what
-			// has to be fetched, so fred's "insert finished!" callbacks can happen AFTER the remote
-			// node's "fetch finished!" callbacks have already happend.
-			if(!inserted) {
-				synchronized(insertingWoT) {
-					OwnIdentity i = insertingWoT.getOwnIdentityByID(insertedIdentity.getID());
-					
-					if(i.getLastInsertDate().after(new Date(0))) {
-						inserted = true;
-						System.out.println(
-							"IdentityFetcherTest: Identity inserted! Time: " + insertTime);
-					}
-				}
-			}
-			
+		deadline = System.currentTimeMillis() + MINUTES.toMillis(10);
+		while(true) {
 			synchronized(fetchingWoT) {
 				Identity remoteView = fetchingWoT.getIdentityByID(insertedIdentity.getID());
-				
 				if(remoteView.getCurrentEditionFetchState() == FetchState.Fetched)
-					fetched = true;
+					break;
 			} // Must not keep the lock while sleeping to allow WoT's threads to acquire it!
-			
-			if(!fetched)
-				sleep(1000);
-		} while(!fetched);
+			assertTrue("Timeout waiting for the fetch", System.currentTimeMillis() < deadline);
+			sleep(1000);
+		}
 		System.out.println("IdentityFetcherTest: Identity fetched! Time: " + fetchTime);
 		printNodeStatistics();
 		

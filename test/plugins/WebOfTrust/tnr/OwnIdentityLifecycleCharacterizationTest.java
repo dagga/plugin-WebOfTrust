@@ -29,7 +29,8 @@ import plugins.WebOfTrust.introduction.captcha.CaptchaFactory1;
  * {@link LifecycleTranscript} for the format. The dates are pinned as relations to the dates
  * before the step ("unchanged", "new", "epoch", ...) so the files are deterministic.
  * The behavior of the IdentityFetcher rewrite branch differs on purpose, see
- * test/fixtures/lifecycle/EXPECTED-DIFFERENCES-rewrite.md. */
+ * test/fixtures/lifecycle/EXPECTED-DIFFERENCES-rewrite.md; it is pinned in the *.rewrite.txt
+ * files there. */
 public final class OwnIdentityLifecycleCharacterizationTest extends AbstractJUnit4BaseTest {
 
 	private WebOfTrust mWoT;
@@ -119,9 +120,9 @@ public final class OwnIdentityLifecycleCharacterizationTest extends AbstractJUni
 				factory.generatePuzzle(mWoT.getIntroductionPuzzleStore(), o);
 				factory.generatePuzzle(mWoT.getIntroductionPuzzleStore(), o);
 			}});
-		// CURRENT BEHAVIOUR, looks like a bug (Mantis 6466): The replacement Identity gets new
-		// added / lastChanged dates, the Trusts and Scores are re-created with new dates, and the
-		// edition hint 7 received from S is lost (becomes the edition 5).
+		// The Trusts and Scores are re-created with new dates.
+		// On "next" (Mantis 6466) the replacement Identity also gets new added / lastChanged
+		// dates and the edition hint 7 received from S is lost (becomes the edition 5).
 		mTranscript.step("deleteOwnIdentity(O)", new LifecycleTranscript.Step() {
 			@Override public void run() throws Exception {
 				mWoT.deleteOwnIdentity(mIdO);
@@ -286,8 +287,8 @@ public final class OwnIdentityLifecycleCharacterizationTest extends AbstractJUni
 				mWoT.createOwnIdentity(new FreenetURI(Keys.INSERT_O), "O", true, "TNR");
 				mWoT.createOwnIdentity(new FreenetURI(Keys.INSERT_A), "A", true, "TNR");
 			}});
-		// CURRENT BEHAVIOUR, looks like a bug (Mantis 6475): Trusting an OwnIdentity makes the
-		// Score computation call markForRefetch() upon it, which logs an error.
+		// On "next" (Mantis 6475) trusting an OwnIdentity makes the Score computation call
+		// markForRefetch() upon it, which logs an error. The rewrite doesn't.
 		mTranscript.step("O -> A 100", new LifecycleTranscript.Step() {
 			@Override public void run() throws Exception {
 				mWoT.setTrust(mIdO, mIdA, (byte)100, "O likes A");

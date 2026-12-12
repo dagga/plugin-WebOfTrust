@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.util.concurrent.TimeUnit.HOURS;
+
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -10,6 +12,8 @@ import java.net.MalformedURLException;
 import java.util.Date;
 
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
@@ -47,13 +51,39 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 	/**
 	 * Creates a new OwnIdentity with the given parameters.
 	 * 
-	 * @param insertURI A {@link FreenetURI} used to insert this OwnIdentity in Freenet
-	 * @param nickName The nickName of this OwnIdentity
-	 * @param publishTrustList Whether this OwnIdentity publishes its trustList or not 
-	 * @throws InvalidParameterException If a given parameter is invalid
-	 * @throws MalformedURLException If insertURI isn't a valid insert URI.
+	 * @param insertURI A {@link FreenetURI} used to insert this OwnIdentity in Freenet.  
+	 *    **NOTICE:** The edition of it is NOT used to initialize the edition of this Identity!  
+	 *    It will always be initialized to 0.  
+	 *    You must manually take care of:
+	 *    - using {@link #restoreEdition(long, Date)} if a pre-existing OwnIdentity is being
+	 *      restored from the network and it can be guaranteed that the edition exists, e.g. if it
+	 *      has been downloaded previously or provided by the user.  
+	 *      Pass edition 0 to restoreEdition() if you don't know for sure which edition is
+	 *      guaranteed to exist.  
+	 *      FIXME: Copy/move this documentation to the function.
+	 *    - notifying the {@link IdentityDownloaderController} about the restored edition via
+	 *      {@link IdentityDownloaderController#storePostRestoreOwnIdentityCommand(OwnIdentity)}.
+	 *    
+	 *    The reason for initializing to 0 is security: It prevents remote peers from maliciously
+	 *    causing an Identity to never be downloaded by publishing a very high, non-existent edition
+	 *    in their trust list.  
+	 *    Yes, OwnIdentitys technically cannot be created by receiving a remote Trust value, but
+	 *    only by user action instead. But the user can use
+	 *    {@link WebOfTrust#restoreOwnIdentity(FreenetURI)} which *will* typically run into
+	 *    pre-existing non-own versions of the Identity in the database which we've obtained
+	 *    from the network. And it *will* re-use their URI's edition as a hint, so it might
+	 *    be wrongly passed to this constructor and therefore the constructor must be safe against
+	 *    that mistake.
+	 *    
+	 *    TODO: Code quality: Throw {@link IllegalArgumentException} when edition is non-zero so
+	 *    we're guarded against callers having wrong assumptions by code, not merely documentation.
+	 * @param nickName Can be null if not known yet, i.e. when restoring an OwnIdentity from the
+	 *     network.
+	 * @throws MalformedURLException If insertURI isn't a valid insert URI or a request URI instead of an insert URI.
 	 */
-	public OwnIdentity (WebOfTrustInterface myWoT, FreenetURI insertURI, String nickName, boolean publishTrustList) throws InvalidParameterException, MalformedURLException {	
+	public OwnIdentity(WebOfTrustInterface myWoT, FreenetURI insertURI, String nickName,
+			boolean publishTrustList) throws InvalidParameterException, MalformedURLException {
+		
 		super(myWoT,
 				// If we don't set a document name, we will get "java.net.MalformedURLException: SSK URIs must have a document name (to avoid ambiguity)"
 				// when calling  FreenetURI.deriveRequestURIFromInsertURI().
@@ -74,6 +104,10 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 
         // We need this.getEdition() but initializeTransient() was not called yet so it won't work.
         // So instead, we manually obtain the edition from the request URI.
+        // TODO: Code quality: super() does call initializeTransient(), it ought to work? Check the
+        // git history if it was added after the above comment - if it was added before then there
+        // is maybe another issue involved, e.g. some things passing myWoT == null to this
+        // constructor.
         final FreenetURI requestURI;
         try {
             requestURI = new FreenetURI(mRequestURIString);
@@ -81,6 +115,12 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
             // Should not happen: Class Identity shouldn't store an invalid mRequestURIString
             throw new RuntimeException(e);
         }
+        // Ensure the edition of the insert URI is the same as the one of the request URI which is
+        // stored in the parent class.
+        // Technically we could just set it to 0 because the parent constructor will always set the
+        // request URI's edition to 0 (see their and our JavaDoc) - but to be more robust against
+        // future changes it is better to blindly copy the edition without assumptions about its
+        // value.
         normalizedInsertURI = normalizedInsertURI.setSuggestedEdition(requestURI.getEdition());
         mInsertURIString = normalizedInsertURI.toString();
 
@@ -90,24 +130,25 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		// actually insert the identity. It won't insert it if the current edition is not marked as fetched to prevent inserts when restoring an
 		// own identity.
 		mCurrentEditionFetchState = FetchState.Fetched;
+		// Don't keep it at the default "new Date(0)", that would indicate a FetchState of
+		// NotFetched and thus wouldn't match the fact that we just set it to Fetched.
+		mLastFetchedDate = (Date)mCreationDate.clone(); // Clone it because date is mutable
 		
 		// Don't check for mNickname == null to allow restoring of own identities
 	}
-	
-	/**
-	 * Creates a new OwnIdentity with the given parameters.
-	 * insertURI and requestURI are converted from String to {@link FreenetURI}
-	 * 
-	 * @param insertURI A String representing the key needed to insert this OwnIdentity in Freenet
-	 * @param nickName The nickName of this OwnIdentity
-	 * @param publishTrustList Whether this OwnIdentity publishes its trustList or not 
-	 * @throws InvalidParameterException If a given parameter is invalid
-	 * @throws MalformedURLException If insertURI is not a valid FreenetURI or a request URI instead of an insert URI.
-	 */
+
+	/** Copy constructor for {@link #clone()}, see {@link Identity#Identity(Identity)}. */
+	private OwnIdentity(OwnIdentity original) {
+		super(original);
+		mInsertURIString = original.mInsertURIString;
+		mLastInsertDate = (Date)original.mLastInsertDate.clone(); // Date is mutable
+	}
+
+	/** @see #OwnIdentity(WebOfTrustInterface, FreenetURI, String, boolean) */
 	public OwnIdentity(WebOfTrustInterface myWoT, String insertURI, String nickName, boolean publishTrustList) throws InvalidParameterException, MalformedURLException {
 		this(myWoT, new FreenetURI(insertURI), nickName, publishTrustList);
 	}
-	
+
 	/**
 	 * NOTICE: When changing this function, please also take care of {@link WebOfTrust.restoreOwnIdentity()}
 	 * 
@@ -150,7 +191,7 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		// delays for unimportant reasons.
 		
 		return (getLastChangeDate().after(getLastInsertDate()) ||
-				(CurrentTimeUTC.getInMillis() - getLastInsertDate().getTime()) > IdentityInserter.MAX_UNCHANGED_TINE_BEFORE_REINSERT); 
+				(CurrentTimeUTC.getInMillis() - getLastInsertDate().getTime()) > IdentityInserter.MAX_UNCHANGED_TIME_BEFORE_REINSERT); 
 	}
 
 	/**
@@ -185,35 +226,25 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 			throw new MalformedURLException("Invalid identity insert URI: " + e + ", URI was: " + uri.toString());
 		}
 	}
-	
-	
-	@Override
-	protected final void setEdition(long edition) throws InvalidParameterException {
-		super.setEdition(edition);
+
+	@Override protected final void onFetched(long edition, boolean parsingSucceeded, Date when) {
+		// Will throw for us if the edition is invalid, so we don't check it here.
+		super.onFetched(edition, parsingSucceeded, when);
 		
+		// String is a db4o primitive type so 1 is enough and we don't have to delete the old one.
 		checkedActivate(1);
-        // Enums are a db4o primitive type, and thus automatically deleted. This also applies
-        // to the String mInsertURIString which we set in the following code.
-        /* checkedDelete(mCurrentEditionFetchState); */
-        mCurrentEditionFetchState = FetchState.Fetched;
-
-        final FreenetURI insertURI = getInsertURI();
-        final long oldEdition = insertURI.getEdition();
-
-        assert !(edition < oldEdition)
-            : "super.setEdition() should have thrown when trying to decrease the edition";
-
-        if (edition > oldEdition) {
-            mInsertURIString = insertURI.setSuggestedEdition(edition).toString();
-            updated();
-        }
+		mInsertURIString = getInsertURI().setSuggestedEdition(edition).toString();
 	}
-	
+
 	/**
 	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example when writing an FCP parser.
 	 * It won't guarantee semantic integrity of the identity object, for example it allows lowering of the edition and doesn't correct the FetchState.
-	 * Instead, use {@link #setEdition(long)} whenever possible.
-	 */
+	 * Instead, when possible use one of:
+	 * - {@link #onInserted(long)}
+	 * - {@link #restoreEdition(long, Date)} 
+	 * - {@link #onFetchedAndParsedSuccessfully(long)}
+	 * - {@link #onFetchedAndParsingFailed(long)}
+	 * - {@link #onFetched(long, boolean, Date)}. */
 	@Override
 	public void forceSetEdition(final long newEdition) {
 		super.forceSetEdition(newEdition);
@@ -248,21 +279,47 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 	
 	/**
 	 * Sets the edition to the given edition and marks it for re-fetching. Used for restoring own identities.
+	 * 
+	 * ATTENTION: Does NOT call {@link #setCreationDate(Date)} and
+	 * {@link #forceSetLastChangeDate(Date)}, you have to do that on your own!
+	 *
 	 * @param fetchedDate The date when the given edition was fetched. Null if it was not fetched yet.
 	 */
-	protected final void restoreEdition(long edition, Date fetchedDate) throws InvalidParameterException {
-		setEdition(edition);
+	protected final void restoreEdition(long edition, Date fetchedDate) {
 		checkedActivate(1);
+		
+		forceSetEdition(edition);
+		
 		mCurrentEditionFetchState = FetchState.NotFetched;
 		
 		// checkedDelete(mLastFetchedDate); /* Not stored because db4o considers it as a primitive */
 		mLastFetchedDate = fetchedDate != null ? (Date)fetchedDate.clone() : new Date(0);	// Clone it because date is mutable
 		
-		// This is not really necessary because needsInsert() returns false if mCurrentEditionFetchState == NotFetched
-		// However, we still do it because the user might have specified URIs with old edition numbers: Then the IdentityInserter would
-		// start insertion the old trust lists immediately after the first one was fetched. With the last insert date being set to current
-		// time, this is less likely to happen because the identity inserter has a minimal delay between last insert and next insert.
-		updateLastInsertDate();
+		// Make sure we do not re-insert the empty version of this OwnIdentity before the
+		// restoring procedure has downloaded anything.
+		// Technically this is not really necessary because needsInsert() returns false if
+		// mCurrentEditionFetchState == NotFetched, which we did just set and will stay like that
+		// until we downloaded something.
+		// However, we still do it anyway because the user might have wrongly told us a very old
+		// edition number: If we fetch a too old edition as first step of restoring, then the
+		// mCurrentEditionFetchState would be changed to Fetched, which means that the edition would
+		// become eligible for inserting.
+		// The IdentityInserter would then upload it to the highest USK slot, causing restoring to
+		// result in the OwnIdentity being overwritten with very old data completely.
+		// To prevent this, we set mLastInsertDate to current time, which prevents the
+		// IdentityInserter from uploading a new edition for a while.
+		// This hopefully gives the restoring code time to acquire a second, newer edition.
+		// TODO: Code quality: Enforce this more strictly. This will become possible once we not
+		// only keep track of a mLastInsertDate, but also of a "mNextInsertDate". Then set the next
+		// insert date to CurrentTimeUTC.get() + some TimeUnit.DAYS. Though it probably wouldn't be
+		// sufficient to merely have mNextInsertDate as that may then be decreased by the user
+		// doing a modification in the UI. The proper approach would probably be to separately
+		// track a mMinNextInsertDate and mMaxNextInsertDate. mMaxNextInsertDate would be
+		// decreased by unimportant stuff such as changes of getProperties() or insignificant Trust
+		// changes (+3 -> +4). mMinNextInsertDate would be what this function sets and it could
+		// only be decreased by important changes such as new negative Trust values.
+		// Also see https://bugs.freenetproject.org/view.php?id=5374
+		mLastInsertDate = CurrentTimeUTC.get();
 	}
 
 	/**
@@ -272,16 +329,121 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
 		return (Date)mLastInsertDate.clone();	// Clone it because date is mutable
 	}
-	
+
 	/**
-	 * Sets the last insertion date of this OwnIdentity to current time in UTC.
-	 */
-	protected final void updateLastInsertDate() {
+	 * ATTENTION: For unit tests only, see
+	 * {@link IdentityInserter#insertNowForUnitTests(String)}.
+	 * 
+	 * Pretends that the last insert happened longer than
+	 * {@link IdentityInserter#MAX_UNCHANGED_TIME_BEFORE_REINSERT} ago, which makes
+	 * {@link #needsInsert()} true and the delays of the IdentityInserter expired.
+	 * 
+	 * @throws IllegalStateException If this was not inserted yet: Then the first insert is not
+	 *     delayed anyway, and pretending it happened would make {@link #getNextEditionToInsert()}
+	 *     skip the first edition. */
+	final void makeInsertDueForUnitTests() {
+		if(!getLastInsertDate().after(new Date(0)))
+			throw new IllegalStateException("Not inserted yet: " + this);
+		
+		// checkedDelete(mLastInsertDate); /* Not stored because db4o considers it as a primitive */
+		mLastInsertDate = new Date(CurrentTimeUTC.getInMillis()
+			- IdentityInserter.MAX_UNCHANGED_TIME_BEFORE_REINSERT - HOURS.toMillis(1));
+	}
+
+	/**
+	 * Returns the next edition which the {@link IdentityInserter} should upload.
+	 * 
+	 * @throws IllegalStateException
+	 *     If no edition should be inserted according to {@link #needsInsert()} or
+	 *     {@link #isRestoreInProgress()}, or if the maximum edition has been reached. */
+	public final long getNextEditionToInsert() {
+		if(!needsInsert()) {
+			throw new IllegalStateException(
+				"The next edition to insert cannot be computed if needsInsert() is false!");
+		}
+		
+		// While restoring isn't finished we don't know what the last edition was so it is crucial
+		// we don't insert before. This is implicitly checked by needsInsert() above, but let's keep
+		// an assert here as insurance against someone wrongly removing the needsInsert() check for
+		// reasons such as wanting the actual return value in unit tests.
+		// TODO: Code quality: Move this to a unit test.
+		assert(!isRestoreInProgress());
+		
+		long edition = getRawEdition();
+		
+		if(getLastInsertDate().after(new Date(0))) {
+			++edition;
+			
+			if(edition < 0)
+				throw new IllegalStateException("Maximum edition was inserted already!");
+		}
+		
+		return edition;
+	}
+
+	/**
+	 * Updates the value of {@link #getLastInsertDate()} and calls
+	 * {@link #onFetchedAndParsedSuccessfully(long)}.
+	 * 
+	 * The given edition may already have been fetched: The IdentityDownloaderFast subscribes to
+	 * the USK of every OwnIdentity, so it can fetch and import the inserted edition before fred
+	 * reports the success of the insert. Then only the dates are updated. */
+	protected final void onInserted(long edition) {
 		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
 		// checkedDelete(mLastInsertDate); /* Not stored because db4o considers it as a primitive */
 		mLastInsertDate = CurrentTimeUTC.get();
+		
+		if(edition != 0 && edition == getLastFetchedEdition()
+				&& getCurrentEditionFetchState() == FetchState.Fetched) {
+			// Same dates as onFetched() below would set, see the comment there.
+			mLastFetchedDate = (Date)mLastInsertDate.clone();
+			mLastChangedDate = (Date)mLastInsertDate.clone();
+			return;
+		}
+		
+		// We update the edition, URI, mLastFetchedDate, etc. by just pretending a fetch happened
+		// by calling onFetched().
+		try {
+			if(edition == 0) {
+				// 0 being the first edition to insert is a special case:
+				// The edition will have to be marked as fetched already at creation of this
+				// OwnIdentity (to distinguish from a restore being in progress).
+				// But we want to call onFetched(), and it would throw if the edition was marked as
+				// fetched, so we mark it as not fetched before calling onFetched().
+				assert(getLastFetchedEdition() == 0);
+				assert(mCurrentEditionFetchState == FetchState.Fetched);
+				mCurrentEditionFetchState = FetchState.NotFetched;
+			}
+				
+			// To prevent needsInsert() from wrongly reporting that an insert is due, we must ensure
+			// the mLastChangedDate matches mLastInsertDate by the millisecond.
+			// - thus instead of the regular onFetchedAndParsedSuccessfully() we use the special
+			// onFetched*() version which consumes a Date.
+			// This also ensures that the mLastFetchedDate will be the same as well, which makes
+			// sense because the edition being marked as fetched is a consequence of the insert,
+			// so it should have the same Date as well.
+			onFetched(edition, true, mLastInsertDate);
+		} catch(IllegalStateException e) {
+			Logger.error(this,
+			    "onFetched() failed in onInserted(), likely because we got "
+			  + "an edition newer than the inserted one was fetched already. Is the same "
+			  + "OwnIdentity used by multiple WoT instances? this: " + this, e);
+			
+			// For unit tests
+			assert(false) : e;
+			
+			// We not throw it out because otherwise the next IdentityInserter.insert() would fail
+			// to increments the edition number and try to insert to an already existing URI:
+			// It only increments the edition if getLastInsertDate().after(new Date(0)) - which can
+			// only be the case if we ALWAYS update the last insert date even if this failure
+			// happens. But our update to it would have no effect if we threw this out because it
+			// would cause the whole transaction to be rolled back by the caller.
+			// The race condition of the IdentityDownloader fetching the inserted edition before
+			// the insert finished is handled at the beginning of this function. Reaching this
+			// means a newer edition than the inserted one was fetched, e.g. because the user runs
+			// the same OwnIdentity in multiple WoT instances.
+		}
 	}
-
 
 	/**
 	 * Checks whether two OwnIdentity objects are equal.
@@ -307,13 +469,17 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		return true;
 	}
 	
-	/** @return A String containing everything which {@link #equals(Object)} would compare. */
+	/**
+	 * @return A String containing everything which {@link #equals(Object)} would compare, except
+	 *     for the private key of the insert URI: This is used in log messages, so it must never
+	 *     contain the key. The request URI, which {@link Identity#toString()} contains, is derived
+	 *     from the insert URI, so only the edition of the insert URI is shown. */
 	@Override
 	public final String toString() {
         activateFully(); 
         return "[OwnIdentity: " + super.toString()
-             + "; mInsertURIString: " + mInsertURIString
-             + "; mInsertURI: " + mInsertURI
+             + "; insertEdition: " + getInsertURI().getEdition()
+             + "; mInsertURI (deprecated): " + (mInsertURI != null ? "present" : "null")
              + "]";
 	}
 	
@@ -326,35 +492,18 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 	}
 	
 	/**
-	 * Clones this OwnIdentity. Does <b>not</b> clone the {@link Date} attributes, they are initialized to the current time!
+	 * Clones this OwnIdentity, including the {@link Date} attributes.
+	 * Does not copy the {@link #getVersionID()}, see {@link Identity#Identity(Identity)}.
+	 * 
+	 * It does not derive the request URI from the insert URI again, which the constructor for
+	 * new OwnIdentitys does by public key cryptography: That made clone() expensive, e.g. for
+	 * every Score notification of the SubscriptionManager, which contains a clone of the
+	 * OwnIdentity which gave the Score. TODO: Performance: Check whether classes Trust and Score
+	 * could be improved in the same fashion.
 	 */
 	@Override
 	public final OwnIdentity clone() {
-		try {
-			OwnIdentity clone = new OwnIdentity(mWebOfTrust, getInsertURI(), getNickname(), doesPublishTrustList());
-			
-			activateFully(); // For performance only
-			
-			clone.setEdition(getEdition());
-			clone.setNewEditionHint(getLatestEditionHint());
-			clone.setCreationDate(getCreationDate());
-			clone.mCurrentEditionFetchState = getCurrentEditionFetchState();
-			clone.mLastInsertDate = (Date)mLastInsertDate.clone();	// Clone it because date is mutable
-			clone.mLatestEditionHint = getLatestEditionHint(); // Don't use the setter since it won't lower the current edition hint.
-			clone.setContexts(getContexts());
-			clone.setProperties(getProperties());
-            // Clone it because date is mutable. Set it *after* calling all setters since they would
-            // update it to the current time otherwise.
-            clone.mLastChangedDate = (Date)mLastChangedDate.clone();
-            
-			return clone;
-		} catch(InvalidParameterException e) {
-			throw new RuntimeException(e);
-		} catch (MalformedURLException e) {
-			/* This should never happen since we checked when this object was created */
-			Logger.error(this, "Caugth MalformedURLException in clone()", e);
-			throw new IllegalStateException(e); 
-		}
+		return new OwnIdentity(this);
 	}
 	
 	/**
@@ -465,7 +614,11 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		if(mLastInsertDate == null)
 			throw new NullPointerException("mLastInsertDate==null");
 		
-		if(mLastInsertDate.after(CurrentTimeUTC.get()))
+		// The special value 0 is allowed to signal that the OwnIdentity wasn't inserted yet.
+		if(mLastInsertDate.before(new Date(0))) {
+			throw new IllegalStateException("mLastInsertDate is before new Date(0): "
+				+ mLastInsertDate);
+		} else if(mLastInsertDate.after(CurrentTimeUTC.get()))
 			throw new IllegalStateException("mLastInsertDate is in the future: " + mLastInsertDate);
 	}
 	

@@ -9,6 +9,7 @@ import java.util.TreeMap;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.IdentityID;
+import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
@@ -18,6 +19,8 @@ import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 
 import com.db4o.ObjectSet;
 
@@ -312,17 +315,13 @@ public class KnownIdentitiesPage extends WebPageImpl {
 
 			HTMLNode row=identitiesTable.addChild("tr");
 			
-			// NickName
-			HTMLNode nameLink = row.addChild("td", new String[] {"title", "style"}, new String[] {id.getRequestURI().toString(), "cursor: help;"})
-				.addChild("a", "href", IdentityPage.getURI(mWebInterface, id.getID()).toString());
-			
-			String nickName = id.getNickname();
-			
-			if(nickName != null) {
-				nameLink.addChild("#", nickName + "@" + id.getID().substring(0, 5) + "...");
-			}
-			else
-				nameLink.addChild("span", "class", "alert-error").addChild("#", l10n().getString("KnownIdentitiesPage.KnownIdentities.Table.NicknameNotDownloadedYet"));
+			// Nickname
+			// FIXME: Code quality: Check whether HTML allows us to apply the title/style attributes
+			// to the <a> returned by getLinkWithNickname() so this also works for other users of it
+			// which don't want to embed the <a> in a <td>.
+			row.addChild("td", new String[] {"title", "style"},
+			                   new String[] {id.getRequestURI().toString(), "cursor: help;"})
+			   .addChild(IdentityPage.getLinkWithNickname(mWebInterface, id));
 			
 			// Added date
 			row.addChild("td", CommonWebUtils.formatTimeDelta(currentTime - id.getAddedDate().getTime(), l10n()));
@@ -373,15 +372,42 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			
 			// TODO: Show in advanced mode only once someone finally fixes the "Switch to advanced mode" link on FProxy to work on ALL pages.
 			
-			row.addChild("td", "align", "center", Long.toString(id.getEdition()));
+			long edition = id.getLastFetchedEdition();
+			String editionString = (edition != -1) ? Long.toString(edition) : "";
+			row.addChild("td", "align", "center", editionString);
 			
-			row.addChild("td", "align", "center", Long.toString(id.getLatestEditionHint()));
+			// If no newer edition is announced then show the downloaded one, so the column shows
+			// the newest edition known to exist. Hints are deleted once their edition is fetched,
+			// so a pending hint is always above the downloaded edition.
+			long editionHint = Math.max(getEditionHint(id), edition);
+			row.addChild("td", "align", "center",
+				editionHint >= 0 ? Long.toString(editionHint) : "");
 	    }
         identitiesTable.addChild(getKnownIdentitiesListTableHeader());
         knownIdentitiesBox.addChild(getKnownIdentitiesListPageLinks(page, allIdentities.size()));
         }
 	}
 	
+	/**
+	 * Returns the newest edition of the given {@link Identity} which the trust lists of its
+	 * trusters announce and which was not downloaded yet, or -1 if there is none, for example
+	 * because the Identity is up to date.
+	 * 
+	 * The {@link IdentityDownloaderSlow} keeps these {@link EditionHint}s. The legacy
+	 * {@link Identity#getLatestEditionHint()} is only updated by the legacy
+	 * {@link IdentityFetcher} anymore, so it is only used if that is enabled.
+	 * 
+	 * You must synchronize upon {@link #mWebOfTrust} when using this. */
+	private long getEditionHint(Identity identity) {
+		IdentityDownloaderSlow slow
+			= mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderSlow();
+		
+		if(slow == null) // IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION
+			return identity.getLatestEditionHint();
+		
+		return slow.getHighestEditionHint(identity);
+	}
+
 	private HTMLNode getKnownIdentitiesListTableHeader() {
 		HTMLNode row = new HTMLNode("tr");
 		row.addChild("th", l10n().getString("KnownIdentitiesPage.KnownIdentities.TableHeader.Nickname"));

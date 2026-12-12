@@ -33,8 +33,11 @@ import plugins.WebOfTrust.XMLTransformer;
  * The golden files are canonicalised with {@link XmlSupport#canonicalize(String)}: no
  * indentation, build number masked, trust list sorted.
  *
- * Expected differences on the IdentityFetcher rewrite branch: see
- * test/fixtures/xml/EXPECTED-DIFFERENCES-rewrite.md. */
+ * Differences on the IdentityFetcher rewrite branch: see
+ * test/fixtures/xml/EXPECTED-DIFFERENCES-rewrite.md. Its output of
+ * {@link #testExportOwnIdentity()} is pinned in export-own-identity.rewrite.xml, and must equal
+ * the fixture import/o-exported-by-rewrite.xml which {@link XmlCrossVersionCompatTest} imports
+ * into "next". */
 public final class XmlExportGoldenTest extends AbstractJUnit4BaseTest {
 
 	private WebOfTrust mWoT;
@@ -97,6 +100,9 @@ public final class XmlExportGoldenTest extends AbstractJUnit4BaseTest {
 
 		String canonical = XmlSupport.canonicalize(raw);
 		GoldenFiles.assertMatches("xml/export-own-identity.next.xml", canonical);
+		// XmlCrossVersionCompatTest imports this file into "next" as the export of the rewrite.
+		assertEquals(XmlSupport.canonicalize(
+			XmlSupport.readFixture("import/o-exported-by-rewrite.xml")), canonical);
 	}
 
 	/** publishTrustList == false: no TrustList element at all, even though trusts were given.

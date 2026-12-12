@@ -3,7 +3,7 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -69,18 +69,25 @@ public class IdentityFileQueueTest extends AbstractJUnit4BaseTest {
 		
 		mWebOfTrust = constructEmptyWebOfTrust();
 
-		// Our goal is to populate mIdentityFiles1/2 with this many files for each OwnIdentity.
-		final int identityFileCount = 50;
-		
 		// Now we generate a random Identity/Trust/Score graph.
 		// We need a full copy of the trust graph as IdentityFiles. Exporting IdentityFiles is only
 		// possible for OwnIdentity, not for regular Identity, so we only generate OwnIdentitys.
-		final int ownIdentityCount = 5;
-		// A complete graph would be (identity count)² Trust values.
-		// An Identity cannot trust itself, and addRandomTrustValues() runs into an infinite loop
-		// if the graph is full, so we need to lower this significantly.
-		final int newTrustsPerFile
-			= (ownIdentityCount*ownIdentityCount) / (identityFileCount*2);
+		final int ownIdentityCount = 10;
+		
+		final int newTrustsPerFile = 3;
+		
+		// Our goal is to populate mIdentityFiles1/mIdentityFiles2 with identityFileCount
+		// IdentityFileStreams for each OwnIdentity.
+		// To make the file contents differ, we will call addRandomTrustValues(newTrustsPerFile)
+		// at each iteration of generating the files, so for an amount of identityFileCount times.
+		// But addRandomTrustValues() would run into an infinite loop if we added more trusts than
+		// can possibly exist given the number of identities. So the value of identityFileCount must
+		// be limited by the number of trust values which are allowed to exist:
+		// The upper boundary of possible trust values is (ownIdentityCount*(ownIdentityCount-1))
+		// because each identity can trust each other identity except itself.
+		final int identityFileCount = (ownIdentityCount*(ownIdentityCount-1)) / newTrustsPerFile;
+		assert(identityFileCount >= 30);
+		
 		// Would be used for doRandomChangesToWOT(), but we cannot do that in the current
 		// implementation, see below.
 		/* final int eventCount = 10; */
@@ -115,7 +122,8 @@ public class IdentityFileQueueTest extends AbstractJUnit4BaseTest {
 				// Before creating the file, we increment the edition of the identity to ensure that
 				// the edition deduplication code of IdentityFileDiskQueue doesn't wrongly
 				// deduplicate the newer files with older ones.
-				identity.setEdition(identity.getEdition() + 1);
+				identity.updated(); // Necessary for getNextEditionToInsert() to not throw
+				identity.onInserted(identity.getNextEditionToInsert());
 				identity.storeAndCommit();
 				
 				// testByComparingResultsOfTwoImplementations() will use WebOfTrust.equals() to
@@ -140,6 +148,14 @@ public class IdentityFileQueueTest extends AbstractJUnit4BaseTest {
 				mIdentityFiles2.add(new IdentityFileStream(identity.getRequestURI(), bis2));
 			}
 		}
+		
+		// Paranoid self-tests because an old version of the above code failed to generate Trusts
+		assertTrue(mWebOfTrust.getAllOwnIdentities().size() > 0);
+		assertTrue(mWebOfTrust.getAllTrusts().size() > 0);
+		assertTrue(mWebOfTrust.getAllScores().size() > 0);
+		assertEquals(ownIdentityCount, mWebOfTrust.getAllOwnIdentities().size());
+		assertEquals(newTrustsPerFile * identityFileCount, mWebOfTrust.getAllTrusts().size());
+		assertEquals(ownIdentityCount * ownIdentityCount, mWebOfTrust.getAllScores().size());
 	}
 
 	@Test public void testByComparingResultsOfTwoImplementations()
@@ -151,8 +167,15 @@ public class IdentityFileQueueTest extends AbstractJUnit4BaseTest {
 
 		WebOfTrust wot1 = constructEmptyWebOfTrust();
 		WebOfTrust wot2 = constructEmptyWebOfTrust();
-		
-		assertEquals(wot1, wot2);
+
+		// The final goal of this test is to achieve assertEquals(mWebOfTrust, wot1) and
+		// assertEquals(mWebOfTrust, wot2) just by passing the contents of mWebOfTrust to wot1
+		// and wot2 as IdentityFiles through the different IdentityFileQueue implementations
+		// (or in other words:  by simulating network traffic from mWebOfTrust to wot1/wot2).
+		// Thus let's do a self-test to ensure that the equals case is NOT already met before,
+		// i.e. to validate that setUp() generated a valid *non*-empty mWebOfTrust.
+		assertNotEquals(mWebOfTrust, wot1);
+		assertNotEquals(mWebOfTrust, wot2);
 
 		// Copy the OwnIdentitys from the source WOT to our test WOTs to ensure that trust lists
 		// are being imported.
@@ -160,7 +183,15 @@ public class IdentityFileQueueTest extends AbstractJUnit4BaseTest {
 			wot1.restoreOwnIdentity(ownId.getInsertURI());
 			wot2.restoreOwnIdentity(ownId.getInsertURI());
 		}
-
+		
+		// Similar to the above self-test: Check whether setUp() correctly added more than just
+		// the OwnIdentitys because we had to manually copy them over and they thus cannot serve
+		// as test data.
+		assertNotEquals(mWebOfTrust, wot1);
+		assertNotEquals(mWebOfTrust, wot2);
+		
+		// Actual test follows ...
+		
 		IdentityFileQueue queue1 = new IdentityFileMemoryQueue();
 		IdentityFileQueue queue2 = new IdentityFileDiskQueue(mTempFolder.newFolder());
 		

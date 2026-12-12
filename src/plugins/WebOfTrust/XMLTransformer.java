@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map.Entry;
 import java.util.Random;
 import java.util.TimeZone;
@@ -44,11 +44,15 @@ import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.util.StopWatch;
 
 import com.db4o.ext.ExtObjectContainer;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Base64;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.IllegalBase64Exception;
 import freenet.support.Logger;
 
@@ -95,7 +99,14 @@ public final class XMLTransformer {
 	 * This value has been computed by XMLTransformerTest.testMaximalOwnIdentityXMLSize - that function is able to generate a XML file with all
 	 * data fields (nicknames, comments, etc) maxed out and add identities until it exceeds the maximal XML byte size.
 	 * In other words: If you ever need to re-adjust this value to fit into a new MAX_IDENTITY_XML_BYTE_SIZE, look at XMLTransformerTest.testMaximalOwnIdentityXMLSize.
-	 */
+	 * 
+	 * TODO: Code quality: Other constants which would be useful:
+	 * - AVERAGE_IDENTITY_TRUSTEE_AMOUNT for choosing initial HashSet sizes in various code.
+	 * - MAX_OWNIDENTITY_TRUSTEE_AMOUNT as a finite limit for locally given trusts to speed up Score
+	 *   computation (would require significant changes to the codebase, or at least the UI!).
+	 * They should probably be added to class {@link Configuration} or {@link WebOfTrustInterface}.
+	 * Once you've introduced those constants please search the source code for their names to find
+	 * existing TODOs of where they would be useful. */
 	public static final int MAX_IDENTITY_XML_TRUSTEE_AMOUNT = 512;
 	
 	private final WebOfTrust mWoT;
@@ -160,6 +171,8 @@ public final class XMLTransformer {
 			mSerializer.setOutputProperty(OutputKeys.INDENT, "yes"); // TODO: Disable as soon as bug 0004850 is fixed.
 			mSerializer.setOutputProperty(OutputKeys.STANDALONE, "no");
 			
+			// TODO: Code quality: Move to DateUtil, see its function toStringYYYYMMDD().
+			// Also search codebase for other occurrences of SimpleDateFormat and move them as well.
 			mDateFormat = new SimpleDateFormat("yyyy-MM-dd");
 			mDateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
 		}
@@ -263,7 +276,33 @@ public final class XMLTransformer {
 								"of " + identity + ": Trust value from " + trust.getTruster() + "");
 
 					Element trustElement = xmlDoc.createElement("Trust");
-					trustElement.setAttribute("Identity", trust.getTrustee().getRequestURI().toString());
+					
+					Identity trustee = trust.getTrustee();
+					// The edition we publish is the hint other nodes will use to download the
+					// trustee. It is -1 if we have not fetched the trustee yet, which tells them
+					// that we don't know any edition of it.
+					// Compatibility: The previous version of this code did NOT use
+					// getLastFetchedMaybeValidEdition(), but just getRawEdition() (by using
+					// getRequestURI().toString() for obtaining the URI including the hint).
+					// - Old nodes (build0021 and before) importing -1: FreenetURI accepts a
+					//   negative edition, a new Identity is created with the hint
+					//   max(edition, 0) and Identity.setNewEditionHint() only accepts higher
+					//   hints. So -1 has the same effect as 0 had there, it is harmless.
+					//   XmlCrossVersionCompatTest pins this on branch "next".
+					// - Our importIdentity() ignores negative hints, whereas a 0 would make the
+					//   IdentityDownloaderSlow try to download an edition which may not exist.
+					//   So we do NOT publish max(edition, 0).
+					// - Old nodes publish the raw edition, which is >= 0 and is 0 for identities
+					//   they have never fetched, even if no edition exists yet (nothing blocks
+					//   you from uploading a captcha solution which links an unfetchable USK).
+					//   Hence future code for punishing identities for publishing wrong hints
+					//   must ignore hints of edition 0: They are not a claim that edition 0
+					//   exists. (The academic alternative would be a new XML format version to
+					//   tell old hints apart, which is not worth the effort.)
+					long editionHint = trustee.getLastFetchedMaybeValidEdition();
+					FreenetURI uri = trustee.getRequestURI().setSuggestedEdition(editionHint);
+
+					trustElement.setAttribute("Identity", uri.toString());
 					trustElement.setAttribute("Value", Byte.toString(trust.getValue()));
 					trustElement.setAttribute("Comment", trust.getComment());
 					trustListElement.appendChild(trustElement);
@@ -314,7 +353,7 @@ public final class XMLTransformer {
 			}
 		}
 		
-		Exception parseError = null;
+		Throwable parseError = null;
 		
 		String identityName = null;
 		Boolean identityPublishesTrustList = null;
@@ -326,7 +365,7 @@ public final class XMLTransformer {
 	/**
 	 * @param xmlInputStream An InputStream which must not return more than {@link MAX_IDENTITY_XML_BYTE_SIZE} bytes.
 	 */
-	private ParsedIdentityXML parseIdentityXML(InputStream xmlInputStream) throws IOException {
+	private ParsedIdentityXML parseIdentityXML(InputStream xmlInputStream) {
 		Logger.normal(this, "Parsing identity XML...");
 		
 		final ParsedIdentityXML result = new ParsedIdentityXML();
@@ -374,31 +413,73 @@ public final class XMLTransformer {
 							));
 				}
 			}
-		} catch(Exception e) {
-			result.parseError = e;
+		} catch(Throwable t) {
+			result.parseError = t;
+		} finally {
+			// Close the stream here already instead of expecting the callers to do it so we can
+			// alleviate potential OutOfMemoryErrors which large XML may cause.
+			try {
+				xmlInputStream.close();
+			} catch(Throwable t) {
+				Logger.warning(this, "xmlInputStream.close() failed!", t);
+			}
 		}
 		
 		Logger.normal(this, "Finished parsing identity XML.");
 		
 		return result;
 	}
-	
+
+	/** Measurements of execution time of {@link XMLTransformer#importIdentity(FreenetURI,
+	 *  InputStream)}.
+	 * 
+	 *  These notably do **not** include the time we wait to acquire the necessary database locks:  
+	 *  How long that takes does not measure the efficiency of our code, the locks will be blocked
+	 *  by other subsystems which are beyond our control. */
+	public static final class ImportIdentityStatistics {
+		/** Time it took to parse the XML, without any further processing.
+		 *  Null if parsing failed. */
+		public StopWatch mXMLParsingTime;
+
+		/** Time it took to import the data from the already parsed XML into the WoT database.
+		 *  Null if importing failed. */
+		public StopWatch mImportTime;
+	}
+
 	/**
 	 * Imports a identity XML file into the given web of trust. This includes:
 	 * - The identity itself and its attributes
 	 * - The trust list of the identity, if it has published one in the XML.
 	 * 
+	 * Must obey constraints specified by {@link IdentityFileQueue#poll()} because the
+	 * {@link IdentityFileProcessor} passes data which was returned by that function to this one
+	 * here.
+	 * 
 	 * @param xmlInputStream The input stream containing the XML.
-	 */
-	public void importIdentity(FreenetURI identityURI, InputStream xmlInputStream) {
+	 * @throws OutOfMemoryError To indicate you should stop calling this function for a while. */
+	public ImportIdentityStatistics importIdentity(FreenetURI identityURI,
+			InputStream xmlInputStream) throws OutOfMemoryError {
+		
+		final ImportIdentityStatistics stats = new ImportIdentityStatistics();
+		
 		try { // Catch import problems so we can mark the edition as parsing failed
 		// We first parse the XML without synchronization, then do the synchronized import into the WebOfTrust		
+		stats.mXMLParsingTime = new StopWatch();
 		final ParsedIdentityXML xmlData = parseIdentityXML(xmlInputStream);
+		stats.mXMLParsingTime.stop();
 		
 		synchronized(mWoT) {
 		synchronized(mWoT.getIdentityFetcher()) {
 		synchronized(mSubscriptionManager) {
-			final Identity identity = mWoT.getIdentityByURI(identityURI);
+			stats.mImportTime = new StopWatch();
+			
+			final Identity identity;
+			try {
+				identity = mWoT.getIdentityByURI(identityURI);
+			} catch(UnknownIdentityException e) {
+				throw new RuntimeException(
+					"Downloaded XML for Identity which doesn't exist!? URI: " + identityURI, e);
+			}
 			final Identity oldIdentity = identity.clone(); // For the SubscriptionManager
 			
 			Logger.normal(this, "Importing parsed XML for " + identity);
@@ -418,30 +499,60 @@ public final class XMLTransformer {
                   + "IdentityFetcher has not processed the AbortFetchCommand yet or the "
                   + "file was in the IdentityFileQueue for some time, not importing: "
                   + identity);
-                return;
+                
+                stats.mImportTime = null;
+                return stats;
             }
 			
-			long newEdition = identityURI.getEdition();
-			if(identity.getEdition() > newEdition) {
-				if(logDEBUG) Logger.debug(this, "Fetched an older edition: current == " + identity.getEdition() + "; fetched == " + identityURI.getEdition());
-				return;
-			} else if(identity.getEdition() == newEdition) {
-				if(identity.getCurrentEditionFetchState() == FetchState.Fetched) {
-					if(logDEBUG) Logger.debug(this, "Fetched current edition which is marked as fetched already, not importing: " + identityURI);
-					return;
-				} else if(identity.getCurrentEditionFetchState() == FetchState.ParsingFailed) {
-					Logger.normal(this, "Re-fetched current-edition which was marked as parsing failed: " + identityURI);
+			final long newEdition = identityURI.getEdition();
+			if(newEdition <= identity.getLastFetchedEdition()) {
+				// EDIT: This isn't a bug anymore since we've switched from IdentityFetcher to the
+				// IdentityDownloader* implementations for downloading identities:
+				// Different implementations of IdentityDownloader may concurrently start a download
+				// for the same edition which can cause it to be downloaded twice.
+				// See the "ATTENTION:" comment at IdentityFileQueue.poll() and the comments inside
+				// IdentityDownloaderSlow.onNewEditionImported().
+				// FIXME: Decide what to do about this logging, we shouldn't completely ignore
+				// the issue if it happens too frequently - old editions being downloaded might also
+				// be due to bugs - so just removing the logging may not be a good idea.
+				// On the other hand keeping it also isn't good because the WARNING loglevel does
+				// sound too bad.
+				// Perhaps replace the logging with a counter of how often this happens, visible
+				// on the StatisticsPage?
+				
+				// For own identities it is normal: WoT also downloads the editions which it
+				// inserted itself, see IdentityDownloaderFast. So it is not worth a warning.
+				final String message
+					= "Fetched obsolete edition! Edition: " + newEdition + "; " + identity;
+				if(identity instanceof OwnIdentity)
+					Logger.minor(this, message);
+				else
+					Logger.warning(this, message);
+				stats.mImportTime = null;
+				return stats;
+			}
+			
+			// We throw parse errors AFTER checking the edition number: If this XML was outdated anyway, we don't have to throw.
+			if(xmlData.parseError != null) {
+				String message = "XML parsing failed for " + identityURI;
+				Logger.warning(this, message, xmlData.parseError);
+				
+				if(xmlData.parseError instanceof OutOfMemoryError) {
+					// We have special code for handling OOM at the end of the function so pass it
+					// to that.
+					throw (OutOfMemoryError)xmlData.parseError;
+				} else {
+					// TODO: Code quality: Use a class which can consume the causing exception.
+					// Also applies to further usages of this class in this function.
+					throw new ParseException(message, -1);
 				}
 			}
-				
-			// We throw parse errors AFTER checking the edition number: If this XML was outdated anyway, we don't have to throw.
-			if(xmlData.parseError != null)
-				throw xmlData.parseError;
-				
 			
 			synchronized(Persistent.transactionLock(mDB)) {
+				// Whether we must call abortTrustListImport() or just roll back upon errors.
+				boolean trustListImportInProgress = false;
+				
 				try { // Transaction rollback block
-					identity.setEdition(newEdition); // The identity constructor only takes the edition number as a hint, so we must store it explicitly.
 					boolean didPublishTrustListPreviously = identity.doesPublishTrustList();
 					identity.setPublishTrustList(xmlData.identityPublishesTrustList);
 					
@@ -466,15 +577,41 @@ public final class XMLTransformer {
 					catch(Exception e) {
 						Logger.warning(this, "setProperties() failed", e);
 					}
-				
+					
+					// Must be called before importing Trust values because that will cause calls to
+					// Trust.trusterEditionUpdated() which needs to know the newEdition.
+					identity.onFetchedAndParsedSuccessfully(newEdition);
 					
 					mWoT.beginTrustListImport(); // We delete the old list if !identityPublishesTrustList and it did publish one earlier => we always call this. 
+					trustListImportInProgress = true;
 					
 					if(xmlData.identityPublishesTrustList) {
 						// We import the trust list of an identity if it's score is equal to 0, but we only create new identities or import edition hints
 						// if the score is greater than 0. Solving a captcha therefore only allows you to create one single identity.
 						boolean positiveScore = false;
 						boolean hasCapacity = false;
+						
+						// We need the actual values for constructing EditionHint objects.
+						Integer bestScore = null;
+						Integer bestCapacity = null;
+						
+						try {
+							bestScore = mWoT.getBestScore(identity);
+							// Capacity is stored inside Score objects so if the call before threw
+							// then the following would also throw.
+							// So we don't need a separate try/catch for the following.
+							bestCapacity = mWoT.getBestCapacity(identity);
+						}
+						catch(NotInTrustTreeException e) {
+							throw new RuntimeException(
+								"Impossible: Received NotInTrustTreeException even though Identity "
+								+ "should have a Score because shouldFetchIdentity() == true!", e);
+						}
+						// TODO: Code quality: These cannot be null anymore because we throw in the
+						// above catch() nowadays. So convert them to primitive types and remove all
+						// null checks below.
+						assert(bestScore != null);
+						assert(bestCapacity != null);
 						
 						// TODO: getBestScore/getBestCapacity should always yield a positive result because we store a positive score object for an OwnIdentity
 						// upon creation. The only case where it could not exist might be restoreOwnIdentity() ... check that. If it is created there as well,
@@ -483,36 +620,118 @@ public final class XMLTransformer {
 							// Importing of OwnIdentities is always allowed
 							positiveScore = true;
 							hasCapacity = true;
+							
+							// If these never fail, then the above TODO can be considered as
+							// resolved. Then we can remove the whole special case of this if()
+							// handling OwnIdentities separately: The else{} can remain and will
+							// always do what this special branch used to do.
+							assert(bestScore != null && bestScore > 0) : bestScore;
+							assert(bestCapacity != null && bestCapacity > 0) : bestCapacity;
 						} else {
-							try {
-								positiveScore = mWoT.getBestScore(identity) > 0;
-								hasCapacity = mWoT.getBestCapacity(identity) > 0;
-							}
-							catch(NotInTrustTreeException e) { }
+							if(bestScore != null) {
+								assert(bestCapacity != null);
+								positiveScore = bestScore > 0;
+								hasCapacity = bestCapacity > 0;
+							} else
+								assert(bestCapacity == null);
 						}
 						
-						
-						HashSet<String>	identitiesWithUpdatedEditionHint = null;
-
-						if(positiveScore) {
-							identitiesWithUpdatedEditionHint = new HashSet<String>(xmlData.identityTrustList.size() * 2);
-						}
+						// Key = Identity which the hint is about.
+						// Value = The actual hint
+						// See documentation of class IdentifierHashSet for why we don't use HashMap
+						IdentityHashMap<Identity, Long> editionHints
+							= new IdentityHashMap<>(xmlData.identityTrustList.size() * 2);
 
 						for(final ParsedIdentityXML.TrustListEntry trustListEntry : xmlData.identityTrustList) {
 							final FreenetURI trusteeURI = trustListEntry.mTrusteeURI;
+							final long editionHint = trusteeURI.getEdition();
 							final byte trustValue = trustListEntry.mTrustValue;
 							final String trustComment = trustListEntry.mTrustComment;
 
 							Identity trustee = null;
 							try {
 								trustee = mWoT.getIdentityByURI(trusteeURI);
-								if(positiveScore) {
-									if(trustee.setNewEditionHint(trusteeURI.getEdition())) {
-										identitiesWithUpdatedEditionHint.add(trustee.getID());
-										trustee.storeWithoutCommit();
+								
+								// FIXME: Code quality: Move the whole following logic of deciding
+								// which EditionHints to accept to the implementations of interface
+								// IdentityDownloader.
+								// Move the following comments which explain the logic to
+								// IdentityDownloader, the implementations of it, class EditionHint,
+								// IdentityDownloaderSlow.shouldAcceptHintsOf() and
+								// WebOfTrust.shouldFetchIdentity().
+								// Program logic and its explanation really doesn't belong into this
+								// parsing-focused class.
+								
+								// Here would be the place where we decide whether to accept
+								// the edition hints of the identity or discard them in case it is
+								// not trustworthy enough. But we don't, we accept them all.
+								// This is to guarantee "stability" of Score computation.
+								// Explanation follows:
+								// At first thought, we would decide that we must only accept the
+								// edition hints if bestScore >= 0: The central goal of WoT is to
+								// stop downloading spam, and spam is anything which an identity
+								// with bestScore < 0 links. So the edition hints would be spam as
+								// well then.
+								// But: There are imaginable situations where an identity has a
+								// negative Score just because we downloaded a single malicious
+								// distruster of it before a much larger network of legitimate
+								// trusters of it. It further is possible that the only way for the
+								// wrongly distrusted identity's trusters to be downloaded is if we
+								// use the edition hints it provides for its trusters. So for the
+								// wrongly distrusted identity to be able to become trusted, we must
+								// accept its hints. ("Look, those people trust me, download them!")
+								// In other words: Score computation is supposed to be *stable*.
+								// Stable means that the results of it should be independent of the
+								// order in which Trust values are obtained as input.
+								// To get a stable Score computation in terms of trust value import,
+								// this class imports identities not only if bestScore >= 0
+								// but also if bestCapacity > 0: A bestCapacity > 0 is the
+								// requirement for having one's given Trust values be included in
+								// the computation of score values and hence we must import all
+								// identities with a bestCapacity > 0 to ensure all Trust values
+								// are included which should be, which is what provides stability.
+								// (See WebOfTrust.shouldFetchIdentity() for more details.
+								// See the unit tests with "Stability" in their names in class
+								// WoTTest for examples of orders of import which are susceptible
+								// to instability if we don't do our job properly.)
+								// So we apply the same principle upon edition hints to ensure we
+								// can download all Trust values necessary for stability:
+								// We not only accept hints if bestScore >= 0, but also if
+								// bestCapacity > 0.
+								// In our case, one of bestScore >= 0 and bestCapacity > 0 will be
+								// always true, so we don't have to check them at all:
+								// We already only run his function if
+								//     mWebOfTrust.shouldFetchIdentity(identity) == true
+								// which only happens if:
+								assert(bestScore >= 0 || bestCapacity > 0);
+								
+								// There is one exception to the above large comment:
+								// EditionHint.constructSecure() will refuse hints with the
+								// providing identity having less capacity than MIN_CAPACITY.
+								// This is because such identities won't be eligible to have their
+								// trust votes accepted so we don't need to download their peers
+								// and we should not download them because typically identities
+								// with that low capacity will only have received trust from solving
+								// a captcha. Solving a single captcha must not allow introduction
+								// of more than one identity to couple identity creation to work
+								// - so we mustn't download more than one identity from merely
+								// solving a single captcha.
+								// NOTICE: The score computation algorithm ensures the trustees of
+								// such an identity will only be downloaded if they received
+								// sufficient trust from an identity with higher capacity - but
+								// accepting their hints here would still allow low-trust identities
+								// to waste bandwidth by e.g. publishing lots of fake hints for high
+								// capacity identities. So we don't accept their hints.
+								if(bestCapacity >= EditionHint.MIN_CAPACITY) {
+									if(editionHint >= 0) {
+										Long previous = editionHints.put(trustee, editionHint);
 										
-										// We don't notify clients about this: The edition hint is not very useful to them.
-										// mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(trustee, trustee);
+										assert(previous == null);
+									} else {
+										// A negative hint is valid, it means that the publisher
+										// wasn't able to download the identity yet and thus we
+										// shouldn't instruct the IdentityDownloader to try - which
+										// is why we do not store a hint.
 									}
 								}
 							}
@@ -522,84 +741,219 @@ public final class XMLTransformer {
 										trustee = new Identity(mWoT, trusteeURI, null, false);
 										trustee.storeWithoutCommit();
 										mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(null, trustee);
+										
+										if(bestCapacity >= EditionHint.MIN_CAPACITY
+												&& editionHint >= 0) {
+											
+											Long previous
+												= editionHints.put(trustee, editionHint);
+											assert(previous == null);
+										}
+										
 										Logger.normal(this, "New identity received via trust list: " + identity);
 									} catch(MalformedURLException urlEx) {
 										// Logging the exception does NOT log the actual malformed URL so we do it manually.
-										Logger.warning(this, "Received malformed identity URL: " + trusteeURI, urlEx);
-										throw urlEx;
+										String message = "Received malformed identity URL: " + trusteeURI;
+										Logger.warning(this, message, urlEx);
+										throw new ParseException(message, -1);
+									} catch (InvalidParameterException ipEx) {
+										// This is likely impossible as currently the Identity
+										// constructor only throws this upon an invalid nickname,
+										// but we passed null for the nickname.
+										// TODO: Code quality: Add Identity constructor which
+										// doesn't require a nickname.
+										Logger.error(this, "Creating trustee failed for URI: "
+											+ trusteeURI, ipEx);
+										throw new RuntimeException(ipEx);
 									}
 								}
 							}
 
-							if(trustee != null)
-								mWoT.setTrustWithoutCommit(identity, trustee, trustValue, trustComment); // Also takes care of SubscriptionManager
+							if(trustee != null) {
+								try {
+									// Also takes care of notifying the SubscriptionManager
+									mWoT.setTrustWithoutCommit(
+										identity, trustee, editionHint, trustValue, trustComment);
+								} catch(InvalidParameterException e) {
+									throw new ParseException("Received invalid trust: " + e, -1);
+								}
+							}
 						}
 
 						for(Trust trust : mWoT.getGivenTrustsOfDifferentEdition(identity, identityURI.getEdition())) {
 							mWoT.removeTrustWithoutCommit(trust); // Also takes care of SubscriptionManager
 						}
-
-						IdentityFetcher identityFetcher = mWoT.getIdentityFetcher();
-						if(positiveScore) {
-							for(String id : identitiesWithUpdatedEditionHint)
-								identityFetcher.storeUpdateEditionHintCommandWithoutCommit(id);
-
-							// We do not have to store fetch commands for new identities here, setTrustWithoutCommit does it.
+						
+						// We must do this now instead of after the outer if() as we want to call
+						// storeNewEditionHintCommandWithoutCommit() below which demands the Score
+						// db to be fully valid when it is called.
+						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
+						
+						// Feed EditionHints to the IdentityDownloaderController
+						IdentityDownloaderController idc = mWoT.getIdentityDownloaderController();
+						for(Entry<Identity, Long> e : editionHints.entrySet()) {
+							EditionHint h = EditionHint.constructSecure(
+								mWoT,
+								identity,
+								e.getKey(),
+								CurrentTimeUTC.get(), /* FIXME: Propagate in the XML */
+								bestCapacity,
+								bestScore,
+								e.getValue());
+							idc.storeNewEditionHintCommandWithoutCommit(h);
 						}
 					} else if(!xmlData.identityPublishesTrustList && didPublishTrustListPreviously && !(identity instanceof OwnIdentity)) {
 						// If it does not publish a trust list anymore, we delete all trust values it has given.
 						for(Trust trust : mWoT.getGivenTrusts(identity))
 							mWoT.removeTrustWithoutCommit(trust); // Also takes care of SubscriptionManager
+						
+						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
+					} else {
+						mWoT.finishTrustListImport();
+						trustListImportInProgress = false;
 					}
-
-					mWoT.finishTrustListImport();
-					identity.onFetched(); // Marks the identity as parsed successfully
+					
 					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
+					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
 					identity.storeAndCommit();
 				}
-				catch(Exception e) { 
-					mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+				catch(ParseException | RuntimeException | Error e) {
+					// ParseException must be caught as well: It is thrown upon invalid trust
+					// values, i.e. in the middle of the trust list import.
+					if(trustListImportInProgress)
+						mWoT.abortTrustListImport(e, Logger.LogLevel.WARNING); // Does the rollback
+					else {
+						// abortTrustListImport() must not be called after finishTrustListImport(),
+						// so roll back on our own.
+						Persistent.checkedRollback(mDB, this, e, Logger.LogLevel.WARNING);
+					}
+					
+					// The rollback only reverts the database, not the Identity object in memory,
+					// which we modified before importing the trust list: Most notably
+					// onFetchedAndParsedSuccessfully() marked the new edition as fetched.
+					// The outer catch() would then consider the edition as already fetched, skip
+					// marking it as ParsingFailed and the edition and the attributes of the failed
+					// file could be stored by any later storeWithoutCommit() of the Identity.
+					// So we restore the object from the database.
+					// (Identity objects don't reference other Persistent objects, so the depth
+					// only covers the contexts and properties.)
+					mDB.refresh(identity, Integer.MAX_VALUE);
+					
+					// It is critically important to throw the throwable out: This makes the outer
+					// catch() mark the edition as ParsingFailed so it won't be downloaded again and
+					// again and thereby cause the same problems forever.
 					throw e;
 				} // try
 			} // synchronized(Persistent.transactionLock(db))
-				
+			
+			stats.mImportTime.stop();
 			Logger.normal(this, "Finished XML import for " + identity);
 		} // synchronized(mSubscriptionManager)
 		} // synchronized(mWoT.getIdentityFetcher())
 		} // synchronized(mWoT)
 		} // try
-		catch(Exception e) {
+		catch(ParseException | RuntimeException | Error e) {
+			OutOfMemoryError outOfMemoryError
+				= e instanceof OutOfMemoryError ? (OutOfMemoryError)e : null;
+			
+			if(stats.mXMLParsingTime != null)
+				stats.mXMLParsingTime.stopIfNotStoppedYet();
+			
+			if(stats.mImportTime != null)
+				stats.mImportTime.stopIfNotStoppedYet();
+			
 			synchronized(mWoT) {
+			synchronized(mWoT.getIdentityDownloaderController()) {
 			// synchronized(mSubscriptionManager) { // We don't use the SubscriptionManager, see below
-			synchronized(mWoT.getIdentityFetcher()) {
+			synchronized(Persistent.transactionLock(mDB) ) {
+				StopWatch markAsParsingFailedTime = new StopWatch();
+				
+				// NOTE: build0020 (same code as build0021) lacked a try/catch block to rollback
+				// the transaction upon error in this error handling block, and the
+				// synchronized(Persistent.transactionLock(mDB)).
+				// It could NOT corrupt databases though, so no repair code is needed:
+				// Its only database write was a single Identity.storeAndCommit(), which takes the
+				// transaction lock and rolls back if it throws. The modifications before it,
+				// setEdition() and onParsingFailed(), only changed the Identity object in memory
+				// and could not throw for the edition it had validated. So the database either
+				// got the whole modified Identity or nothing.
+				// What it did store is the bug which the refresh() in the above catch() fixes:
+				// The db4o rollback had not reverted the object in memory, so the nickname,
+				// contexts, properties and PublishesTrustList of the failed edition were stored
+				// along with ParsingFailed (pinned by XmlImportGoldenTest on branch "next").
+				// That is not structural damage: upgradeDatabaseFormatVersion7() refetches
+				// ParsingFailed identities, and the next successfully imported edition replaces
+				// those attributes - except the nickname, which cannot change.
 				try {
 					final Identity identity = mWoT.getIdentityByURI(identityURI);
 					final long newEdition = identityURI.getEdition();
-					if(identity.getEdition() <= newEdition) {
+					// TODO: Code quality: We can likely remove the if/else and just run the code
+					// inside the if-block because IIRC onFetchedAndParsingFailed() throws if the
+					// edition is higher.
+					if(newEdition > identity.getLastFetchedEdition()) {
 						Logger.normal(this, "Marking edition as parsing failed: " + identityURI);
-						try {
-							identity.setEdition(newEdition);
-						} catch (InvalidParameterException e1) {
-							// Would only happen if newEdition < current edition.
-							// We have validated the opposite.
-							throw new RuntimeException(e1);
-						}
-						identity.onParsingFailed();
+						identity.onFetchedAndParsingFailed(newEdition);
+						
 						// We don't notify the SubscriptionManager here since there is not really any new information about the identity because parsing failed.
-						identity.storeAndCommit();
+						
+						identity.storeWithoutCommit();
 					} else {
-						Logger.normal(this, "Not marking edition as parsing failed, we have already fetched a new one (" + 
-								identity.getEdition() + "):" + identityURI);
+						// This is bad:
+						// - Editions we already fetched shouldn't be fetched again, that is most
+						//   certainly a bug or an attack already (this excludes the case of
+						//   Identity.markForRefetch() because it marks the editions as not fetched)
+						// - If it happens with editions for which parsing fails it looks even more
+						//   like an attack.
+						Logger.error(this,
+						    "Received an edition which we already have AND parsing of it failed! "
+						  + "We should neither download nor parse already processed editions! "
+						  + "edition: " + newEdition + "; " + identity);
 					}
+					
+					// It's a good idea to always call this, even if the edition was already
+					// downloaded previously, i.e. <= getLastFetchedEdition():
+					// IdentityDownloaders won't stop downloading an edition if the callback isn't
+					// called. So we better call it too often instead of not often enough to avoid
+					// infinite re-downloading of the same edition upon bugs which might have
+					// prevented calling it when the edition was fetched the first time.
+					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
+					
+					Persistent.checkedCommit(mDB, this);
+					
 					Logger.warning(this, "Parsing identity XML failed gracefully for " + identityURI, e);
+				} catch(RuntimeException | Error | UnknownIdentityException doubleFault) {
+					if(doubleFault instanceof OutOfMemoryError)
+						outOfMemoryError = (OutOfMemoryError)doubleFault;
+					
+					Logger.error(this,
+						"Parsing identity XML failed and marking the edition as ParsingFailed " +
+						"also failed! URI: " + identityURI, doubleFault);
+					Persistent.checkedRollback(mDB, this, doubleFault);
 				}
-				catch(UnknownIdentityException uie) {
-					Logger.error(this, "Parsing identity XML failed and marking the edition as ParsingFailed also did not work - UnknownIdentityException for: "
-							+ identityURI, e);
-				}	
+				
+				markAsParsingFailedTime.stop();
+				if(stats.mImportTime == null)
+					stats.mImportTime = markAsParsingFailedTime;
+				else
+					stats.mImportTime.add(markAsParsingFailedTime);
 			}
 			}
+			}
+			
+			// We've gracefully handled the throwable so we can return instead of throwing it out.
+			// However we must throw out OutOfMemoryErrors to signal our caller, the
+			// IdentityFileProcessor, to stop trying to import further IdentityFiles for some time:
+			// Importing an Identity and the resulting Score computations from that is probably
+			// among the most heavy memory users in WoT so it's a good idea to take a break from it.
+			if(outOfMemoryError != null)
+				throw outOfMemoryError;
 		}
+		
+		assert(stats.mXMLParsingTime != null ? stats.mXMLParsingTime.wasStopped() : true);
+		assert(stats.mImportTime     != null ?     stats.mImportTime.wasStopped() : true);
+		return stats;
 	}
 
 	public void exportIntroduction(OwnIdentity identity, OutputStream os) throws TransformerException {
@@ -663,11 +1017,20 @@ public final class XMLTransformer {
 
 		identityURI = new FreenetURI(identityElement.getAttribute("URI"));
 		
-		final IdentityFetcher identityFetcher = mWoT.getIdentityFetcher();
-		
 		synchronized(mWoT) {
-		synchronized(identityFetcher) {
+		synchronized(mWoT.getIdentityFetcher()) {
 		synchronized(mSubscriptionManager) {
+			// Normally we would have to re-query the puzzleOwner because there is no guarantee that
+			// it hasn't been deleted while we weren't synchronized on the mWoT yet
+			// - but the JavaDoc currently requires callers to synchronize on the WoT anyway.
+			/*
+			try {
+				puzzleOwner = mWoT.getOwnIdentityByID(puzzleOwner.getID());
+			} catch (UnknownIdentityException e) {
+				throw new RuntimeException(e);
+			}
+			*/
+			
 			if(!puzzleOwner.hasContext(IntroductionPuzzle.INTRODUCTION_CONTEXT))
 				throw new InvalidParameterException("Trying to import an identity identroduction for an own identity which does not allow introduction.");
 			
@@ -696,11 +1059,71 @@ public final class XMLTransformer {
 					catch(NotTrustedException ex) {
 						// 0 trust will not allow the import of other new identities for the new identity because the trust list import code will only create
 						// new identities if the score of an identity is > 0, not if it is equal to 0.
-						mWoT.setTrustWithoutCommit(puzzleOwner, newIdentity, (byte)0, "Trust received by solving a captcha.");// Also takes care of SubscriptionManager
+						mWoT.setTrustWithoutCommit(
+							puzzleOwner,
+							newIdentity,
+							// This normally stores is the edition hint of *remote* trusters. In our
+							// case the truster is local so we can populate it with the edition hint
+							// of the truster as we normally compute it in exportOwnIdentity().
+							// Notably, for security reasons we do NOT use the hint of the puzzle
+							// solver: It is possible for an attacker to solve a puzzle for an
+							// identity without being the owner of the identity. Thus attackers can
+							// maliciously introduce identities with a bogus edition and we thus
+							// should make sure to not claim this hint is of our own.
+							newIdentity.getLastFetchedMaybeValidEdition(),
+							(byte)0,
+							"Trust received by solving a captcha.");
+						
+						// setTrust...() does this for us.
+						/* mWoT.getSubscriptionManager()
+						       .storeTrustChangedNotificationWithoutCommit(...); */
 					}
 					
-					// setTrustWithoutCommit() does this for us.
-					// identityFetcher.storeStartFetchCommandWithoutCommit(newIdentity.getID());
+					// The edition hint we passed to setTrustWithoutCommit() is NOT the remote hint
+					// we received as part of the puzzle solution but merely the most recent edition
+					// we did locally download yet in case the identity was known before - as
+					// setTrustWithoutCommit() wants the hint to be the edition observed by the
+					// truster. The remote hint we received might be better as the solver of the
+					// puzzle likely is the same identity which the hint is about, thus we store it
+					// separately as an EditionHint object now. Those are the actual hint download
+					// queue.
+					// With regards to the data we pass to the EditionHint constructor:
+					// Technically we should say the hint source is the solver of the puzzle - but
+					// that would mean the hint would be pretty low priority because the solver has
+					// a low score due to being a new user.
+					// Thus as the solver has just provided some "proof of work" by solving a puzzle
+					// we make an exception and claim the hint came from ourselves, i.e. from the
+					// OwnIdentity who published the puzzle. We also say that it was solved at the
+					// current time, not at the time the puzzle was published.
+					// The both of this will cause the hint to have a very high priority and thus be
+					// fetched quickly - which improves the user experience of newbies as they get
+					// seen by the community very fast.
+					// It also happens to be necessary to fetch their self-provided edition hint
+					// quickly to ensure the next cycle of uploading the Identity XML of the
+					// puzzleOwner will contain the hint: It will only be eligible to be published
+					// there if we were able to fetch it already (as non-fetchable hints would waste
+					// our peers' bandwidth).
+					// A negative edition means the solver doesn't know any edition of the
+					// identity, e.g. because it was not inserted yet. It is valid, as in
+					// importIdentity(), but is no hint: constructSecure() would throw and thereby
+					// make us reject the solution.
+					if(identityURI.getEdition() >= 0) {
+						EditionHint h = EditionHint.constructSecure(
+							mWoT,
+							puzzleOwner,
+							newIdentity,
+							CurrentTimeUTC.get(),
+							WebOfTrust.OWN_IDENTITY_CAPACITY,
+							WebOfTrust.OWN_IDENTITY_SCORE,
+							identityURI.getEdition());
+
+						mWoT.getIdentityDownloaderController()
+						    .storeNewEditionHintCommandWithoutCommit(h);
+					}
+					
+					// setTrustWithoutCommit() does this for us, no need to do it ourself:
+					//   mWoT.getIdentityFetcher()
+					//       .storeStartFetchCommandWithoutCommit(newIdentity.getID());
 
 					newIdentity.checkedCommit(this);
 				}

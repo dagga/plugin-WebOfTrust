@@ -3,14 +3,20 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.util.concurrent.TimeUnit.DAYS;
+
 import java.io.IOException;
 import java.io.OutputStream;
-import java.security.InvalidParameterException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Date;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
+import plugins.WebOfTrust.Identity.FetchState;
+import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.IdentityDownloader;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.TransferThread;
 
 import com.db4o.ext.ExtObjectContainer;
@@ -42,26 +48,26 @@ import freenet.support.io.ResumeFailedException;
  * @author xor (xor@freenetproject.org)
  * @author Julien Cornuwel (batosai@freenetproject.org)
  */
-public final class IdentityInserter extends TransferThread {
+public final class IdentityInserter extends TransferThread implements Daemon {
 	
 	private static final int STARTUP_DELAY = 1 * 60 * 1000;
 	
 	/**
 	 * The minimal time for which an identity must not have changed before we insert it.
-	 */
+	 * TODO: Convert this and users to long to be able to then use {@link TimeUnit#HOURS}. */
     private static final int MIN_DELAY_BEFORE_INSERT = 1 /* hours */ * 60 * 60 * 1000;
 	
 	/**
 	 * The maximal delay for which an identity insert can be delayed (relative to the last insert) due to continuous changes.
-	 */
+	 * TODO: Convert this and users to long to be able to then use {@link TimeUnit#HOURS}. */
     private static final int MAX_DELAY_BEFORE_INSERT = 3 /* hours */ * 60 * 60 * 1000;
 
     private static final int THREAD_PERIOD = MAX_DELAY_BEFORE_INSERT / 2;
 	
 	/**
 	 * The amount of time after which we insert a new edition of an identity even though it did not change.
-	 */
-	public static final long MAX_UNCHANGED_TINE_BEFORE_REINSERT = 1000*60*60*24*3;
+	 * TODO: Code quality: Make this and the above values configurable. */
+	public static final long MAX_UNCHANGED_TIME_BEFORE_REINSERT = DAYS.toMillis(3);
 	
 	
 	private WebOfTrust mWoT;
@@ -111,12 +117,8 @@ public final class IdentityInserter extends TransferThread {
 		return NativeThread.LOW_PRIORITY;
 	}
 
-    /** {@inheritDoc} */
+	/** @return {@link WebOfTrust#getRequestClient()} */
     @Override public RequestClient getRequestClient() {
-        // Testing shows that this is also called for inserts, not only for requests.
-        // For symmetry, we use the same RequestClient as the one IdentityFetcher uses:
-        // Identity fetches and inserts belong together, so it makes sense to use the same
-        // RequestClient for them.
         return mWoT.getRequestClient();
     }
 
@@ -138,10 +140,7 @@ public final class IdentityInserter extends TransferThread {
 			for(OwnIdentity identity : mWoT.getAllOwnIdentities()) {
 				if(identity.needsInsert()) {
 					try {
-						long minDelayedInsertTime = identity.getLastChangeDate().getTime() + MIN_DELAY_BEFORE_INSERT;
-						long maxDelayedInsertTime = identity.getLastInsertDate().getTime() + MAX_DELAY_BEFORE_INSERT; 
-						
-						if(CurrentTimeUTC.getInMillis() > Math.min(minDelayedInsertTime, maxDelayedInsertTime)) {
+						if(isInsertDelayExpired(identity)) {
 							insert(identity);
 						} else {
 							long lastChangeBefore = (CurrentTimeUTC.getInMillis() - identity.getLastChangeDate().getTime()) / (60*1000);
@@ -159,6 +158,55 @@ public final class IdentityInserter extends TransferThread {
 	}
 
 	/**
+	 * Returns true if an {@link OwnIdentity} for which {@link OwnIdentity#needsInsert()} is true
+	 * shall be inserted now: If it has not changed for {@link #MIN_DELAY_BEFORE_INSERT}, or if
+	 * its last insert is {@link #MAX_DELAY_BEFORE_INSERT} ago, so continuous changes cannot delay
+	 * the insert forever.
+	 * 
+	 * You have to synchronize on the WebOfTrust when calling this function. */
+	static boolean isInsertDelayExpired(OwnIdentity identity) {
+		long minDelayedInsertTime = identity.getLastChangeDate().getTime() + MIN_DELAY_BEFORE_INSERT;
+		long maxDelayedInsertTime = identity.getLastInsertDate().getTime() + MAX_DELAY_BEFORE_INSERT;
+		
+		return CurrentTimeUTC.getInMillis() > Math.min(minDelayedInsertTime, maxDelayedInsertTime);
+	}
+
+	/**
+	 * ATTENTION: For unit tests only! Users cannot trigger it, neither on the web interface nor
+	 * by FCP.
+	 * 
+	 * Makes the IdentityInserter insert a new edition of the given {@link OwnIdentity} now
+	 * instead of waiting for the delays which apply in production: It inserts an OwnIdentity
+	 * only if it has changed and the change is {@link #MIN_DELAY_BEFORE_INSERT} old, or if the
+	 * last insert is {@link #MAX_UNCHANGED_TIME_BEFORE_REINSERT} old, see {@link #iterate()} and
+	 * {@link OwnIdentity#needsInsert()}. Fetching a trustee does not count as a change.
+	 * This pretends that the last insert happened that long ago, by
+	 * {@link OwnIdentity#makeInsertDueForUnitTests()}, and wakes up the IdentityInserter.
+	 * The XML is exported when the insert starts, so it contains the edition hints of all
+	 * trustees which have been fetched by then.
+	 * 
+	 * Must only be called when the OwnIdentity was inserted before, and when no insert of it is
+	 * running: {@link #iterate()} would abort it.
+	 * 
+	 * @throws UnknownIdentityException If there is no OwnIdentity with the given ID.
+	 * @throws IllegalStateException If the OwnIdentity was not inserted yet. */
+	public void insertNowForUnitTests(String ownIdentityID) throws UnknownIdentityException {
+		synchronized(mWoT) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			OwnIdentity identity = mWoT.getOwnIdentityByID(ownIdentityID);
+			try {
+				identity.makeInsertDueForUnitTests();
+				identity.storeAndCommit();
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(mDB, this, e);
+			}
+		}
+		}
+		
+		nextIteration();
+	}
+
+	/**
 	 * Inserts an OwnIdentity.
 	 * 
 	 * You have to synchronize on the WebOfTrust when calling this function.
@@ -166,19 +214,17 @@ public final class IdentityInserter extends TransferThread {
 	 * @throws IOException 
 	 */
 	private void insert(OwnIdentity identity) throws IOException {
-		RandomAccessBucket tempB = mTBF.makeBucket(XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE + 1);  
+		RandomAccessBucket tempB = null;
 		OutputStream os = null;
 
 		try {
+			tempB = mTBF.makeBucket(XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE + 1);
 			os = tempB.getOutputStream();
 			mWoT.getXMLTransformer().exportOwnIdentity(identity, os);
 			os.close(); os = null;
 			tempB.setReadOnly();
 		
-			long edition = identity.getEdition();
-			if(identity.getLastInsertDate().after(new Date(0)))
-				++edition;
-			
+			long edition = identity.getNextEditionToInsert();
 			InsertBlock ib = new InsertBlock(tempB, null, identity.getInsertURI().setSuggestedEdition(edition));
 			InsertContext ictx = mClient.getInsertContext(true);
 			
@@ -204,36 +250,11 @@ public final class IdentityInserter extends TransferThread {
 	@Override
     public void onSuccess(BaseClientPutter state)
 	{
-		Logger.normal(this, "Successful insert of identity: " + state.getURI());
+		FreenetURI uri = state.getURI();
+		Logger.normal(this, "Successful insert of identity: " + uri);
 		
 		try {
-			synchronized(mWoT) {
-			synchronized(mSubscriptionManager) {
-			synchronized(Persistent.transactionLock(mDB)) {
-				OwnIdentity identity = mWoT.getOwnIdentityByURI(state.getURI());
-				final OwnIdentity oldIdentity = identity.clone();
-				try {
-					try {
-						identity.setEdition(state.getURI().getEdition());
-					} catch(InvalidParameterException e) {
-						// This sometimes happens. The reason is probably that the IdentityFetcher fetches it before onSuccess() is called and setEdition()
-						// won't accept lower edition numbers.
-						// We must catch it because insert) only increments the edition number if getLastInsertDate().after(new Date(0)) - which can
-						// only be the case if we ALWAYS call updateLastInsertDate().
-						// TODO: Check whether this can be prevented.
-						Logger.error(this, "setEdition() failed with URI/edition " + state.getURI() + "; current stored edition: " + identity.getEdition());
-						
-					}
-					identity.updateLastInsertDate();
-					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
-					identity.storeAndCommit();
-				} catch(RuntimeException e) {
-					Persistent.checkedRollbackAndThrow(mDB, this, e);
-				}
-				
-			}
-			}
-			}
+			onInserted(uri);
 		}
 		catch(Exception e)
 		{
@@ -242,6 +263,51 @@ public final class IdentityInserter extends TransferThread {
 		finally {
 			removeInsert(state);
 			Closer.close(((ClientPutter)state).getData());
+		}
+	}
+
+	/**
+	 * Called by {@link #onSuccess(BaseClientPutter)} with the URI of the inserted edition: Marks
+	 * it as fetched by {@link OwnIdentity#onInserted(long)} and notifies the
+	 * {@link SubscriptionManager} and the {@link IdentityDownloader}s, in one transaction which
+	 * it commits.
+	 * 
+	 * Package-private for unit tests, which cannot easily construct the BaseClientPutter of
+	 * onSuccess().
+	 * 
+	 * @throws UnknownIdentityException If the OwnIdentity was deleted meanwhile. */
+	void onInserted(FreenetURI uri) throws UnknownIdentityException {
+		IdentityDownloaderController downloaders = mWoT.getIdentityDownloaderController();
+		
+		synchronized(mWoT) {
+		synchronized(downloaders) {
+		synchronized(mSubscriptionManager) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			OwnIdentity identity = mWoT.getOwnIdentityByURI(uri);
+			final OwnIdentity oldIdentity = identity.clone();
+			try {
+				identity.onInserted(uri.getEdition());
+				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
+				// onInserted() has marked the edition as fetched, like the XMLTransformer does when
+				// it imports an edition, so the IdentityDownloaders must be told the same as for
+				// an import: The IdentityDownloaderSlow may hold EditionHints for the edition,
+				// which it would otherwise download needlessly. They were stored while the
+				// OwnIdentity was being restored, see IdentityDownloaderSlow
+				// .shouldStoreHintsAbout(), and are only deleted by this callback.
+				// If the IdentityDownloaderFast imported the edition before the insert finished
+				// then the XMLTransformer has called it already, calling it again is harmless.
+				// If onInserted() failed because the OwnIdentity was deleted and restored
+				// meanwhile then the edition of its URI is not fetched yet: Telling the
+				// downloaders that it was would delete the EditionHints of the restore.
+				if(identity.getCurrentEditionFetchState() != FetchState.NotFetched)
+					downloaders.onNewEditionImported(identity);
+				identity.storeAndCommit();
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(mDB, this, e);
+			}
+		}
+		}
+		}
 		}
 	}
 

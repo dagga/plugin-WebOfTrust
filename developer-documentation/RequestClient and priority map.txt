@@ -3,6 +3,7 @@ All priority-classes are defined in class RequestStarter.
 Fetches:
   RequestClient WebOfTrust.mRequestClient:
 	Identity USK subscriptions: Normal polling priority: UPDATE_PRIORITY_CLASS, Progress polling priority: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+	Identity SSK edition hint fetches: BULK_SPLITFILE_PRIORITY_CLASS
 
   RequestClient WebOfTrust.mPuzzleStore.mRequestClient:
 	Puzzle SSK fetches: Less than 20 puzzles stored: IMMEDIATE_SPLITFILE_PRIORITY_CLASS, otherwise UPDATE_PRIORITY_CLASS
@@ -15,9 +16,11 @@ Fetches:
 
 
 Inserts:
-  WebOfTrust Identity USK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
-  WebOfTrust Puzzle SSK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
-  WebOfTrust Puzzle Solution KSK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+  RequestClient WebOfTrust.mRequestClient:
+    WebOfTrust Identity USK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+  RequestClient WebOfTrust.mPuzzleStore.mRequestClient:
+    WebOfTrust Puzzle SSK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+    WebOfTrust Puzzle Solution KSK: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
 
   Freetalk Message CHK: INTERACTIVE_PRIORITY_CLASS
   Freetalk MessageList SSK: INTERACTIVE_PRIORITY_CLASS

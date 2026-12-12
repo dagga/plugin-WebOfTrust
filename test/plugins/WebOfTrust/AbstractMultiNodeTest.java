@@ -157,6 +157,27 @@ public abstract class AbstractMultiNodeTest
 		return "freenet:NONE";
 	}
 
+	/**
+	 * Child classes can override this to disable the ULPRs (Ultra-Lightweight Persistent
+	 * Requests) of the nodes, default: enabled.
+	 * 
+	 * Disabling them makes the timing of the network deterministic, but USK subscriptions then
+	 * notice new editions only when the node fetches or stores them, see
+	 * {@link plugins.WebOfTrust.network.input.IdentityDownloaderMultiNodeTest}:
+	 * - With ULPRs, a node which did not find a key answers further requests for it with
+	 *   "RecentlyFailed" for up to 5 minutes (FailureTable.RECENTLY_FAILED_TIME of fred). This
+	 *   also fails requests which are made after the key was inserted, e.g. the lookup of the
+	 *   latest edition which precedes the first insert of a USK, so they take 30 seconds to 6
+	 *   minutes, depending on the load of the machine. fred only does RecentlyFailed if ULPRs
+	 *   are enabled.
+	 * - In return the ULPRs notify the nodes which requested a key once it is inserted, which
+	 *   USK subscriptions rely on. Under load these notifications can be missed, and fred's USK
+	 *   subscriptions then poll for the next edition only after a random delay of up to an
+	 *   hour. */
+	public boolean isULPRsEnabled() {
+		return true;
+	}
+
     @Before public final void setUpNodes()
             throws NodeInitException, InvalidThresholdException, IOException, FSParseException,
                    PeerParseException, ReferenceSignatureVerificationException, PeerTooOldException,
@@ -207,7 +228,7 @@ public abstract class AbstractMultiNodeTest
         params.ramStore = true;
         params.enableSwapping = ENABLE_SWAPPING;
         params.enableARKs = false; // We only connect the nodes locally, address lookup not needed
-        params.enableULPRs = true;
+        params.enableULPRs = isULPRsEnabled();
         params.enablePerNodeFailureTables = false; // l10n says cooldown is 10m -> too long -> Off
         params.enableSwapQueueing = ENABLE_SWAPPING;
         params.enablePacketCoalescing = true; // On to keep CPU load lower as that's our bottleneck
@@ -289,6 +310,15 @@ public abstract class AbstractMultiNodeTest
     private final void loadWoT(Node node) {
         PluginInfoWrapper wotWrapper = 
             node.getPluginManager().startPluginFile(WOT_JAR_FILE, false);
+        
+        // startPluginFile() will NOT throw if starting the plugin fails, i.e. if
+        // WebOftrust.runPlugin() throws an exception.
+        // Thus we use this hack to detect that.
+        // TODO: Code quality:
+        // - Add a throwing startPlugin...() to fred and use it.
+        // - Add JavaDoc to startPluginFile() (and potentially other startPlugin...()) to document
+        //   that they don't throw.
+        assertTrue(node.getPluginManager().isPluginLoaded(wotWrapper.getPluginClassName()));
         
         WebOfTrust wot = (WebOfTrust) wotWrapper.getPlugin();
         
@@ -545,6 +575,29 @@ public abstract class AbstractMultiNodeTest
         }
     }
 
+    /**
+     * Disables fred's persistence of client requests of all nodes, i.e. the "client.dat" files.
+     *
+     * Otherwise the JVM may hang at exit: fred's shutdown hook waits in
+     * PersistentJobRunnerImpl.waitForIdleAndCheckpoint() ("Waiting to shutdown: 0 running
+     * (writing)") for the checkpoint which the node queued when it was constructed. If the node
+     * was never started, as with {@link AbstractSingleNodeTest} (see {@link #setUpNodes()}),
+     * that checkpoint may never run: The executor passes it to the node's ticker if no thread of
+     * its priority is idle, and the ticker only runs once the node is started.
+     * Then Gradle waits for the test JVM forever.
+     * Writing the file at exit would fail anyway: The nodes' directories are in
+     * {@link #mTempFolder}, which JUnit deletes after the test.
+     * The nodes keep running until the JVM exits, see the class-level JavaDoc. */
+    @After public final void disableClientLayerPersistence() {
+        if(mNodes == null)
+            return;
+
+        for(Node node : mNodes) {
+            if(node != null)
+                node.clientCore.clientLayerPersister.disableWrite();
+        }
+    }
+
     @Override
     protected final WebOfTrust getWebOfTrust() {
         if(mNodes.length > 1)
@@ -584,7 +637,7 @@ public abstract class AbstractMultiNodeTest
             // shouldTerminateAllWoTThreads() to return false.
             synchronized(wot) {
             synchronized(wot.getIntroductionPuzzleStore()) {
-            synchronized(wot.getIdentityFetcher()) {
+            synchronized(wot.getIdentityDownloaderController()) {
             synchronized(wot.getSubscriptionManager()) {
             synchronized(Persistent.transactionLock(wot.getDatabase()))  {
             

@@ -16,7 +16,14 @@ import java.util.HashMap;
 
 import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStream;
+import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloader;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
+import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
@@ -54,16 +61,25 @@ import freenet.support.io.NativeThread;
  * The locking order must be:
  * 	synchronized(instance of WebOfTrust) {
  *	synchronized(instance of IntroductionPuzzleStore) {
- *	synchronized(instance of IdentityFetcher) {
+ *	synchronized(instance of IdentityDownloaderController (instead of IdentityFetcher.this!) ) {
  *	synchronized(Persistent.transactionLock(instance of ObjectContainer)) {
+ *
+ * ATTENTION: You must NOT synchronize upon IdentityFetcher.this! You must always synchronize
+ * upon WoT's {@link IdentityDownloaderController} instead! This is because the IdentityFetcher is
+ * NOT the main fetcher class of WoT upon which other subsystem synchronizes. The other subsystems
+ * upon an instance of class {@link IdentityDownloaderController}. The same lock must be used
+ * everywhere, so this class here must not synchronize upon itself.
  * 
  * TODO: Code quality: Rename to IdentityFileFetcher to match the naming of
  * {@link IdentityFileQueue} and {@link IdentityFileProcessor}. Notice that this needs to be done
  * together with db4o schema evolution since this class stores member classes inside db4o.
  * 
  * @author xor (xor@freenetproject.org), Julien Cornuwel (batosai@freenetproject.org)
+ * @deprecated Use {@link IdentityDownloaderController} instead
  */
-public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable {
+@Deprecated
+public final class IdentityFetcher implements
+		IdentityDownloader, Daemon, USKRetrieverCallback, PrioRunnable {
 	
     /**
      * Will be used as delay for the {@link DelayedBackgroundJob} which schedules processing of
@@ -88,6 +104,8 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 
 	private final WebOfTrust mWoT;
 	
+	private final IdentityDownloaderController mLock;
+
 	private final ExtObjectContainer mDB;
 	
 	private final USKManager mUSKManager;
@@ -95,6 +113,8 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	/** A reference to the HighLevelSimpleClient used to talk with the node */
 	private final HighLevelSimpleClient mClient;
 	private final ClientContext mClientContext;
+
+	/** @see WebOfTrust#getRequestClient() */
 	private final RequestClient mRequestClient;
 
 	/** All current requests */
@@ -104,25 +124,27 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	private final HashMap<String, USKRetriever> mRequests = new HashMap<String, USKRetriever>(128); /* TODO: profile & tweak */
 	
     /**
-     * The IdentityFetcher schedules execution of its command processing thread on this
-     * {@link DelayedBackgroundJob}.<br>
-     * The execution typically is scheduled after a delay of {@link #PROCESS_COMMANDS_DELAY}.<br>
-     * <br>
+     * The IdentityFetcher schedules execution of its command processing thread {@link #run()} on
+     * this {@link DelayedBackgroundJob}.
+     * The execution typically is scheduled after a delay of {@link #PROCESS_COMMANDS_DELAY}.
      * 
-     * The value distinguishes the run state of this IdentityFetcher as follows:<br>
+     * The value distinguishes the run state of this IdentityFetcher as follows:
      * - Until {@link #start()} was called, defaults to {@link MockDelayedBackgroundJob#DEFAULT}
-     *   with {@link DelayedBackgroundJob#isTerminated()} == true.<br>
+     *   with {@link DelayedBackgroundJob#isTerminated()} == true.
      * - Once {@link #start()} has been called, becomes a
      *   {@link TickerDelayedBackgroundJob} with {@link DelayedBackgroundJob#isTerminated()}
-     *   == false.<br>
+     *   == false.
      * - Once {@link #stop()} has been called, stays a {@link TickerDelayedBackgroundJob} but has
-     *   {@link DelayedBackgroundJob#isTerminated()} == true for ever.<br><br>
+     *   {@link DelayedBackgroundJob#isTerminated()} == true for ever.
      * 
      * There can be exactly one start() - stop() lifecycle, an IdentityFetcher cannot be recycled.
-     * <br><br>
      * 
-     * Volatile since {@link #stop()} needs to use it without synchronization.
-     */
+     * Concurrent write access to this variable by start() is guarded by {@link #mLock}.
+     * Volatile since stop() needs to read it without synchronization.
+     * 
+     * {@link IdentityDownloaderFast#mDownloadSchedulerThread},
+     * {@link IdentityDownloaderSlow#mDownloadSchedulerThread} and {@link SubscriptionManager#mJob}
+     * are related to this, please apply changes there as well. */
     private volatile DelayedBackgroundJob mJob = MockDelayedBackgroundJob.DEFAULT;
 
     /** Fetched identity files are stored for processing at this {@link IdentityFileQueue}. */
@@ -144,9 +166,10 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	 * 
 	 * @param myWoT A reference to a {@link WebOfTrust}
 	 */
-	protected IdentityFetcher(WebOfTrust myWoT, PluginRespirator respirator,
-			IdentityFileQueue queue) {
+	public IdentityFetcher(WebOfTrust myWoT, PluginRespirator respirator,
+			IdentityFileQueue queue, IdentityDownloaderController controller) {
 		mWoT = myWoT;
+		mLock = controller;
 		mQueue = queue;
 		
 		mDB = mWoT.getDatabase();
@@ -161,10 +184,6 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			mClientContext = null;
 		}
 		
-		
-        // For symmetry, we use the same RequestClient as the one IdentityInserter uses:
-        // Identity fetches and inserts belong together, so it makes sense to use the same
-        // RequestClient for them.
 		mRequestClient = mWoT.getRequestClient();
 		
 		if(DEBUG__NETWORK_DUMP_MODE) {
@@ -174,6 +193,18 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 		}
 	}
 	
+	/**
+	 * FIXME: This should have been abstract as we only ever create instances of the child classes.
+	 * Not having to create a table for this in the database may be beneficial to d4bo.
+	 * It's likely not a good idea to change this now that there are existing databases with this
+	 * architecture already and class IdentityFetcher is legacy anyway. But what we should do is
+	 * investigate whether this design pattern was also used in other classes and lacks abstract
+	 * there as well.
+	 * One example could be the member classes of class {@link SubscriptionManager}. Their instances
+	 * are currently deleted from the database upon every restart so even if db4o has a problem
+	 * with changing non-abstract classes to abstract ones then it maybe won't matter for those as
+	 * the existing instances are deleted upon upgrade.
+	 * In any case please test changes carefully for db4o issues! */
 	@SuppressWarnings("serial")
 	public static class IdentityFetcherCommand extends Persistent {
 		
@@ -280,23 +311,31 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	}
 
 	/**
-	 * Returns the effective state of whether the fetcher will fetch an identity.
-	 * This considers both queued commands as well as already processed commands.
-	 * It will also check for contradictory commands (= both start and stop command at once).
-	 * 
-	 * For debugging purposes only.
-	 * 
-	 * You must synchronize upon this IdentityFetcher while calling this function. */
-	final boolean getShouldFetchState(final String identityID) {
+	 * Tests whether we will fetch the given Identity once the queued commands have been processed
+	 * if and only if {@link WebOfTrust#shouldFetchIdentity(Identity)} is true: This class fetches
+	 * every Identity which is eligible for fetching. */
+	@Override public final boolean selfTest(final Identity identity) {
+		boolean shouldFetch = mWoT.shouldFetchIdentity(identity);
+		if(getShouldFetchState(identity) != shouldFetch) {
+			Logger.error(this, "selfTest(): Fetch state should be " + shouldFetch + ": "
+				+ identity);
+			return false;
+		}
+		return true;
+	}
+
+	/** Returns whether we will fetch the given Identity once the queued commands have been
+	 *  processed. */
+	private boolean getShouldFetchState(final Identity identity) {
 		boolean abortFetchScheduled = false;
 		try {
-			getCommand(AbortFetchCommand.class, identityID);
+			getCommand(AbortFetchCommand.class, identity.getID());
 			abortFetchScheduled = true;
 		} catch(NoSuchCommandException e) {}
 		
 		boolean startFetchScheduled = false;
 		try {
-			getCommand(StartFetchCommand.class, identityID);
+			getCommand(StartFetchCommand.class, identity.getID());
 			startFetchScheduled = true;
 		} catch(NoSuchCommandException e) {}
 		
@@ -307,10 +346,11 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 		
 		if(abortFetchScheduled) {
 			// This assert() would currently fail since storeAbortFetchCommandWithoutCommit()
-			// will currently store a command even if mRequests.containsKey(identityID) == false.
+			// will currently store a command even if
+			//     mRequests.containsKey(identity.getID()) == false.
 			// See the TODO there.
 			
-			/* assert(mRequests.containsKey(identityID)) : "Command is useless"; */
+			/* assert(mRequests.containsKey(identity.getID())) : "Command is useless"; */
 			return false;
 		}
 		
@@ -318,44 +358,46 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			// Similar to the above: Current implementation of storeStartFetchCommandWithoutCommit()
 			// would cause this to fail
 			
-			/* assert(!mRequests.containsKey(identityID)) : "Command is useless"; */
+			/* assert(!mRequests.containsKey(identity.getID())) : "Command is useless"; */
 			return true;
 		}
 		
-		return mRequests.containsKey(identityID);
+		return mRequests.containsKey(identity.getID());
 	}
 
-	/**
-	 * ATTENTION: Outside classes should only use this for debugging purposes such as {@link WebOfTrust#checkForDatabaseLeaks()}.
-	 */
-	synchronized void deleteAllCommands() {
+	@Override public void deleteAllCommands() {
+		synchronized(mLock) {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
-				if(logDEBUG) Logger.debug(this, "Deleting all identity fetcher commands ...");
-				
-				int amount = 0;
-				
-				for(IdentityFetcherCommand command : getCommands(IdentityFetcherCommand.class)) {
-					command.deleteWithoutCommit();
-					++amount;
-				}
-				
-				if(logDEBUG) Logger.debug(this, "Deleted " + amount + " commands.");
-				
+				deleteAllCommandsWithoutCommit();
 				Persistent.checkedCommit(mDB, this);
 			}
 			catch(RuntimeException e) {
 				Persistent.checkedRollbackAndThrow(mDB, this, e);
 			}
 		}
+		}
 	}
-	
+
+	void deleteAllCommandsWithoutCommit() {
+		if(logDEBUG) Logger.debug(this, "Deleting all identity fetcher commands ...");
+		
+		int amount = 0;
+		
+		for(IdentityFetcherCommand command : getCommands(IdentityFetcherCommand.class)) {
+			command.deleteWithoutCommit();
+			++amount;
+		}
+		
+		if(logDEBUG) Logger.debug(this, "Deleted " + amount + " commands.");
+	}
+
     /**
      * Synchronization:<br>
      * This function does neither lock the database nor commit the transaction. You have to surround
      * it with:<br><code>
      * synchronized(instance of WebOfTrust) {
-     * synchronized(instance of IdentityFetcher) {
+     * synchronized(instance of IdentityDownloaderController) {
      * synchronized(Persistent.transactionLock(mDB)) {
      *     try { ... storeStartFetchCommandWithoutCommit(id); Persistent.checkedCommit(mDB, this); }
      *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
@@ -370,7 +412,7 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
      * Synchronization:<br>
      * This function does neither lock the database nor commit the transaction. You have to surround
      * it with:<br><code>
-     * synchronized(instance of IdentityFetcher) {
+     * synchronized(instance of IdentityDownloaderController) {
      * synchronized(Persistent.transactionLock(mDB)) {
      *     try { ... storeStartFetchCommandWithoutCommit(id); Persistent.checkedCommit(mDB, this); }
      *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
@@ -403,7 +445,7 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
      * This function does neither lock the database nor commit the transaction. You have to surround
      * it with:<br><code>
      * synchronized(instance of WebOfTrust) {
-     * synchronized(instance of IdentityFetcher) {
+     * synchronized(instance of IdentityDownloaderController) {
      * synchronized(Persistent.transactionLock(mDB)) {
      *     try { ... storeAbortFetchCommandWithoutCommit(id); Persistent.checkedCommit(mDB, this); }
      *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
@@ -439,6 +481,18 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			// Notice: When fixing this to return here, also enable the commented out assert()
 			// in getShouldFetchState(). Also deal with the other assert() in that function and
 			// the cause of it being commented out in storeStartFetchCommandWithoutCommit().
+			// EDIT 2017-07-02:
+			// Another valid reason (and the most valid) for a StartFetchCommand being enqueued
+			// even though we're fetching an Identity already could be the purpose of
+			// Identity.markForRefetch() - if markForRetch() was done the IdentityFetcher is
+			// signaled by calling its storeStartFetchCommandWithoutCommit().
+			// Thus this whole assert is potentially invalid and should be removed, probably along
+			// with the above bugtracker entry.
+			// Overall we should probably invent a more explicit mechanism of signalling
+			// markForRefetch() to the fetcher, e.g. having a separate callback
+			// "storeMarkForRefetchCommand...()".
+			// EDIT: That callback exists now, storeRefetchCommandWithoutCommit(), but this class
+			// implements it by storing a StartFetchCommand, so the above still applies.
 			/*
 			assert(mRequests.get(identity.getID()) == null)
 			    : "We have not yet processed the StartFetchCommand for the identity, so there "
@@ -461,33 +515,180 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			scheduleCommandProcessing();
 		}
 	}
-	
+
+	@Override public void storePreDeleteOwnIdentityCommand(OwnIdentity oldIdentity) {
+		for(Score s : mWoT.getGivenScores(oldIdentity)) {
+			if(mWoT.shouldMaybeFetchIdentity(s)) {
+				// The trustee could possibly have been eligible for download solely due to having
+				// received a positive Trust chain from the OwnIdentity.
+				// As it isn't an OwnIdentity anymore the Trust chain isn't a justification for
+				// downloading it anymore. So we need to check whether another Trust chain
+				// originating from a different OwnIdentity justifies to keep fetching it, and if
+				// not abort the fetch.
+				// The proper way to do so is to check whether a Score from another OwnIdentity
+				// exists which asks us to fetch the Identity: The purpose of Scores is to reflect
+				// the "is this Identity trustworthy enough to fetch?" decision of an
+				// OwnIdentity. If a single OwnIdentity asks us to fetch the remote Identity by that
+				// then we need to keep fetching it.
+				
+				Identity trustee = s.getTrustee();
+				boolean keepDownloadingTrustee = false;
+				
+				for(Score otherScore : mWoT.getScores(trustee)) {
+					if(otherScore == s)
+						continue;
+					
+					if(mWoT.shouldMaybeFetchIdentity(otherScore)) {
+						keepDownloadingTrustee = true;
+						break;
+					}
+				}
+				
+				if(!keepDownloadingTrustee)
+					storeAbortFetchCommandWithoutCommit(trustee);
+			}
+		}
+		
+		// Given that the oldIdentity was an OwnIdentity it was probably eligible for fetching
+		// for the purpose of WebOfTrust.restoreOwnIdentity(). Thus we new to abort a potentially
+		// pre-existing fetch.
+		storeAbortFetchCommandWithoutCommit(oldIdentity);
+	}
+
+	@Override public void storePostDeleteOwnIdentityCommand(Identity newIdentity) {
+		// The replacement Identity may still be eligible for download if another OwnIdentity trusts
+		// it.
+		if(mWoT.shouldFetchIdentity(newIdentity))
+			storeStartFetchCommandWithoutCommit(newIdentity);
+	}
+
+	@Override public void storePreDeleteIdentityCommand(Identity oldIdentity) {
+		if(oldIdentity instanceof OwnIdentity)
+			storePreDeleteOwnIdentityCommand((OwnIdentity)oldIdentity);
+		else
+			storeAbortFetchCommandWithoutCommit(oldIdentity);
+	}
+
+	@Override public void storePreRestoreOwnIdentityCommand(Identity oldIdentity) {
+		// With regards to our duty of deleting object references to the oldIdentity from the
+		// database the commented out code is not necessary as AbortFetchCommand doesn't contain
+		// any, it only stores the ID String.
+		// We can also keep pre-existing downloads running as we want to keep fetching the Identity
+		// anyway because once it became an OwnIdentity it is supposed to be fetched for restoring.
+		// There is also no need to delete a potentially pre-existing AbortFetchCommand here:
+		// storePostRestoreOwnIdentityCommand() will use storeStartFetchCommandWithoutCommit(), and
+		// that function will delete the pre-existing command.
+		
+		/* storeAbortFetchCommandWithoutCommit(oldIdentity); */
+	}
+
+	@Override public void storePostRestoreOwnIdentityCommand(OwnIdentity newIdentity) {
+		// Will also delete pre-existing AbortFetchCommands, which is necessary because
+		// storePreRestoreOwnIdentityCommand() doesn't deal with that.
+		//
+		// If the download is already running the command will cause the download to be restarted.
+		// This fulfills our duty of dealing with a user-supplied edition hint as returned by
+		// newIdentity.getNextEditionToFetch().
+		storeStartFetchCommandWithoutCommit(newIdentity);
+	}
+
+	/**
+	 * A StartFetchCommand restarts a running fetch at the {@link Identity#getNextEditionToFetch()}
+	 * which {@link Identity#markForRefetch()} has decreased. */
+	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
+		storeStartFetchCommandWithoutCommit(identity);
+	}
+
+	/** This callback is not used by this class: We fetch every Identity for which
+	 *  {@link WebOfTrust#shouldFetchIdentity(Identity)} is true, the start / abort callbacks tell
+	 *  us about its changes. */
+	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
+	}
+
     /**
      * Synchronization:<br>
      * This function does neither lock the database nor commit the transaction. You have to surround
      * it with:<br><code>
-     * synchronized(instance of IdentityFetcher) {
+     * synchronized(instance of WebofTrust) {
+     * synchronized(instance of IdentityDownloaderController) {
      * synchronized(Persistent.transactionLock(mDB)) {
-     *     try { ... storeUpdateEditionHintCommandWithoutCommit(id); ... 
+     *     try { ... storeNewEditionHintWithoutCommit(id); ... 
      *               Persistent.checkedCommit(mDB, this); }
      *     catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }
-     * }}
+     * }}}
      * </code>
      */
-	public void storeUpdateEditionHintCommandWithoutCommit(String identityID) {
-		if(logDEBUG) Logger.debug(this, "Update edition hint command received for " + identityID);
+	public void storeNewEditionHintCommandWithoutCommit(EditionHint hint) {
+		Identity fromIdentity = hint.getSourceIdentity();
+		Identity toIdentity = hint.getTargetIdentity();
+		
+		// XMLTransformer will nowadays pass edition hints if the giver of the hint has a positive
+		// Score OR positive capacity (or more precisely: always if the giver is eligible for
+		// download, which is the case with Score >= 0 or capacity > 0. Notice that the MIN_CAPACITY
+		// variable it checks w.r.t. the hints is set to 0 instead of 1 if the legacy
+		// IdentityFetcher is enabled, thus allowing identities which merely have a positive Score).
+		// Before this class here was deprecated in favor of the new IdentityDownloader
+		// implementations, XMLTransformer used to only pass edition hints if the giver had a
+		// positive Score - NOT if it merely had a positive capacity.
+		// To ensure this old implementation here keeps its behavior as of before the adaption of 
+		// XMLTransformer to the IdentityDownloader rewrites, it will now check whether the giver of
+		// the hint has a positive Score and return if it does not.
+		// Also, XMLTransformer nowadays does not check the edition of the hints anymore, it passes
+		// not just the ones which are higher than the highest previously known hint, but all of
+		// them. So we also check that to discard non-higher ones.
+		// In other words: The checks in the following scope have been part of XMLTransformer
+		// previously and were moved here as part of its modifications for IdentityDownloader.
+		{
+			boolean fromPositiveScore = false;
+			
+			if(fromIdentity instanceof OwnIdentity) {
+				// Importing of OwnIdentities is always allowed
+				fromPositiveScore = true;
+			} else {
+				try {
+					fromPositiveScore = mWoT.getBestScore(fromIdentity) > 0;
+				}
+				catch(NotInTrustTreeException e) { }
+			}
+			
+			// FIXME: Do a test run to ensure this doesn't always wrongly return, it should still
+			// accept many hints.
+			
+			if(!fromPositiveScore)
+				return;
+			
+			// This class only deals with the highest known hint, so if the one we just got isn't
+			// higher than the previous one we return.
+			// This is attackable by publishing wrongly too high hints - but it's what the class has
+			// always been like, and remember:
+			// The goal here is to preserve the original legacy functionality.
+			if(!toIdentity.setNewEditionHint(hint.getEdition()))
+				return;
+			
+			toIdentity.storeWithoutCommit();
+			
+			// We don't notify clients about this: The edition hint is not very useful to them.
+			// mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(trustee, trustee);
+		}
+		
+		
+		if(logDEBUG) {
+			Logger.debug(
+				this, "Update edition hint command received for hint: " + hint);
+		}
 		
 		try {
-			getCommand(AbortFetchCommand.class, identityID);
+			getCommand(AbortFetchCommand.class, toIdentity.getID());
 			Logger.error(this, "Update edition hint command is useless, an abort fetch command is queued!");
 		}
 		catch(NoSuchCommandException e1) {
 			try {
-				getCommand(UpdateEditionHintCommand.class, identityID);
+				getCommand(UpdateEditionHintCommand.class, toIdentity.getID());
 				if(logDEBUG) Logger.debug(this, "Update edition hint command already in queue!");
 			}
 			catch(NoSuchCommandException e2) {
-				final UpdateEditionHintCommand cmd = new UpdateEditionHintCommand(identityID);
+				final UpdateEditionHintCommand cmd
+					= new UpdateEditionHintCommand(toIdentity.getID());
 				cmd.initializeTransient(mWoT);
 				cmd.storeWithoutCommit();
 				scheduleCommandProcessing();
@@ -514,18 +715,23 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
         
         mJob.triggerExecution();
 	}
-	
+
+	@Override public void scheduleImmediateCommandProcessing() {
+		mJob.triggerExecution(0);
+	}
+
 	@Override
 	public int getPriority() {
 		return NativeThread.LOW_PRIORITY;
 	}
 
+	/** ATTENTION: For internal use only! TODO: Code quality: Wrap in a private class to hide it. */
 	@Override
 	public void run() {
 	    final Thread thread = Thread.currentThread();
 
 		synchronized(mWoT) { // Lock needed because we do getIdentityByID() in fetch()
-		synchronized(this) {
+		synchronized(mLock) {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try  {
 				if(logDEBUG) Logger.debug(this, "Processing identity fetcher commands ...");
@@ -605,16 +811,14 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	 * 
 	 * @param identity the Identity to fetch
 	 */
-	private synchronized void fetch(Identity identity) throws Exception {
+	private void fetch(Identity identity) throws Exception {
+		synchronized(mLock) {
 			USKRetriever retriever = mRequests.get(identity.getID());
 
-			USK usk;
-
-			if(identity.getCurrentEditionFetchState() != FetchState.NotFetched) // Do not refetch if parsing failed!
-				usk = USK.create(identity.getRequestURI().setSuggestedEdition(identity.getEdition() + 1));
-			else {
-				usk = USK.create(identity.getRequestURI());
-
+			USK usk = USK.create(identity.getRequestURI().setSuggestedEdition(
+				identity.getNextEditionToFetch()));
+			
+			if(identity.getCurrentEditionFetchState() == FetchState.NotFetched) {
 				if(retriever != null) {
 					// The identity has a new "mandatory" edition number stored which we must fetch, so we restart the request because the edition number might
 					// be lower than the last one which the USKRetriever has fetched.
@@ -629,12 +833,13 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 
 			if(!DEBUG__NETWORK_DUMP_MODE)
 				mUSKManager.hintUpdate(usk, identity.getLatestEditionHint(), mClientContext);
+		}
 	}
 	
 	/**
 	 * Has to be called when the edition hint of the given identity was updated. Tells the USKManager about the new hint.
 	 * 
-	 * You have to synchronize on the WebOfTrust and then on this IdentityFetcher before calling this function!
+	 * You have to synchronize on the WebOfTrust and then on mLock before calling this function!
 	 * 
 	 * @throws Exception 
 	 */
@@ -644,12 +849,8 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			if(mRequests.get(identity.getID()) == null)
 				throw new UnknownIdentityException("updateEdtitionHint() called for an identity which is not being fetched: " + identityID);
 
-			USK usk;
-
-			if(identity.getCurrentEditionFetchState() != FetchState.NotFetched) // Do not refetch if parsing failed!
-				usk = USK.create(identity.getRequestURI().setSuggestedEdition(identity.getEdition() + 1));
-			else
-				usk = USK.create(identity.getRequestURI());
+			USK usk = USK.create(identity.getRequestURI().setSuggestedEdition(
+				identity.getNextEditionToFetch()));
 
 			long editionHint = identity.getLatestEditionHint();
 
@@ -662,17 +863,20 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 		}
 	}
 	
-	private synchronized void abortFetch(String identityID) {
-		USKRetriever retriever = mRequests.remove(identityID);
-
-		if(retriever == null) {
-			Logger.error(this, "Aborting fetch failed (no fetch found) for identity " + identityID);
-			return;
+	private void abortFetch(String identityID) {
+		synchronized(mLock) {
+			USKRetriever retriever = mRequests.remove(identityID);
+	
+			if(retriever == null) {
+				Logger.error(
+					this, "Aborting fetch failed (no fetch found) for identity " + identityID);
+				return;
+			}
+				
+			if(logDEBUG) Logger.debug(this, "Aborting fetch for identity " + identityID);
+			retriever.cancel(mClientContext);
+			mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
 		}
-			
-		if(logDEBUG) Logger.debug(this, "Aborting fetch for identity " + identityID);
-		retriever.cancel(mClientContext);
-		mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
 	}
 	
 	/**
@@ -721,19 +925,24 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 	
 	/**
 	 * Deletes all existing commands using {@link #deleteAllCommands()}. Enables usage of {@link #scheduleCommandProcessing()}.
-	 */
-	protected void start() {
+	 * 
+	 * ATTENTION: Does NOT enable {@link #scheduleCommandProcessing()} in unit tests - you must
+	 * manually trigger command processing by calling {@link #run()} there.
+	 * 
+	 * {@link SubscriptionManager#start()} and {@link IdentityDownloaderSlow#start()} are related to
+	 * this, please apply changes there as well. */
+	@Override public void start() {
         Logger.normal(this, "start()...");
-
+        
         synchronized (mWoT) {
-        synchronized (this) {
+        synchronized (mLock) {
 
          // This is thread-safe guard against concurrent multiple calls to start() / stop() since
-         // stop() does not modify the job and start() is synchronized. 
+         // stop() does not modify the job and start() is synchronized(mLock). 
          if(mJob != MockDelayedBackgroundJob.DEFAULT)
              throw new IllegalStateException("start() was already called!");
 
-         // This must be called while synchronized on this IdentityFetcher, and the lock must be
+         // This must be called while synchronized on mLock, and the lock must be
          // held until mJob is set:
          // Holding the lock prevents IdentityFetcherCommands from being created before
          // scheduleCommandProcessing() is made functioning by setting mJob.
@@ -755,9 +964,9 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
         }
 
 
-        final PluginRespirator respirator = mWoT.getPluginRespirator();
-        final Ticker ticker;
-        final Runnable jobRunnable;
+        PluginRespirator respirator = mWoT.getPluginRespirator();
+        Ticker ticker;
+        Runnable jobRunnable;
         
         if(respirator != null) { // We are connected to a node
             ticker = respirator.getNode().getTicker();
@@ -769,47 +978,47 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
             // Generate our own Ticker so we can set mJob to be a real TickerDelayedBackgroundJob.
             // This is better than leaving it be a MockDelayedBackgroundJob because it allows us to
             // clearly distinguish the run state (start() not called, start() called, stop() called)
+            // by checking whether mJob is at the default or not, and if not checking the run state
+            // of it.
             ticker = new PrioritizedTicker(new PooledExecutor(), 0);
             jobRunnable = new Runnable() { @Override public void run() {
                     // Do nothing because:
                     // - We shouldn't do work on custom executors, we should only ever use the main
                     //   one of the node.
-                    // - Unit tests execute instantly after loading the WOT plugin, so delayed jobs
+                    // - Unit tests execute instantly after loading the WoT plugin, so delayed jobs
                     //   should not happen since their timing cannot be guaranteed to match the unit
                     //   tests execution state.
                   };
             };
         }
         
-        // Set the volatile mJob after all of startup is finished to ensure that stop() can use it
-        // *without* synchronization to check whether start() was called already.
+        // Set the volatile mJob after everything which stop() must cleanup is initialized to ensure
+        // that stop() can use the variable (without synchronization) to check whether cleanup will
+        // cover everything.
         mJob = new TickerDelayedBackgroundJob(
             jobRunnable, "WoT IdentityFetcher", PROCESS_COMMANDS_DELAY, ticker);
         
-        } // synchronized(this)
+        } // synchronized(mLock)
         } // synchronized(mWoT)
 
         Logger.normal(this, "start() finished.");
 	}
 	
 	/**
-     * Stops all running requests.<br><br>
-     * 
-     * Notice: Not synchronized so it can be run in parallel with {@link #run()}. This will allow it
-     * to call {@link DelayedBackgroundJob#terminate()} while run() is executing, which calls
-     * {@link Thread#interrupt()} on the run()-thread to cause it to exit quickly.
-	 */
+	 * Stops all running requests.
+	 * {@link SubscriptionManager#stop()} and {@link IdentityDownloaderSlow#stop()} are related to
+	 * this, please apply changes there as well. */
 	protected void stop() {
         Logger.normal(this, "stop()...");
 
 		if(logDEBUG) Logger.debug(this, "Trying to stop all requests");
 		
 		// The following code intentionally does NOT write to the mJob variable so it does not have
-		// to use synchronized(this). We do not want to synchronize because:
-		// 1) run() is synchronized(this), so we would not get the lock until run() is finished.
+		// to use synchronized(mLock). We do not want to synchronize because:
+		// 1) run() is synchronized(mLock), so we would not get the lock until run() is finished.
 		//    But we want to call mJob.terminate() immediately while run() is still executing to
 		//    make it call Thread.interrupt() upon run() to speed up its termination. So we
-		//    shouldn't require acquisition of the lock before terminate().
+		//    shouldn't require acquisition of the lock before mJob.terminate().
 		// 2) Keeping mJob as is makes sure that start() is not possible anymore so this object can
 		//    only have a single lifecycle. Recycling needs to be impossible: If we allowed
 		//    restarting, the cleanup of the USKRetrievers at the end of this function could damage
@@ -818,25 +1027,25 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 		//    same cycle 
 		
 		
-		// Since mJob can only transition from not "not started yet" as implied by the "==" here
-		// to "started" as implied by "!=", but never backwards, and is set by start() after
-		// everything is completed, this is thread-safe against concurrent start() / stop().
+		// Since mJob can only transition from not "not started yet", as implied by the "==" here,
+		// to "started" as implied by "!=", but never backwards, is volatile, and is set by start()
+		// *after* everything is initialized, this is safe against concurrent start() / stop().
 		if(mJob == MockDelayedBackgroundJob.DEFAULT)
-		    throw new IllegalStateException("start() not called yet!");
+			throw new IllegalStateException("start() not called/finished yet!");
 		
 		// We cannot guard against concurrent stop() here since we don't synchronize, we can only
 		// probabilistically detect it by assert(). Concurrent stop() is not a problem though since
 		// restarting jobs is not possible: We cannot run into a situation where we accidentally
 		// stop the wrong lifecycle. It can only happen that we do cleanup the cleanup which a
-		// different thread would have done, but they won't care since all used functions below will
-		// succeed silently if called multiple times.
+		// different thread would have done, but they won't care since all actions below will
+		// succeed silently if done multiple times.
 		assert !mJob.isTerminated() : "stop() called already";
 		
 		mJob.terminate();
         try {
             // We must wait without timeout since we need to cancel our requests at the core of
-            // Freenet (see below synchronized(this)) and the job thread might create requests until
-            // it is terminated.
+            // Freenet (see below synchronized(mLock)) and the job thread might create requests
+            // until it is terminated.
             mJob.waitForTermination(Long.MAX_VALUE);
         } catch (InterruptedException e) {
             // We are a shutdown function, there is no sense in sending a shutdown signal to us.
@@ -849,11 +1058,11 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
         // - start() is not possible anymore
         // - run() can only be executed by mJob, and it will not do so after waitForTermination().
         // 
-        // Nevertheless, all access to mRequests needs to be guarded by synchronized(this):
+        // Nevertheless, all access to mRequests needs to be guarded by synchronized(mLock):
         // - It is also accessed by our Freenet callback handlers which might be called by fred at
         //   arbitrary points in time.
         // - stop() can be called multiple times in parallel.
-		synchronized(this) {
+		synchronized(mLock) {
 		USKRetriever[] retrievers = mRequests.values().toArray(new USKRetriever[mRequests.size()]);		
 		int counter = 0;		 
 		for(USKRetriever r : retrievers) {
@@ -873,6 +1082,12 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
         Logger.normal(this, "stop() finished.");
 	}
 
+	@Override public void terminate() {
+		// terminate() is merely a wrapper around stop() in preparation of the TODO at
+		// Daemon.terminate() which requests renaming it to stop().
+		stop();
+	}
+
 	/**
 	 * Called when an identity is successfully fetched.
 	 */
@@ -889,6 +1104,19 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			bucket = result.asBucket();
 			inputStream = bucket.getInputStream();
 			
+			// Thanks to IdentityFileQueue we do NOT have to take mLock while consuming the
+			// InputStream:
+			// The queue exists to allow delaying import of the IdentityFileStream into the db4o
+			// database by serializing it to disk and having the separate thread of
+			// IdentityFileProcessor do the importing.
+			// This was implemented because download of IdentityFiles is usually faster than
+			// their processing and happens in parallel, so possibly many threads would call this 
+			// function here concurrently - but processing requires mLock so hundreds of threads
+			// would stall here if we did the processing in this function already.
+			//
+			// IdentityFileStream currently does not need to be close()d so we don't store it
+			// FIXME: It is very unsafe to assume the stream implementation won't be changed to
+			// need closure, just close it here anyway.
 			mQueue.add(new IdentityFileStream(realURI, inputStream));
 		}
 		catch(Exception e) {
@@ -899,4 +1127,10 @@ public final class IdentityFetcher implements USKRetrieverCallback, PrioRunnable
 			Closer.close(bucket);
 		}
 	}
+
+	@Override public void onNewEditionImported(Identity identity) {
+		// This callback is intentionally unused because it was added after the class was already
+		// deprecated.
+	}
+
 }

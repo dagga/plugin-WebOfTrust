@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.lang.Math.max;
+
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -13,9 +15,11 @@ import java.util.UUID;
 
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
+import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.util.AssertUtil;
 import plugins.WebOfTrust.util.ReallyCloneable;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
+import freenet.support.Logger;
 import freenet.support.StringValidityChecker;
 
 /**
@@ -110,6 +114,9 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 	// @IndexedField
 	private long mTrusterTrustListEdition;
 
+	/** @see #getTrusteeEdition() */
+	private long mTrusteeTrustListEdition;
+
     /** An {@link UUID} set by {@link EventSource#setVersionID(UUID)}. See its JavaDoc for an
      *  explanation of the purpose.<br>
      *  Stored as String to reduce db4o maintenance overhead. */
@@ -165,8 +172,8 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
             mID = trusterID  + "@" + trusteeID;
         }
 
-		private TrustID(String id) {
-			if(id.length() != LENGTH)
+		private TrustID(String id, boolean validate) {
+			if(validate && id.length() != LENGTH)
 				throw new IllegalArgumentException("ID has wrong length: " + id.length());
 
 			mID = id;
@@ -183,11 +190,15 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 				throw new IllegalArgumentException("TrustID has too few tokens: " + id);
 			}
 			
-			if(tokenizer.hasMoreTokens())
+			if(validate && tokenizer.hasMoreTokens())
 				throw new IllegalArgumentException("TrustID has too many tokens: " + id);
 			
-			mTrusterID = IdentityID.constructAndValidateFromString(rawTrusterID).toString();
-			mTrusteeID = IdentityID.constructAndValidateFromString(rawTrusteeID).toString();
+			mTrusterID =
+				validate ? IdentityID.constructAndValidateFromString(rawTrusterID).toString()
+				         : rawTrusterID;
+			mTrusteeID =
+				validate ? IdentityID.constructAndValidateFromString(rawTrusteeID).toString()
+				         : rawTrusteeID;
 		}
 
 		/**
@@ -195,7 +206,17 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		 * i.e. a valid {@link Identity#getID()} pair to describe a truster/trustee.
 		 * Does not check whether the database actually contains the given truster/trustee! */
 		public static TrustID constructAndValidate(String id) {
-			return new TrustID(id);
+			return new TrustID(id, true);
+		}
+
+		/** TODO: Performance: Use wherever possible. */
+		public static TrustID constructWithoutValidation(final String id) {
+			AssertUtil.assertDidNotThrow(new Runnable() {
+				@Override public void run() {
+					constructAndValidate(id);
+				}});
+			
+			return new TrustID(id, false);
 		}
 
 		/**
@@ -275,7 +296,12 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		setComment(comment);
 		
 		mLastChangedDate = (Date)mCreationDate.clone();	// Clone it because date is mutable
-		mTrusterTrustListEdition = truster.getEdition(); 
+		
+		mTrusterTrustListEdition = truster.getRawEdition(); 
+		// FIXME: Consume as argument so callers cannot forget to pass it, some already do!
+		// Notice that some current callers have already been changed to call
+		// setTrusteeEdition(), those calls can be removed then.
+		mTrusteeTrustListEdition = -1;
 	}
 	
 	@Override
@@ -318,17 +344,6 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		return mID;
 	}
 	
-	/**
-	 * @deprecated Only for being used in {@link WebOfTrust.upgradeDB()}
-	 */
-	@Deprecated
-	protected void generateID() {
-		checkedActivate(1);
-		if(mID != null)
-			throw new RuntimeException("ID is already set for " + this);
-		mID = new TrustID(getTruster(), getTrustee()).toString();
-	}
-
 	/** @return value Numeric value of this trust relationship. The allowed range is -100 to +100, including both limits. 0 counts as positive. */
 	public byte getValue() {
 		checkedActivate(1); // byte is a db4o primitive type so 1 is enough
@@ -399,7 +414,15 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 	 */
 	protected void trusterEditionUpdated() {
 		checkedActivate(1); // long is a db4o primitive type so 1 is enough
-		mTrusterTrustListEdition = getTruster().getEdition();
+		
+		// I've considered adding some obvious asserts but they wouldn't make sense here:
+		// - assert(the edition did actually change) wouldn't work because the function is just
+		//   called by every call to WebOfTrust.setTrust(), which a lot of times doesn't mean the
+		//   edition changed (e.g. when the user manually sets a trust, or when unit tests call it)
+		// - assert(getTruster().getCurrentEditionFetchState() == Fetched) wouldn't work because
+		//   unit tests often create Identitys without marking them as fetched.
+		
+		mTrusterTrustListEdition = getTruster().getLastFetchedEdition();
 	}
 	
 	public long getTrusterEdition() {
@@ -416,7 +439,66 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		checkedActivate(1);
 		mTrusterTrustListEdition = trusterEdition;
 	}
+
+	/**
+	 * Gets the latest edition of the trustee which the truster claims to have seen, specifically
+	 * the return value of {@link Identity#getLastFetchedMaybeValidEdition()} of the trustee as
+	 * returned on the truster's remote WoT instance.
+	 * See {@link EditionHint}.
+	 * A value of -1 is returned if the truster wasn't able to download the Identity yet.
+	 * 
+	 * We intentionally duplicate this information here instead of only keeping it in EditionHint
+	 * objects: {@link EditionHint} objects only exist while we have an intention to download
+	 * the truster, they are the download queue. So they will for example be deleted when the
+	 * trustee is distrusted and shouldn't be downloaded anymore.
+	 * As the trustee might become trusted again, we need a way to be able to restore the
+	 * EditionHint objects in the future - and that is this value here. */
+	public long getTrusteeEdition()  {
+		checkedActivate(1);
+		return mTrusteeTrustListEdition;
+	}
+
+	/** @see #getTrusteeEdition() */
+	void setTrusteeEdition(long trusteeEdition) {
+		// A negative edition is valid: It may indicate that the truster wasn't able to download
+		// the trustee yet; he merely has been told that the trustee may exist.
+		// We normalize it to -1 though.
+		trusteeEdition = max(-1, trusteeEdition);
+		
+		checkedActivate(1);
+		if(trusteeEdition < mTrusteeTrustListEdition) {
+			// FIXME: Count this event and punish the identity if it happens too often
+			// FIXME: This may in fact happen legally if the trustee was distrusted and then
+			// re-trusted at the truster's WoT - then markForRefetch() is called on the Identity,
+			// which may decrease its edition. We could perhaps not punish if the difference between
+			// the old and the new hint is only 1, but I think it may be possible for
+			// markForRefetch() to be called multiple times if the user changes his opinion about
+			// whether he trusts the identity multiple times.
+			Logger.warning(this, "Identity is trying to decrease an edition hint: "
+				+ "old hint: " + mTrusteeTrustListEdition
+				+ "; new hint: " + trusteeEdition
+				+ "; source: " + getTruster()
+				+ "; target: " + getTrustee()
+				);
+			return;
+		}
+		
+		mTrusteeTrustListEdition = trusteeEdition;
+	}
 	
+	void upgradeDatabaseFormatVersion7() {
+		checkedActivate(1);
+		// Trust objects now store a copy of the edition hint of the trustee from the truster.
+		// This is needed in case an identity becomes distrusted and re-trusted, see
+		// the JavaDoc of Trust.getTrusteeEdition().
+		// We can't populate this value with a real hint because we didn't store individual
+		// edition hints previously, we only stored the highest one of all trusters.
+		// So we initialize it to "-1" which indicates that the truster hasn't been able to
+		// download the trustee yet.
+		// (We cannot use setTrusteeEdition(), would throw because decreasing isn't legal)
+		mTrusteeTrustListEdition = -1;
+	}
+
 	/**
 	 * {@inheritDoc}
 	 */
@@ -476,6 +558,9 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		if(getTrusterEdition() != other.getTrusterEdition())
 			return false;
 		
+		// FIXME: Consider what to do with the new getTrusteeEdition(). If we want to propagate it
+		// using SubscriptionManager we should make differences of it cause inequality.
+		
 		if(!getComment().equals(other.getComment()))
 			return false;
 		
@@ -502,6 +587,19 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 
 	@Override
 	public void startupDatabaseIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest(true);
+	}
+
+	/**
+	 * Doesn't check the {@link #getTrusterEdition()} against the edition of the truster: The old
+	 * version of a Trust which is changed by the import of a new edition of the truster's trust
+	 * list references a truster at the new edition. See
+	 * {@link Persistent#serializedSnapshotIntegrityTest()}. */
+	@Override protected void serializedSnapshotIntegrityTest() throws Exception {
+		startupDatabaseIntegrityTest(false);
+	}
+
+	private void startupDatabaseIntegrityTest(boolean checkTrusterEdition) throws Exception {
 		activateFully();
 		
 		if(mTruster == null)
@@ -533,9 +631,25 @@ public final class Trust extends Persistent implements ReallyCloneable<Trust>, E
 		if(mLastChangedDate.after(CurrentTimeUTC.get()))
 			throw new IllegalStateException("mLastChangedDate is in the future");
 		
-		if(mTrusterTrustListEdition != getTruster().getEdition() && getTruster().getCurrentEditionFetchState() == Identity.FetchState.Fetched
-				&& !(getTruster() instanceof OwnIdentity)) // We do not update mTrusterTrustListEdition for OwnIdentities, they do not need it.
-			throw new IllegalStateException("mTrusterTrustListEdition is invalid: " + mTrusterTrustListEdition);
+		// Check whether mTrusterTrustListEdition matches the edition of the Truster which we
+		// last imported.
+		// Purpose of the && is to not throw in those special cases:
+		// 1st:
+		//   getLastFetchedEdition() will also return editions for which the FetchState is
+		//   ParsingFailed, but for those Trusts are not imported, so we must not throw for them
+		//   and thus must only throw if the fetch state is Fetched.
+		//   (Using getLastFetchedMaybeValidEdition() wouldn't work because there is no guarantee
+		//   that it actually matches what is stored in the database, hence the 'Maybe')
+		// 2nd:
+		//    We do not update mTrusterTrustListEdition for OwnIdentities, they do not need it.
+		if(checkTrusterEdition
+		        && mTrusterTrustListEdition != getTruster().getLastFetchedEdition()
+		        && getTruster().getCurrentEditionFetchState() == Identity.FetchState.Fetched
+		        && !(getTruster() instanceof OwnIdentity)) {
+			
+			throw new IllegalStateException(
+				"mTrusterTrustListEdition is invalid: " + mTrusterTrustListEdition);
+		}
 	}
 	
 	/** @see Persistent#serialize() */

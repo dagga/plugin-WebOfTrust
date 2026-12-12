@@ -11,20 +11,47 @@ import java.io.InputStream;
 import java.util.Arrays;
 
 import plugins.WebOfTrust.Identity.IdentityID;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
+import plugins.WebOfTrust.util.Pair;
 import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import freenet.keys.FreenetURI;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;
+import freenet.support.io.Closer;
 
 /**
  * {@link IdentityFileQueue} implementation which writes the files to disk instead of keeping them
  * in memory.<br><br>
+ * 
+ * NOTICE: While this implementation does preserve some files across restarts of WoT, it does not
+ * preserve all of them!  
+ * E.g. if a file had been {@link #poll()}ed during shutdown but processing of it had not been
+ * marked as finished by {@link IdentityFileStreamWrapper#close()} the file will be lost.  
+ * Thus users of this implementation must be safe against complete loss of the queue across
+ * restarts.  
+ * This is also demanded by the JavaDoc of the interface {@link IdentityFileQueue} for other, more
+ * sophisticated reasons which are NOT merely an implementation detail, it thus **must stay as
+ * is**!  
+ * TODO: Usability: Write a text file to the root dir of the queue which tells the user that it
+ * is safe to delete the queue and it thus does not have to be included in backups.
  * 
  * Deduplicating queue: Only the latest edition of each file is returned; see
  * {@link IdentityFileQueue} for details.<br>
  * The order of files is not preserved.<br>
  */
 final class IdentityFileDiskQueue implements IdentityFileQueue {
+
+	/** This number of files is calculated to result in at most ~ 1 GiB of disk usage considering
+	 *  the maximum size of each file.  
+	 *  The overhead for file headers was excluded from that for simplicity.  
+	 *  TODO: Make configurable through web interface. Also apply this to IdentityFileMemoryQueue
+	 *  (which is currently only used in tests, but perhaps some day someone adds an option to
+	 *  use it in production, so better have it correct now already).
+	 *  @see IdentityFileQueue#getSizeSoftLimit() */
+	private static final int SIZE_SOFT_LIMIT_FILES
+		= (1024*1024*1024) / XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE;
+
 	/** Subdirectory of WOT data directory where we put our data dirs. */
 	private final File mDataDir;
 
@@ -55,9 +82,18 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 
 	/** @see #getStatistics() */
 	private final IdentityFileQueueStatistics mStatistics = new IdentityFileQueueStatistics();
-	
+
+	/** @see #getStatisticsOfLastSession() */
+	private static final String STATISTICS_OF_LAST_SESSION_FILENAME = "Statistics.ser";
+
 	/** @see #registerEventHandler(BackgroundJob) */
 	private BackgroundJob mEventHandler;
+
+	/**
+	 * True once {@link #stop()} was called, makes {@link #add(IdentityFileStream)} ignore its
+	 * input.
+	 * Guarded by synchronized(this). */
+	private boolean mStopped = false;
 
 
 	/**
@@ -123,16 +159,17 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 
 			++mStatistics.mQueuedFiles;
 			++mStatistics.mTotalQueuedFiles;
+			++mStatistics.mLeftoverFilesOfLastSession;
 		}
-
+		
 		Logger.normal(this, "cleanDirectories(): Old queued files: " + mStatistics.mQueuedFiles);
 
 		// Processing dir policy:
 		// In theory we could move the files back to the queue. But its possible that a colliding
 		// filename exists there, which would need special code to handle.
-		// Since there should only be 1 file at a time in processing, and lost files will
-		// automatically be downloaded again, we just delete it to avoid the hassle of writing code
-		// for moving it back.
+		// Since there should only be 1 file at a time in processing, and the parent interface's
+		// JavaDoc allows us to delete queue contents during restarts of WoT, we just delete it to
+		// avoid the hassle of writing code for moving it back.
 		for(File file : mProcessingDir.listFiles()) {
 			if(!file.getName().endsWith(IdentityFile.FILE_EXTENSION)) {
 				Logger.warning(this, "cleanDirectories(): Unexpected file type: " + file);
@@ -191,12 +228,56 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		Logger.normal(this, "cleanDirectories(): Finished.");
 	}
 
+	/** FIXME: This doesn't seem to need to be synchronized based on what it does! I.e. computing
+	 *  a filename from the URI and checking if that file exists should be independent upon any
+	 *  state of this object.
+	 *  Removing the synchronization would be a good idea because:
+	 * - IdentityDownloaderSlow calls it while having taken other locks so that is prone to
+	 *   deadlocking.
+	 * - IdentityDownloaderSlow calls it frequently and thus it should be fast.
+	 *
+	 *  FIXME: This won't work if {@link #mDeduplicationEnabled} is false! Just get rid of the
+	 *  possibility to disable it, the {@link IdentityFetcher#DEBUG__NETWORK_DUMP_MODE} didn't
+	 *  work as intended anyway and IdentityFetcher itself is a legacy class now. */
+	@Override public synchronized boolean containsAnyEditionOf(FreenetURI identityFileURI) {
+		// TODO: Performance: Avoid computing the filename from the URI twice by replacing
+		// get*Filename() with a single call to compute the filename without the dir, and then
+		// constructing two new File(dir, filename) for the two dirs.
+		return getQueueFilename(identityFileURI).exists()
+		    || getProcessingDirFilename(identityFileURI).exists();
+	}
+
+	/**
+	 * After {@link #stop()} this ignores the given file, see the comment inside.
+	 * 
+	 * The downloaders are supposed to not call this after they have been terminated, but this
+	 * used to happen a long time after WoT had been terminated: fred calls
+	 * {@link IdentityDownloaderFast#onFound(freenet.keys.USK, long, freenet.client.FetchResult)}
+	 * for editions which a cancelled USK subscription had already found.
+	 * It was caught by then failing in assert(checkDiskConsistency()) here. */
 	@Override public synchronized void add(IdentityFileStream identityFileStream) {
+		if(mStopped) {
+			// Even downloaders which terminate properly can get here: WebOfTrust.terminate()
+			// stops them and this queue in parallel.
+			// Not writing the file is safe, the queue may lose files across restarts as specified
+			// by IdentityFileQueue. Writing it would happen after stop() saved the statistics of
+			// the session, and after unloading of WoT the directory might be in use by a new
+			// instance of the queue already.
+			// No exception: We are typically called on a thread of fred, it has no use for it.
+			Logger.warning(this, "add() called after stop(), ignoring: " + identityFileStream.mURI,
+				new RuntimeException("Exception not thrown, for logging a trace only!"));
+			Closer.close(identityFileStream.mXMLInputStream);
+			return;
+		}
+		
 		try {
 			// We increment the counter before errors could occur so erroneously dropped files are
 			// included: This ensures that the user might notice dropped files from the statistics
 			// in the UI.
 			++mStatistics.mTotalQueuedFiles;
+			mStatistics.mTimesOfQueuing.addLast(
+				new Pair<>(CurrentTimeUTC.getInMillis(),
+					mStatistics.mTotalQueuedFiles - mStatistics.mLeftoverFilesOfLastSession));
 			
 			File filename = getQueueFilename(identityFileStream.mURI);
 			// Delete for deduplication
@@ -313,13 +394,23 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		}
 	}
 
-	private String getEncodedIdentityID(FreenetURI identityURI) {
+	private File getProcessingDirFilename(FreenetURI identityFileURI) {
+		return new File(mProcessingDir, getQueueFilename(identityFileURI).getName());
+	}
+
+	private static String getEncodedIdentityID(FreenetURI identityURI) {
 		// Encode the ID with Base32 to ensure maximal filesystem compatibility.
 		// ([a-z] and [A-Z] cannot both be used since Windows filenames are case-insensitive.)
+		// TODO: Performance: Do we really need to use the fully validating version here?
 		return IdentityID.constructAndValidateFromURI(identityURI).toStringBase32();
 	}
 
-	@Override public synchronized IdentityFileStream poll() {
+	@Override public synchronized IdentityFileStreamWrapper poll() {
+		// Concurrent processing of files returned by poll() is not allowed, as specified in the
+		// parent interface. So mProcessingFiles should be 0 here unless the user violated that, or
+		// forgot to call close() upon a previously returned IdentityFileStreamWrapper.
+		assert(mStatistics.mProcessingFiles == 0);
+		
 		File[] queue = mQueueDir.listFiles();
 		assert(queue.length == mStatistics.mQueuedFiles);
 		
@@ -339,7 +430,15 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 				IdentityFile fileData = IdentityFile.read(queuedFile);
 				
 				// Before we can return the file data, we must move the on-disk file from mQueueDir
-				// to mProcessingDir to prevent it from getting poll()ed again.
+				// to mProcessingDir due to potential download of newer editions with the same
+				// filename which may happen after we've returned but before our caller has closed
+				// the stream we return:
+				// Moving it ensures IdentityFileStreamWrapperImpl cannot wrongly delete such
+				// concurrently downloaded newer editions upon close() just because their filename
+				// matches.
+				// It also prevents the file from being returned by the next call to poll() again in
+				// case processing fails fatally - that guarantees a single bogus file cannot
+				// permanently block processing by always being returned by poll().
 				File dequeuedFile = new File(mProcessingDir, queuedFile.getName());
 				assert(!dequeuedFile.exists());
 				if(!queuedFile.renameTo(dequeuedFile)) {
@@ -347,14 +446,12 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 			                                 + "; dest: " + dequeuedFile);
 				}
 				
-				// The InputStreamWithCleanup wrapper will remove the file from mProcessingDir once
-				// the stream is close()d.
+				// The IdentityFileStreamWrapperImpl wrapper will remove the file from
+				// mProcessingDir once the stream is close()d.
 				// TODO: Code quality: Close inner streams upon construction failure of outer ones.
-				// Not critical to fix: The streams do not lock any resources. Also, closing the
-				// InputStreamWithCleanup would delete the file even though we haven't returned it
-				// for processing yet.
-				IdentityFileStream result = new IdentityFileStream(fileData.getURI(),
-					new InputStreamWithCleanup(dequeuedFile, fileData,
+				// Not critical to fix: The streams do not lock any resources.
+				IdentityFileStreamWrapper result =  new IdentityFileStreamWrapperImpl(
+					dequeuedFile, fileData, new IdentityFileStream(fileData.getURI(),
 						new ByteArrayInputStream(fileData.mXML)));
 				
 				++mStatistics.mProcessingFiles;
@@ -392,11 +489,16 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		return null; // Queue is empty
 	}
 
-	/**
-	 * When we return {@link IdentityFileStream} objects from {@link IdentityFileDiskQueue#poll()},
-	 * we wrap their {@link InputStream} in this wrapper. Its purpose is to hook {@link #close()} to
-	 * implement cleanup of our disk directories. */
-	private final class InputStreamWithCleanup extends FilterInputStream {
+	@Override public synchronized int getSize() {
+		assert(mStatistics.mQueuedFiles == mQueueDir.listFiles().length);
+		return mStatistics.mQueuedFiles;
+	}
+
+	@Override public int getSizeSoftLimit() {
+		return SIZE_SOFT_LIMIT_FILES;
+	}
+
+	private final class IdentityFileStreamWrapperImpl implements IdentityFileStreamWrapper {
 		/**
 		 * The backend file in {@link IdentityFileDiskQueue#mProcessingDir}.<br>
 		 * On {@link #close()} we delete it; or archive it for debugging purposes if
@@ -409,21 +511,27 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		 * a new filename for archival. */
 		private final FreenetURI mSourceURI;
 
+		private final IdentityFileStream mStream;
+
 		/** Used to prevent {@link #close()} from executing twice */
 		private boolean mClosedAlready = false;
 
 
-		public InputStreamWithCleanup(File fileName, IdentityFile fileData,
-				InputStream fileStream) {
-			super(fileStream);
+		public IdentityFileStreamWrapperImpl(File fileName, IdentityFile fileData,
+				IdentityFileStream fileStream) {
 			mSourceFile = fileName;
 			mSourceURI = fileData.getURI();
+			mStream = fileStream;
+		}
+
+		@Override public IdentityFileStream getIdentityFileStream() {
+			return mStream;
 		}
 
 		@Override
 		public void close() throws IOException {
 			try {
-				super.close();
+				mStream.mXMLInputStream.close();
 			} finally {
 				synchronized(IdentityFileDiskQueue.this) {
 					// Prevent wrong value of mProcessingFiles by multiple calls to close(), which
@@ -444,9 +552,16 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 				}
 			}
 		}
-		
+
+		@Override protected void finalize() {
+			assert(mClosedAlready) : "Error: close() was not called!";
+		}
+
 		/** Must be called while synchronized(IdentityFileDiskQueue.this) */
 		private void deleteFile() {
+			if(logMINOR)
+				Logger.minor(this, "deleteFile() started for " + mSourceFile);
+			
 			++mStatistics.mFinishedFiles;
 			
 			if(mSourceFile.delete())
@@ -456,10 +571,16 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 			
 			assert(mStatistics.checkConsistency());
 			assert(checkDiskConsistency());
+			
+			if(logMINOR)
+				Logger.minor(this, "deleteFile() finished for " + mSourceFile);
 		}
 
 		/** Must be called while synchronized(IdentityFileDiskQueue.this) */
 		private void archiveFile() {
+			if(logMINOR)
+				Logger.minor(this, "archiveFile() started for " + mSourceFile);
+			
 			File moveTo = getAndReserveFinishedFilename(mSourceURI);
 
 			assert(mSourceFile.exists());
@@ -481,6 +602,9 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 			
 			assert(mStatistics.checkConsistency());
 			assert(checkDiskConsistency());
+			
+			if(logMINOR)
+				Logger.minor(this, "archiveFile() finished for " + mSourceFile);
 		}
 	}
 
@@ -496,7 +620,7 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 	 *     I = zero-padded integer counting up from 0, to tell the precise order in which queued
 	 *         files were processed. The padding is for nice sorting in the file manager.<br>
 	 *     HASH = the ID of the {@link Identity}.<br>
-	 *     E = the {@link Identity#getEdition() edition} of the identity file, as a zero-padded long
+	 *     E = the {@link Identity#getRawEdition() edition} of the identity file, as a zero-padded long
 	 *         integer.<br><br>
 	 * 
 	 * Notice: The filenames contain more information than WOT needs for general purposes of future
@@ -534,7 +658,30 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		assert(checkDiskConsistency());
 		return result;
 	}
-	
+
+	@Override public synchronized IdentityFileQueueStatistics getStatisticsOfLastSession()
+			throws IOException {
+		return IdentityFileQueueStatistics.read(
+			new File(mDataDir, STATISTICS_OF_LAST_SESSION_FILENAME));
+	}
+
+	private synchronized void saveStatistics() throws IOException {
+		File output = new File(mDataDir, STATISTICS_OF_LAST_SESSION_FILENAME);
+		output.delete();
+		mStatistics.write(output);
+	}
+
+	/** May be called multiple times. */
+	@Override public synchronized void stop() {
+		mStopped = true;
+		
+		try {
+			saveStatistics();
+		} catch(IOException e) {
+			Logger.error(this, "saveStatistics() failed!", e);
+		}
+	}
+
 	/**
 	 * Returns true if the numbers in {@link #mStatistics} match the amount of files in the on-disk
 	 * directories. */

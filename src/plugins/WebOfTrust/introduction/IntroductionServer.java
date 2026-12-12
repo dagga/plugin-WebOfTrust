@@ -14,12 +14,12 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.TransformerException;
 
 import plugins.WebOfTrust.Identity;
-import plugins.WebOfTrust.IdentityFetcher;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.introduction.captcha.CaptchaFactory1;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.TransferThread;
 
 import com.db4o.ObjectSet;
@@ -54,7 +54,7 @@ import freenet.support.io.ResumeFailedException;
  * 
  * @author xor (xor@freenetproject.org)
  */
-public final class IntroductionServer extends TransferThread {
+public final class IntroductionServer extends TransferThread implements Daemon {
 	
 	private static final int STARTUP_DELAY = 5 * 60 * 1000;
 	private static final int THREAD_PERIOD = 60 * 60 * 1000;
@@ -107,7 +107,7 @@ public final class IntroductionServer extends TransferThread {
 	/**
 	 * Creates an IntroductionServer
 	 */
-	public IntroductionServer(final WebOfTrust myWoT, final IdentityFetcher myFetcher) {
+	public IntroductionServer(final WebOfTrust myWoT) {
 		super(myWoT.getPluginRespirator().getNode(), myWoT.getPluginRespirator().getHLSimpleClient(), "WoT Introduction Server");
 		
 		mWoT = myWoT;
@@ -144,7 +144,7 @@ public final class IntroductionServer extends TransferThread {
 		return NativeThread.LOW_PRIORITY;
 	}
 
-	/** {@inheritDoc} */
+	/** @return {@link IntroductionPuzzleStore#getRequestClient()} */
     @Override public RequestClient getRequestClient() {
         return mPuzzleStore.getRequestClient();
     }
@@ -280,10 +280,11 @@ public final class IntroductionServer extends TransferThread {
 		
 		assert(!puzzle.wasInserted());
 		
-		RandomAccessBucket tempB = mTBF.makeBucket(XMLTransformer.MAX_INTRODUCTIONPUZZLE_BYTE_SIZE + 1);
+		RandomAccessBucket tempB = null;
 		OutputStream os = null;
 		
 		try {
+			tempB = mTBF.makeBucket(XMLTransformer.MAX_INTRODUCTIONPUZZLE_BYTE_SIZE + 1);
 			os = tempB.getOutputStream();
 			mWoT.getXMLTransformer().exportIntroductionPuzzle(puzzle, os); /* Provides synchronization on the puzzle */
 			Closer.close(os); os = null;

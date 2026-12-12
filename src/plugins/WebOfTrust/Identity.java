@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.lang.Math.min;
+
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -16,6 +18,9 @@ import java.util.Map.Entry;
 import java.util.UUID;
 
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
+import plugins.WebOfTrust.network.input.EditionHint;
+import plugins.WebOfTrust.network.input.IdentityDownloader;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.util.Base32;
 import plugins.WebOfTrust.util.ReallyCloneable;
 import freenet.keys.FreenetURI;
@@ -32,9 +37,7 @@ import freenet.support.codeshortification.IfNull;
  * 
  * It has a nickname and as many custom properties as needed (set by the user).
  * 
- * @author xor (xor@freenetproject.org)
- * @author Julien Cornuwel (batosai@freenetproject.org)
- */
+ * TODO: Code quality: Trim visibility of member variables. */
 public class Identity extends Persistent implements ReallyCloneable<Identity>, EventSource {
 
 	/** @see Serializable */
@@ -92,7 +95,11 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	protected FetchState mCurrentEditionFetchState;
 	
 	/** When obtaining identities through other people's trust lists instead of identity introduction, we store the edition number they have
-	 * specified and pass it as a hint to the USKManager. */
+	 * specified and pass it as a hint to the USKManager.
+	 * 
+	 * @deprecated **NOTICE:** Ignored by the new IdentityDownloader API! You **must** instead use
+	 *     {@link IdentityDownloader#storeNewEditionHintCommandWithoutCommit(EditionHint)}. */
+	@Deprecated
 	protected long mLatestEditionHint;
 	
 	/** @see #getLastFetchedDate() */
@@ -282,12 +289,19 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	/**
 	 * Creates an Identity. Only for being used by the WoT package and unit tests, not for user interfaces!
 	 * 
-	 * @param newRequestURI A {@link FreenetURI} to fetch this Identity 
-	 * @param newNickname The nickname of this identity
-	 * @param doesPublishTrustList Whether this identity publishes its trustList or not
-	 * @throws InvalidParameterException if a supplied parameter is invalid
-	 * @throws MalformedURLException if newRequestURI isn't a valid request URI
-	 */
+	 * @param newRequestURI A {@link FreenetURI} to fetch this Identity.  
+	 *    **NOTICE:** The edition of it is NOT used to initialize the edition of this Identity!  
+	 *    It will always be initialized to 0.  
+	 *    You must manually take care of passing the edition as {@link EditionHint} to the
+	 *    {@link IdentityDownloaderController}!
+	 *    
+	 *    The reason for initializing to 0 is security: It prevents remote peers from maliciously
+	 *    causing an Identity to never be downloaded by publishing a very high, non-existent edition
+	 *    in their trust list.
+	 *    
+	 *    TODO: Code quality: Throw {@link IllegalArgumentException} when edition is non-zero so
+	 *    we're guarded against callers having wrong assumptions by code, not merely documentation.
+	 * @param newNickname Can be null if not known yet. */
 	protected Identity(WebOfTrustInterface myWoT, FreenetURI newRequestURI, String newNickname, boolean doesPublishTrustList) throws InvalidParameterException, MalformedURLException {
 		initializeTransient(myWoT);
 		
@@ -299,6 +313,10 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		
 		try {
 			// We only use the passed edition number as a hint to prevent attackers from spreading bogus very-high edition numbers.
+			// FIXME: mLatestEditionHint is ignored by the new IdentityDownloader API, EditionHint
+			// objects have to be created instead.
+			// Review all callers of this constructor for whether they store an EditionHint object
+			// when they should and pass it to the IdentityDownloaderController then.
 			mLatestEditionHint = Math.max(newRequestURI.getEdition(), 0);
 		} catch (IllegalStateException e) {
 			mLatestEditionHint = 0;
@@ -321,14 +339,45 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	}	
 
 	/**
-	 * Creates an Identity. Only for being used by the WoT package and unit tests, not for user interfaces!
+	 * Copy constructor for {@link #clone()}.
 	 * 
-	 * @param newRequestURI A String that will be converted to {@link FreenetURI} before creating the identity
-	 * @param newNickname The nickname of this identity
-	 * @param doesPublishTrustList Whether this identity publishes its trustList or not
-	 * @throws InvalidParameterException if a supplied parameter is invalid
-	 * @throws MalformedURLException if the supplied requestURI isn't a valid request URI
-	 */
+	 * The values which the constructor for new identities derives from the request URI by
+	 * parsing, normalizing and validating it are copied as they are: The ID, the request URI and
+	 * the edition, and of {@link OwnIdentity} the insert URI, which is expensive to process again
+	 * as the request URI is derived from it by public key cryptography. They were normalized when
+	 * they were set, see {@link #startupDatabaseIntegrityTest()}.
+	 * The nickname, contexts and properties are set with the same setters as the constructor and
+	 * the previous implementation of clone() did, so they are validated the same way.
+	 * The result is the same object as the one of the previous implementation of clone(), see
+	 * IdentityCloneEquivalenceTest. */
+	Identity(Identity original) {
+		initializeTransient(original.mWebOfTrust);
+		original.activateFully();
+		
+		mID = original.getID();
+		mRequestURIString = original.mRequestURIString;
+		mCurrentEditionFetchState = original.getCurrentEditionFetchState();
+		mLatestEditionHint = original.getLatestEditionHint();
+		setCreationDate(original.getCreationDate());
+		mLastFetchedDate = (Date)original.mLastFetchedDate.clone(); // Date is mutable
+		
+		try {
+			if(original.mNickname != null)
+				setNickname(original.mNickname);
+		} catch(InvalidParameterException e) {
+			throw new RuntimeException(e);
+		}
+		setPublishTrustList(original.doesPublishTrustList());
+		mContexts = new ArrayList<String>(4);
+		setContexts(original.mContexts);
+		mProperties = new HashMap<String, String>();
+		setProperties(original.mProperties);
+		
+		// Set it *after* calling all setters since they would update it to the current time.
+		mLastChangedDate = (Date)original.mLastChangedDate.clone(); // Date is mutable
+	}
+
+	/** @see #Identity(WebOfTrustInterface, FreenetURI, String, boolean) */
 	public Identity(WebOfTrustInterface myWoT, String newRequestURI, String newNickname, boolean doesPublishTrustList)
 		throws InvalidParameterException, MalformedURLException {
 		
@@ -387,12 +436,119 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 
 	/**
 	 * Get the edition number of the request URI of this identity.
-	 * Safe to be called without any additional synchronization.
-	 */
-	public final long getEdition() {
+	 * 
+	 * ATTENTION: This does NOT take the {@link #getCurrentEditionFetchState()} into consideration.
+	 * I.e. the returned edition can have any FetchState - it may OR may not have been fetched yet
+	 * OR parsing might have failed.
+	 * For a more robust and readable codebase thus please whenever possible instead use one of:
+	 * - {@link #getLastFetchedEdition()}
+	 * - {@link #getLastFetchedMaybeValidEdition()}
+	 * - {@link #getNextEditionToFetch()}
+	 * - {@link OwnIdentity#getNextEditionToInsert()} (for {@link OwnIdentity} objects only)
+	 * 
+	 * @deprecated
+	 *    TODO: Code quality: Replace usages of this with the more specific getters as mentioned in
+	 *    the main JavaDoc text and remove this function afterwards. If it is not possible to
+	 *    replace all usages, perhaps at least make this function private.
+	 *    Afterwards please have a look at the TODO at {@link #getCurrentEditionFetchState()}
+	 *    which proposes what to change about that function then. */
+	@Deprecated
+	public final long getRawEdition() {
 		return getRequestURI().getEdition();
 	}
-	
+
+	/**
+	 * Returns the next edition which the Identity will likely publish.
+	 * If no edition has ever been published, this is 0.
+	 * Otherwise, it is {@link #getLastFetchedEdition()} + 1.
+	 * 
+	 * ATTENTION: For {@link OwnIdentity}s, this does NOT determine the next edition which they
+	 * should insert! Use {@link OwnIdentity#getNextEditionToInsert()} instead.
+	 * 
+	 * Notice: This does *not* take {@link EditionHint}s into account!
+	 * 
+	 * Notice: Even if the last downloaded edition was marked with {@link FetchState#ParsingFailed},
+	 * this will return the one after it. I.e. editions for which parsing failed should normally
+	 * not be downloaded again. */
+	public final long getNextEditionToFetch() {
+		// Adding 1 is valid even if no edition has been fetched because it will return -1 then:
+		// -1 + 1 = 0, which is the first valid edition.
+		return min(Long.MAX_VALUE - 1, getLastFetchedEdition()) + 1;
+	}
+
+	/**
+	 * Returns the last edition we know for sure it exists because we downloaded it.
+	 * Notice: Will also return that edition if parsing failed for it. If you don't want this,
+	 * use {@link #getLastFetchedMaybeValidEdition()}.
+	 * 
+	 * If no edition has ever been downloaded, returns -1. */
+	public final long getLastFetchedEdition() {
+		long edition = getRawEdition();
+		FetchState state = getCurrentEditionFetchState();
+		switch(state) {
+			case Fetched:
+			case ParsingFailed:
+				return edition;
+			case NotFetched:
+				assert(edition >= 0) : "0 is the first possible edition";
+				if(edition > 0)
+					return edition - 1;
+				
+				return -1;
+			default:
+				assert(false);
+				throw new UnsupportedOperationException("Unknown FetchState:" + state);
+		}
+	}
+
+	/**
+	 * Returns the last edition we downloaded if parsing succeeded for it.
+	 * Otherwise returns the previous edition.
+	 * Notice: If the Identity has published multiple editions in sequence for all of which parsing
+	 * failed, this edition may not be parseable as well - hence the "maybe" in the name.
+	 * 
+	 * FIXME: This is not satisfying. Add storage to this class to store the last actually valid
+	 * edition. This will be very useful to punish identities for publishing invalid editions.
+	 * 
+	 * If no edition has ever been downloaded and parsed successfully, returns -1. */
+	public final long getLastFetchedMaybeValidEdition() {
+		long edition = getRawEdition();
+		FetchState state = getCurrentEditionFetchState();
+		switch(state) {
+			case Fetched:
+				return edition;
+			case ParsingFailed:
+			case NotFetched:
+				assert(edition >= 0) : "0 is the first possible edition";
+				if(edition > 0)
+					return edition - 1;
+				
+				return -1;
+			default:
+				assert(false);
+				throw new UnsupportedOperationException("Unknown FetchState:" + state);
+		}
+	}
+
+	/**
+	 * Returns the {@link FetchState} of the {@link #getRawEdition()}.
+	 * 
+	 * TODO: Code quality: Deprecate or remove this once {@link #getRawEdition()} has been
+	 * removed. If that function has to stay, rename this one here to something like
+	 * "getRawEditionFetchState()" to match the name of the other function. Also see
+	 * {@link IdentityTest#testGetCurrentEditionFetchState()} for why "current" doesn't
+	 * make a lot of sense in between the new getters (they're listed below) - it doesn't fit their
+	 * naming pattern. 
+	 * If the other function is made private, consider making this one here private as well.
+	 * The concept of a "current" edition plus its fetch state shouldn't exist externally anymore
+	 * once the deprecated {@link #getRawEdition()} is removed; we nowadays instead externally
+	 * provide getters for different editions depending on the fetch state,  i.e.:
+	 * - {@link #getLastFetchedEdition()}
+	 * - {@link #getLastFetchedMaybeValidEdition()}
+	 * - {@link #getNextEditionToFetch()}
+	 * - {@link OwnIdentity#getNextEditionToInsert()} (for {@link OwnIdentity} objects only).
+	 * It will avoid confusion if the callers don't have to both query {@link #getRawEdition()}
+	 * *and* its fetch state because they then cannot forget about considering the fetch state. */
 	public final FetchState getCurrentEditionFetchState() {
 		checkedActivate(1);
 		return mCurrentEditionFetchState;
@@ -401,7 +557,8 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	/**
 	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example when writing an FCP parser.
 	 * It won't guarantee semantic integrity of the identity object because it does not update related things such as the date when it was fetched.
-	 * Instead, use the event handlers such as {@link #onFetched()}, {@link #onFetched(Date)} and {@link #onParsingFailed()}.
+	 * Instead, use the event handlers such as {@link #onFetchedAndParsedSuccessfully(long)},
+	 * {@link #onFetched(Date)} and {@link #onFetchedAndParsingFailed(long)}.
 	 * 
 	 * @param fetchState The desired fetch state.
 	 */
@@ -411,48 +568,17 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	}
 
 	/**
-	 * Sets the edition of the last fetched version of this identity.
-	 * That number is published in trustLists to limit the number of editions a newbie has to fetch before he actually gets ans Identity.
-	 * 
-	 * @param newEdition A long representing the last fetched version of this identity.
-	 * @throws InvalidParameterException If the new edition is less than the current one. TODO: Evaluate whether we shouldn't be throwing a RuntimeException instead
-	 */
-	protected void setEdition(long newEdition) throws InvalidParameterException {
-        // If we did not call checkedActivate(), db4o would not notice and not store the modified
-        // mRequestURIString - But checkedActivate() is done by the following getRequestURI()
-        // already, so we do not call it again here.
-        /* checkedActivate(1); */
-        final FreenetURI requestURI = getRequestURI();
-
-		// checkedActivate(mCurrentEditionFetchState, 1); is not needed, has no members
-		// checkedActivate(mLatestEditionHint, 1); is not needed, long is a db4o primitive type 
-		
-        long currentEdition = requestURI.getEdition();
-		
-		if (newEdition < currentEdition) {
-			throw new InvalidParameterException("The edition of an identity cannot be lowered.");
-		}
-		
-		if (newEdition > currentEdition) {
-            // String is a db4o primitive type, and thus automatically deleted. This also applies
-            // to the enum and long which we set in the following code.
-            /* checkedDelete(mRequestURIString); */
-            mRequestURIString = requestURI.setSuggestedEdition(newEdition).toString();
-			mCurrentEditionFetchState = FetchState.NotFetched;
-			if (newEdition > mLatestEditionHint) {
-				// Do not call setNewEditionHint() to prevent confusing logging.
-				mLatestEditionHint = newEdition;
-			}
-			updated();
-		}
-	}
-
-	/**
 	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example when writing an FCP parser.
 	 * It won't guarantee semantic integrity of the identity object, for example it allows lowering of the edition.
-	 * Instead, use {@link #setEdition(long)} whenever possible.
-	 */
+	 * Instead, when possible use one of:
+	 * - {@link #onFetchedAndParsedSuccessfully(long)}
+	 * - {@link #onFetchedAndParsingFailed(long)}
+	 * - {@link #onFetched(long, boolean, Date)}.
+	 * - {@link #markForRefetch()} */
 	public void forceSetEdition(final long newEdition) {
+		if(newEdition < 0)
+			throw new IllegalArgumentException("Invalid edition: " + newEdition);
+		
         // If we did not call checkedActivate(), db4o would not notice and not store the modified
         // mRequestURIString - But checkedActivate() is done by the following getRequestURI()
         // already, so we do not call it again here.
@@ -473,7 +599,11 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 			updated();
 		}
 	}
-	
+
+	/**
+	 * @deprecated
+	 *     Use {@link IdentityDownloader#storeNewEditionHintCommandWithoutCommit(EditionHint)} */
+	@Deprecated
 	public final long getLatestEditionHint() {
 		checkedActivate(1); // long is a db4o primitive type so 1 is enough
 		return mLatestEditionHint;
@@ -486,7 +616,9 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	 * fetched anymore.
 	 * 
 	 * @return True, if the given hint was newer than the already stored one. You have to tell the {@link IdentityFetcher} about that then.
-	 */
+	 * @deprecated
+	 *     Use {@link IdentityDownloader#storeNewEditionHintCommandWithoutCommit(EditionHint)} */
+	@Deprecated
 	protected final boolean setNewEditionHint(long newLatestEditionHint) {
 		checkedActivate(1); // long is a db4o primitive type so 1 is enough
 		
@@ -503,7 +635,10 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example when writing an FCP parser.
 	 * It won't guarantee semantic integrity of the identity object, for example it allows lowering of the edition hint.
 	 * Instead, use {@link #setNewEditionHint(long)} whenever possible.
-	 */
+	 * 
+	 * @deprecated
+	 *     Use {@link IdentityDownloader#storeNewEditionHintCommandWithoutCommit(EditionHint)} */
+	@Deprecated
 	public void forceSetNewEditionHint(long newLatestEditionHint) {
 		checkedActivate(1); // long is a db4o primitive type so 1 is enough
 		mLatestEditionHint = newLatestEditionHint;
@@ -526,23 +661,55 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
         mRequestURIString = requestURI.toString();
 
 		// TODO: I decided that we should not decrease the edition hint here. Think about that again.
+		// FIXME: This needs to be reconsidered for the new IdentityDownloader API since it uses
+		// external EditionHint objects which are stored in the database to track hints.
+		// It will likely be dealt with by adding a callback to the interface IdentityDownloader
+		// which is called by any code which calls markForRefetch() and thus decreaseEdition(), so
+		// decreaseEdition() needs not do anything with the new API either. And it mustn't do
+		// anything even since the EditionHint object database is managed by the
+		// IdentityDownloaderSlow, outside classes must not interfere with it.
 	}
 	
 	/**
 	 * Marks the current edition of this identity as not fetched if it was fetched already.
 	 * If it was not fetched, decreases the edition of the identity by one.
 	 * 
-	 * Called by the {@link WebOfTrust} when the {@link Score} of an identity changes from negative or 0 to > 0 to make the {@link IdentityFetcher} re-download it's
-	 * current trust list. This is necessary because we do not create the trusted identities of someone if he has a negative score. 
-	 */
+	 * Called by the {@link WebOfTrust}'s {@link Score} computation functions when the Identity's
+	 * XML was eligible for downloading but the {@link Trust} list in it wasn't eligible for import
+	 * (see {@link XMLTransformer#importIdentity(FreenetURI, java.io.InputStream)}) and has just
+	 * become eligible due to a changed Score.
+	 * Changes the {@link #getNextEditionToFetch()} to re-download the current XML to obtain the
+	 * trust list for import. Will only have an effect if you notify the {@link IdentityDownloader}
+	 * about the changed value by calling
+	 * {@link IdentityDownloader#storeStartFetchCommandWithoutCommit(Identity)}.
+	 * 
+	 * FIXME: Rename to onRefetchRequired() to be coherent with the other functions related to the
+	 * edition / fetch state. */
 	protected void markForRefetch() {
 		checkedActivate(1);
 		// checkedActivate(mCurrentEditionFetchState, 1); not needed, it has no members
 		
+		// TODO: Code quality: Replace the below with switch() statement.
+		
 		if (mCurrentEditionFetchState == FetchState.Fetched) {
 			mCurrentEditionFetchState = FetchState.NotFetched;
 		} else {
+			// The current edition won't be eligible for refetching because it is either not
+			// fetchable or not parseable, so try the previous one.
+			// TODO: Is the NotFetched meaning it is not fetchable actually possible? We don't set
+			// it on DataNotFound for sure so it could only happen if something increments the
+			// edition after a previous one was fetched. But that isn't done anywhere either I
+			// think.
+			// Still it's probably better to just assume it is not fetchable: The worst which can
+			// happen is that we download two editions instead of one, which doesn't hurt given
+			// that markForRefetch() won't be used a lot. And in turn the code is more robust
+			// against changes of how mCurrentEditionFetchState is populated by outside code.
+			
+			assert(mCurrentEditionFetchState == FetchState.NotFetched
+			    || mCurrentEditionFetchState == FetchState.ParsingFailed);
+			
 			decreaseEdition();
+			mCurrentEditionFetchState = FetchState.NotFetched;
 		}
 	}
 	
@@ -568,43 +735,62 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		checkedActivate(1);  // Date is a db4o primitive type so 1 is enough
 		return (Date)mLastChangedDate.clone();	// Clone it because date is mutable
 	}
-	
-	/**
-	 * Has to be called when the identity was fetched and parsed successfully. Must not be called before setEdition!
-	 */
-	protected final void onFetched() {
-		onFetched(CurrentTimeUTC.get());
+
+	/** @see #onFetched(long, boolean, Date) */
+	protected final void onFetchedAndParsedSuccessfully(long edition) {
+		onFetched(edition, true, null);
 	}
-	
+
+	/** @see #onFetched(long, boolean, Date) */
+	protected final void onFetchedAndParsingFailed(long edition) {
+		onFetched(edition, false, null);
+	}
+
 	/**
-	 * Can be used for restoring the last-fetched date from a copy of the identity.
-	 * When an identity is fetched in normal operation, please use the version without a parameter. 
+	 * Shall be called when we downloaded a new edition of this Identity and tried parsing it.
 	 * 
-	 * Must not be called before setEdition!
-	 */
-	protected final void onFetched(Date fetchDate) {
+	 * You should typically instead use one of the two following wrappers as they are more
+	 * self-explanatory by including the boolean in their name:
+	 * - {@link #onFetchedAndParsedSuccessfully(long)}
+	 * - {@link #onFetchedAndParsingFailed(long)}
+	 * 
+	 * Updates the affected related values:
+	 * - {@link #getRequestURI()}
+	 * - {@link #getLastFetchedEdition()}
+	 * - {@link #getLastFetchedMaybeValidEdition()}
+	 * - {@link #getCurrentEditionFetchState()}
+	 * - {@link #getLastFetchedDate()}
+	 * - {@link #getLastChangeDate()}
+	 * - {@link #getLatestEditionHint()} */
+	protected void onFetched(long edition, boolean parsingSucceeded, Date when) {
+		if(edition < 0)
+			throw new IllegalArgumentException("Invalid edition, must be >= 0: " + edition);
+		
+		// Don't even accept the "==" case: While it is a valid concern to re-download an edition
+		// for some purposes (Identity wasn't eligible to cast Trust votes but is now), this should
+		// be done by first marking it as *not* fetched.
+		if(edition <= getLastFetchedEdition()) {
+			throw new IllegalStateException(
+				"onFetched() called for old edition! Passed edition: " + edition
+				+ "; Last fetched edition: " + getLastFetchedEdition());
+		}
+		
+		// Activation is also needed so db4o stores the writes.
+		// 1 is a sufficient depth because all those variables are primitive types to db4o.
+		// This also means we don't have to call deleteWithoutCommit() on the old values.
 		checkedActivate(1);
 		
-		mCurrentEditionFetchState = FetchState.Fetched;
+		mRequestURIString = getRequestURI().setSuggestedEdition(edition).toString();
+		mCurrentEditionFetchState
+			= parsingSucceeded ? FetchState.Fetched : FetchState.ParsingFailed;
 		
-		// checkedDelete(mLastFetchedDate); /* Not stored because db4o considers it as a primitive */
-		mLastFetchedDate = (Date)fetchDate.clone();	// Clone it because date is mutable
+		mLastFetchedDate = (when != null) ? (Date)when.clone() : CurrentTimeUTC.get();
+		mLastChangedDate = (Date)mLastFetchedDate.clone();
 		
-		updated();
-	}
-	
-	/**
-	 * Has to be called when the identity was fetched and parsing failed. Must not be called before setEdition!
-	 */
-	protected final void onParsingFailed() {
-		checkedActivate(1);
-		
-		mCurrentEditionFetchState = FetchState.ParsingFailed;
-		
-		// checkedDelete(mLastFetchedDate); /* Not stored because db4o considers it as a primitive */
-		mLastFetchedDate = CurrentTimeUTC.get();
-		
-		updated();
+		if(edition > mLatestEditionHint) {
+			// Do not call setNewEditionHint() to prevent confusing logging.
+			mLatestEditionHint = edition;
+		}
 	}
 
 	/**
@@ -980,6 +1166,29 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		mLastChangedDate = CurrentTimeUTC.get();
 	}
 
+	/**
+	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example
+	 * when restoring an Identity from the network. It won't guarantee semantic integrity of the
+	 * Identity object, for example it may allow decreasing the Date.
+	 * Instead use {@link #updated()} whenever possible. */
+	public final void forceSetLastChangeDate(Date lastChangedDate) {
+		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		// checkedDelete(mLastChangedDate); // Not stored because db4o considers it as a primitive
+		mLastChangedDate = (Date)lastChangedDate.clone();
+	}
+
+	/**
+	 * ATTENTION: Only use this when you need to construct arbitrary Identity objects - for example
+	 * when replacing an {@link OwnIdentity} with a non-own Identity in
+	 * {@link WebOfTrust#deleteOwnIdentity(String)}. It won't guarantee semantic integrity of the
+	 * Identity object, for example it doesn't change the edition or {@link FetchState}.
+	 * Instead use {@link #onFetched(long, boolean, Date)} whenever possible. */
+	protected final void forceSetLastFetchedDate(Date lastFetchedDate) {
+		checkedActivate(1); // Date is a db4o primitive type so 1 is enough
+		// checkedDelete(mLastFetchedDate); // Not stored because db4o considers it as a primitive
+		mLastFetchedDate = (Date)lastFetchedDate.clone();
+	}
+
 	/** @return A String containing everything which {@link #equals(Object)} would compare. */
 	@Override
 	public String toString() {
@@ -1085,34 +1294,12 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	}
 	
 	/**
-	 * Clones this identity. Does <b>not</b> clone the {@link Date} attributes, they are initialized to the current time!
+	 * Clones this identity, including the {@link Date} attributes.
+	 * Does not copy the {@link #getVersionID()}, see {@link #Identity(Identity)}.
 	 */
 	@Override
 	public Identity clone() {
-		try {
-			Identity clone = new Identity(mWebOfTrust, getRequestURI(), getNickname(), doesPublishTrustList());
-			
-			activateFully(); // For performance only
-			clone.setEdition(getEdition());
-			clone.setNewEditionHint(getLatestEditionHint());
-			clone.setCreationDate(getCreationDate());
-			clone.mCurrentEditionFetchState = getCurrentEditionFetchState();
-			clone.mLatestEditionHint = getLatestEditionHint(); // Don't use the setter since it won't lower the current edition hint.
-			clone.setContexts(getContexts());
-			clone.setProperties(getProperties());
-			// Clone it because date is mutable. Set it *after* calling all setters since they would
-			// update it to the current time otherwise.
-	        clone.mLastChangedDate = (Date)mLastChangedDate.clone();
-	        
-			return clone;
-			
-		} catch (InvalidParameterException e) {
-			throw new RuntimeException(e);
-		} catch (MalformedURLException e) {
-			/* This should never happen since we checked when this object was created */
-			Logger.error(this, "Caugth MalformedURLException in clone()", e);
-			throw new IllegalStateException(e); 
-		}
+		return new Identity(this);
 	}
 
 	@Override public Identity cloneP() {
@@ -1174,6 +1361,33 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
         // OwnIdentity.upgradeDatabaseFormatVersion12345WithoutCommit() needs this, don't remove it
         storeWithoutCommit();
     }
+
+	/**
+	 * Used by WebOfTrust.upgradeDatabaseFormatVersion7():
+	 * Before format version 8, {@link OwnIdentity}s were marked as {@link FetchState#Fetched}
+	 * without a {@link #getLastFetchedDate()}, i.e. it stayed at <code>new Date(0)</code>, at
+	 * their creation and when they were inserted. Identitys converted by
+	 * {@link WebOfTrust#deleteOwnIdentity(String)} copied that.
+	 * The code of format 8 relies on the date of a fetched edition being set: E.g.
+	 * {@link WebOfTrust#deleteOwnIdentity(String)} now copies it to the date of last change of the
+	 * converted Identity, which would then be before its creation date and thus fail
+	 * {@link #startupDatabaseIntegrityTest()}.
+	 * So set it to the creation date, as the constructor of {@link OwnIdentity} now does. The
+	 * creation date is always before or at the date of last change, as the integrity test demands.
+	 *
+	 * Does not store the Identity.
+	 * @return True if the Identity was changed. */
+	final boolean upgradeDatabaseFormatVersion7WithoutCommit() {
+		checkedActivate(1); // Date and enum are db4o primitive types so 1 is enough
+
+		if(mCurrentEditionFetchState == FetchState.NotFetched
+				|| !mLastFetchedDate.equals(new Date(0))) {
+			return false;
+		}
+
+		mLastFetchedDate = getCreationDate();
+		return true;
+	}
 
 	/**
 	 * Locks the WoT and the database and stores the identity.
@@ -1249,6 +1463,10 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 		} catch (MalformedURLException e) {
             throw new IllegalStateException("Request URI is invalid: " + e);
 		}
+		
+		// Not checked by testAndNormalizeRequestURI()
+		if(requestURI.getEdition() < 0)
+			throw new IllegalStateException("Edition is below 0: " + requestURI.getEdition());
 		
         if(!mID.equals(IdentityID.constructAndValidateFromURI(requestURI).toString()))
             throw new IllegalStateException("ID does not match request URI!");

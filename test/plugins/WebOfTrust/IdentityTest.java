@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static plugins.WebOfTrust.util.DateUtil.waitUntilCurrentTimeUTCIsAfter;
+
 import java.net.MalformedURLException;
 import java.util.Date;
 
@@ -71,14 +73,21 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 	 */
 	public void testClone() throws MalformedURLException, InvalidParameterException, IllegalArgumentException, IllegalAccessException, InterruptedException {
 		final Identity original = new Identity(mWoT, getRandomSSKPair()[1], getRandomLatinString(Identity.MAX_NICKNAME_LENGTH), true);
-		original.setEdition(10); // Make sure to use a non-default edition
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getCreationDate());
+		original.onFetchedAndParsedSuccessfully(10);
+		assertTrue(original.getLastFetchedDate().after(original.getCreationDate()));
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getLastFetchedDate());
+		original.updated();
+		assertTrue(original.getLastChangeDate().after(original.getLastFetchedDate()));
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getLastChangeDate());
+		
 		original.setNewEditionHint(20); // Make sure to use a non-default edition hint
 		original.addContext(getRandomLatinString(Identity.MAX_CONTEXT_NAME_LENGTH));
 		original.setProperty(getRandomLatinString(Identity.MAX_PROPERTY_NAME_LENGTH),
 		                     getRandomLatinString(Identity.MAX_PROPERTY_VALUE_LENGTH));
-		
-		Thread.sleep(10); // Identity contains Date mLastChangedDate which might not get properly cloned.
-		assertFalse(CurrentTimeUTC.get().equals(original.getLastChangeDate()));
 		
 		final Identity clone = original.clone();
 		
@@ -98,11 +107,33 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 	}
 	
 	public void testConstructors() throws MalformedURLException, InvalidParameterException {
-		final Identity identity = new Identity(mWoT, "USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/-1",
-				getRandomLatinString(Identity.MAX_NICKNAME_LENGTH), true);
+		String nickname = getRandomLatinString(Identity.MAX_NICKNAME_LENGTH);
+		String uri = "USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/5";
 		
-		assertEquals(0, identity.getEdition());
-		assertEquals(0, identity.getLatestEditionHint());
+		final Identity identity = new Identity(mWoT, uri, nickname, true);
+		
+		assertSame(mWoT, identity.getWebOfTrust());
+		
+		// The edition of the URI we provide to the constructor must be ignored for security
+		// reasons: The URI may have been obtained from a remote peer, and they might maliciously
+		// hand out a very high edition number which does not actually exist in order to block the
+		// download of the target Identity indefinitely.
+		assertEquals(new FreenetURI(uri).setSuggestedEdition(0), identity.getRequestURI());
+		
+		assertEquals(FetchState.NotFetched, identity.getCurrentEditionFetchState());
+		assertEquals(-1, identity.getLastFetchedEdition());
+		assertEquals(-1, identity.getLastFetchedMaybeValidEdition());
+		assertEquals(0, identity.getNextEditionToFetch());
+		assertEquals(5, identity.getLatestEditionHint());
+		
+		assertEquals(nickname, identity.getNickname());
+		
+		assertEquals(true, identity.doesPublishTrustList());
+		
+		// TODO: Code quality: Test the other constructor(s), currently only tested implicitly by
+		// being called by the one we just tested.
+		// TODO: Code quality: Test with different / invalid parameters
+		// TODO: Code quality: Test handling of a negative edition being passed in the FreenetURI.
 	}
 	
 	public void testInsertRequestUriMixup() throws InvalidParameterException {		
@@ -248,38 +279,65 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 		assertNotSame(uriWithProperEdition, identity.getRequestURI());
 	}
 	
-	public final void testGetEdition() throws InvalidParameterException {
+	public final void testGetRawEdition() throws InvalidParameterException {
 		assertEquals(23, requestUri.getSuggestedEdition());
 		// The edition which is passed in during construction of the identity MUST NOT be stored as the current edition
 		// - it should be stored as an edition hint as we cannot be sure whether the edition really exists because
 		// identity URIs are usually obtained from not trustworthy sources.
-		assertEquals(0, identity.getEdition());
-		identity.setEdition(10);
-		assertEquals(10, identity.getEdition());
+		assertEquals(0, identity.getRawEdition());
+		identity.onFetchedAndParsedSuccessfully(10);
+		assertEquals(10, identity.getRawEdition());
 	}
 	
 	public final void testGetCurrentEditionFetchState() {
+		assertEquals(-1, identity.getLastFetchedEdition());
+		assertEquals(-1, identity.getLastFetchedMaybeValidEdition());
 		assertEquals(FetchState.NotFetched, identity.getCurrentEditionFetchState());
+		assertEquals(0, identity.getNextEditionToFetch());
 		
-		identity.onFetched();
+		identity.onFetchedAndParsedSuccessfully(identity.getNextEditionToFetch());
+		assertEquals(0, identity.getLastFetchedEdition());
+		assertEquals(0, identity.getLastFetchedMaybeValidEdition());
 		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
+		assertEquals(1, identity.getNextEditionToFetch());
 		
-		identity.onParsingFailed();
+		identity.onFetchedAndParsingFailed(identity.getNextEditionToFetch());
+		assertEquals(1, identity.getLastFetchedEdition());
+		assertEquals(0, identity.getLastFetchedMaybeValidEdition());
 		assertEquals(FetchState.ParsingFailed, identity.getCurrentEditionFetchState());
+		assertEquals(2, identity.getNextEditionToFetch());
 		
-		identity.onFetched();
+		identity.onFetchedAndParsedSuccessfully(identity.getNextEditionToFetch());
+		assertEquals(2, identity.getLastFetchedEdition());
+		assertEquals(2, identity.getLastFetchedMaybeValidEdition());
 		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
+		assertEquals(3, identity.getNextEditionToFetch());
 		identity.markForRefetch();
+		assertEquals(1, identity.getLastFetchedEdition());
+		assertEquals(1, identity.getLastFetchedMaybeValidEdition());
 		assertEquals(FetchState.NotFetched, identity.getCurrentEditionFetchState());
+		assertEquals(2, identity.getNextEditionToFetch());
+		identity.onFetchedAndParsedSuccessfully(identity.getNextEditionToFetch());
+		assertEquals(2, identity.getLastFetchedEdition());
+		assertEquals(2, identity.getLastFetchedMaybeValidEdition());
+		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
+		assertEquals(3, identity.getNextEditionToFetch());
 	}
 
-	public final void testSetEdition() throws InvalidParameterException, InterruptedException {
+	/**
+	 * TODO: Code quality: This used to test the function Identity.setEdition() which has been
+	 * removed in favor of the rewrite {@link Identity#onFetchedAndParsedSuccessfully(long)}.
+	 * The test was changed to use the new function without reconsidering what it tests.
+	 * Review the replacement function and adapt the test to be more suitable for it. */
+	public final void testOnFetchedAndParsedSuccessfullyLong()
+			throws InvalidParameterException, InterruptedException {
+		
 		// Test preconditions
-		assertEquals(0, identity.getEdition());
-		assertEquals(identity.getEdition(), identity.getRequestURI().getEdition());
+		identity.onFetchedAndParsedSuccessfully(0);
+		assertEquals(0, identity.getLastFetchedEdition());
+		assertEquals(0, identity.getRequestURI().getEdition());
 		assertEquals(23, requestUri.getEdition());
 		assertEquals(requestUri.getEdition(), identity.getLatestEditionHint());
-		identity.onFetched();
 		@Ignore
 		class OldLastChangedDate {
 			Date self;
@@ -288,7 +346,7 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 			}
 			public void update() throws InterruptedException {
 				self = identity.getLastChangeDate();
-				Thread.sleep(10); // Make sure CurrentTimeUTC.get() changes.
+				waitUntilCurrentTimeUTCIsAfter(self);
 			}
 			@Override
 			public boolean equals(Object other) {
@@ -297,18 +355,19 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 		};
 		OldLastChangedDate oldLastChangedDate = new OldLastChangedDate();
 		
-		// Test fetching of a new edition while edition hint stays valid and fetch state gets invalidated
-		identity.setEdition(10);
-		assertEquals(10, identity.getEdition());
-		assertEquals(identity.getEdition(), identity.getRequestURI().getEdition());
+		// Test fetching of a new edition while edition hint stays valid
+		identity.onFetchedAndParsedSuccessfully(10);
+		assertEquals(10, identity.getLastFetchedEdition());
+		assertEquals(10, identity.getRequestURI().getEdition());
 		assertEquals(23, identity.getLatestEditionHint());
-		assertEquals(FetchState.NotFetched, identity.getCurrentEditionFetchState());
+		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
 		assertFalse(oldLastChangedDate.equals(identity.getLastChangeDate()));
 		// Test done.
 		
 		// Test fetching of a new edition which invalidates the edition hint
 		oldLastChangedDate.update();
-		identity.setEdition(24);
+		identity.onFetchedAndParsedSuccessfully(24);
+		assertEquals(24, identity.getLastFetchedEdition());
 		assertEquals(24, identity.getLatestEditionHint());
 		assertFalse(oldLastChangedDate.equals(identity.getLastChangeDate()));
 		// Test done.
@@ -323,26 +382,15 @@ public final class IdentityTest extends AbstractJUnit3BaseTest {
 		// Test whether decreasing of edition is correctly disallowed
 		oldLastChangedDate.update();
 		try {
-			identity.setEdition(23);
-			fail("Decreasing the edition should not be allowed");
-		} catch(InvalidParameterException e) {
-			assertEquals(24, identity.getEdition());
-			assertEquals(identity.getEdition(), identity.getRequestURI().getEdition());
+			identity.onFetchedAndParsedSuccessfully(24);
+			fail("Decreasing/refetching the edition should not be allowed");
+		} catch(IllegalStateException e) {
+			assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
+			assertEquals(24, identity.getLastFetchedEdition());
+			assertEquals(24, identity.getRequestURI().getEdition());
 			assertEquals(50, identity.getLatestEditionHint());
 			assertTrue(oldLastChangedDate.equals(identity.getLastChangeDate()));
 		}
-		// Test done.
-		
-		// Test setEdition(currentEdition) - should not touch the edition hint.
-		assertEquals(50, identity.getLatestEditionHint());
-		identity.onFetched();
-		oldLastChangedDate.update();
-		identity.setEdition(identity.getEdition());
-		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
-		assertEquals(24, identity.getEdition());
-		assertEquals(identity.getEdition(), identity.getRequestURI().getEdition());
-		assertEquals(50, identity.getLatestEditionHint());
-		assertTrue(oldLastChangedDate.equals(identity.getLastChangeDate()));
 		// Test done.
 	}
 	

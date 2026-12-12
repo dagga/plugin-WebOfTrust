@@ -3,9 +3,14 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static plugins.WebOfTrust.WebOfTrustInterface.WOT_NAME;
+import static plugins.WebOfTrust.util.DateUtil.waitUntilCurrentTimeUTCIsAfter;
+
 import java.net.MalformedURLException;
 import java.util.ArrayList;
+import java.util.Date;
 
+import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -27,11 +32,51 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 	private final String insertURIStringSSKPlain = "SSK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/";
 
 	public void testConstructors() throws MalformedURLException, InvalidParameterException {
-		final OwnIdentity identity = new OwnIdentity(mWoT, "SSK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/",
-				getRandomLatinString(OwnIdentity.MAX_NICKNAME_LENGTH), true);
+		String uri = "SSK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/";
+		String nickname = getRandomLatinString(OwnIdentity.MAX_NICKNAME_LENGTH);
+		boolean publishesTrustList = true;
 		
-		assertEquals(0, identity.getEdition());
+		OwnIdentity identity = new OwnIdentity(mWoT, uri, nickname, publishesTrustList);
+		
+		assertSame(mWoT, identity.getWebOfTrust());
+		
+		FreenetURI wotURI
+			= new FreenetURI(uri).setKeyType("USK").setDocName(WOT_NAME).setSuggestedEdition(0);
+		FreenetURI requestURI = wotURI.deriveRequestURIFromInsertURI();
+		assertEquals(wotURI, identity.getInsertURI());
+		assertEquals(requestURI, identity.getRequestURI());
+		
+		assertEquals(0, identity.getNextEditionToInsert());
+		// The natural state of an OwnIdentity is to have its next edition to be inserted always be
+		// marked as FetchState.Fetched before it is even inserted and thus couldn't really have
+		// been fetched yet. This ensures multiple things:
+		// - in the case of not even have inserted the first edition 0 yet, it makes sense because
+		//   the OwnIdentity does exist locally already and contains data. Consider this especially
+		//   from the perspective of another local user which views the OwnIdentity as a non-own
+		//   one: He'll see a nickname, trust values, etc., and they couldn't be known if not a
+		//   single edition was fetched yet.
+		// - the IdentityDownloader might download the edition once we insert it. Having marked it
+		//   as fetched already before ensures it won't be imported. And that ensures that we don't
+		//   overwrite the trust list with the shortened version which was published on the network
+		//   (there is a size limit so trust values might be left out).
+		// - To distinguish an OwnIdentity which is pending to be restored from a normal one, the
+		//   ones which are being restored are having their current edition marked as NotFetched,
+		//   and the normal ones as Fetched. This also makes sense: Restoring is the same as not
+		//   having fetched the identity yet and wanting to do so.
+		assertEquals(FetchState.Fetched, identity.getCurrentEditionFetchState());
+		assertEquals(0, identity.getLastFetchedEdition());
+		assertEquals(0, identity.getLastFetchedMaybeValidEdition());
+		assertEquals(1, identity.getNextEditionToFetch());
+		
 		assertEquals(0, identity.getLatestEditionHint());
+		
+		assertEquals(nickname, identity.getNickname());
+		
+		assertEquals(publishesTrustList, identity.doesPublishTrustList());
+		
+		// TODO: Code quality: Test the other constructor(s), currently only tested implicitly by
+		// being called by the one we just tested.
+		// TODO: Code quality: Test with different / invalid parameters
 	}
 
 	public void testConstructorURIProcessing() throws MalformedURLException, InvalidParameterException {
@@ -62,8 +107,18 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 		identities.add(new OwnIdentity(mWoT, insertURIStringSSKNonWOT, "test", true));
 		identities.add(new OwnIdentity(mWoT, insertURIStringSSKPlain, "test", true));
 		
-		FreenetURI expectedInsertURI = new FreenetURI(insertURIStringUSK).setSuggestedEdition(0);
-		FreenetURI expectedRequestURI = new FreenetURI(requestURIStringUSK).setSuggestedEdition(0);
+		FreenetURI rawInsertURI  = new FreenetURI(insertURIStringUSK);
+		FreenetURI rawRequestURI = new FreenetURI(requestURIStringUSK);
+		
+		// The editions of the URIs we provide to the constructor must be ignored for security
+		// reasons: An URI's edition may have been obtained from a remote peer (in the case of
+		// WebOfTrust.restoreOwnIdentity()), and they might maliciously hand out a very high edition
+		// number which does not actually exist in order to block the download of the target
+		// OwnIdentity indefinitely.
+		assert(rawInsertURI.getEdition()  == 23);
+		assert(rawRequestURI.getEdition() == 23);
+		FreenetURI expectedInsertURI  = rawInsertURI.setSuggestedEdition(0);
+		FreenetURI expectedRequestURI = rawRequestURI.setSuggestedEdition(0);
 		
 		for(OwnIdentity identity : identities) {
 			assertEquals(expectedInsertURI, identity.getInsertURI());
@@ -77,17 +132,62 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 	 * - which is not the same object.
 	 * - which meets the requirements of {@link AbstractJUnit3BaseTest#testClone(Class, Object, Object)}
 	 */
+	/**
+	 * {@link OwnIdentity#toString()} is used in log messages, e.g. the IdentityDownloaderFast logs
+	 * every OwnIdentity at {@link freenet.support.Logger.LogLevel#NORMAL} when it starts. So it
+	 * must not contain the private key of the insert URI. */
+	public void testToStringDoesNotContainInsertKey()
+			throws MalformedURLException, InvalidParameterException {
+		
+		OwnIdentity o = addRandomOwnIdentities(1).get(0);
+		FreenetURI insertURI = o.getInsertURI();
+		String privateKey = freenet.support.Base64.encode(insertURI.getRoutingKey());
+		assertFalse(o.getInsertURI().equals(o.getRequestURI()));
+		
+		String string = o.toString();
+		assertFalse(string, string.contains(privateKey));
+		assertFalse(string, string.contains(insertURI.toString()));
+		// Still useful for debugging: The ID, request URI and insert edition are visible.
+		assertTrue(string, string.contains(o.getID()));
+		assertTrue(string, string.contains("insertEdition: " + insertURI.getEdition()));
+		
+		o.onInserted(0);
+		string = o.toString();
+		assertFalse(string, string.contains(privateKey));
+		assertTrue(string, string.contains("insertEdition: " + o.getInsertURI().getEdition()));
+	}
+
 	public void testClone() throws MalformedURLException, InvalidParameterException, InterruptedException, IllegalArgumentException, IllegalAccessException {
 		final OwnIdentity original = new OwnIdentity(mWoT, getRandomSSKPair()[0], getRandomLatinString(OwnIdentity.MAX_NICKNAME_LENGTH), true);
-		original.setEdition(10); // Make sure to use a non-default edition
-		original.setNewEditionHint(10); // Make sure to use a non-default edition hint
-		original.updateLastInsertDate();
+		
+		// Besides ensuring non-default values for the various getters, we ensure that all Dates
+		// are different so we can test for them being mixed up. We also ensure that
+		// CurrentTimeUTC.get() is in the past so we can detect if a Date is re-initialized instead
+		// of being copied.
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getCreationDate());
+		original.onInserted(9);
+		assertEquals(9, original.getLastFetchedEdition());
+		assertEquals(9, original.getLatestEditionHint());
+		assertTrue(original.getLastInsertDate().after(original.getCreationDate()));
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getLastInsertDate());
+		original.onFetchedAndParsedSuccessfully(10);
+		// FIXME: Code quality: Add OwnIdentity.getLastInsertedEdition() to make this more obvious.
+		// Then also wire it in to class IdentityInserter.
+		assertEquals(10, original.getLastFetchedEdition());
+		assertEquals(10, original.getLatestEditionHint());
+		assertTrue(original.getLastFetchedDate().after(original.getLastInsertDate()));
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getLastFetchedDate());
+		original.updated();
+		assertTrue(original.getLastChangeDate().after(original.getLastFetchedDate()));
+		
+		waitUntilCurrentTimeUTCIsAfter(original.getLastChangeDate());
+		
         original.addContext(getRandomLatinString(Identity.MAX_CONTEXT_NAME_LENGTH));
         original.setProperty(getRandomLatinString(Identity.MAX_PROPERTY_NAME_LENGTH),
                              getRandomLatinString(Identity.MAX_PROPERTY_VALUE_LENGTH));
-		
-		Thread.sleep(10); // Identity contains Date mLastChangedDate which might not get properly cloned.
-		assertFalse(CurrentTimeUTC.get().equals(original.getLastChangeDate()));
 		
 		final OwnIdentity clone = original.clone();
 		
@@ -105,5 +205,139 @@ public class OwnIdentityTest extends AbstractJUnit3BaseTest {
 		
 		assertNotSame(original, deserialized);
 		assertEquals(original, deserialized);
+	}
+
+	/**
+	 * Tests {@link OwnIdentity#onInserted(long)} when the edition was already imported: The
+	 * IdentityDownloaderFast subscribes to the USK of each OwnIdentity, so it can fetch and
+	 * import the edition which the IdentityInserter just inserted before fred calls
+	 * IdentityInserter.onSuccess(). The insert must still be recorded, without an error. */
+	public void testOnInserted_EditionFetchedBeforeInsertFinished()
+			throws MalformedURLException, InvalidParameterException, InterruptedException {
+
+		OwnIdentity o = addRandomOwnIdentities(1).get(0);
+		o.onInserted(0);
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertEquals(1, o.getNextEditionToInsert());
+
+		// The race: The subscription imports edition 1 before the insert reports success.
+		waitUntilCurrentTimeUTCIsAfter(o.getLastChangeDate());
+		o.onFetchedAndParsedSuccessfully(1);
+		Date fetchDate = o.getLastFetchedDate();
+		waitUntilCurrentTimeUTCIsAfter(fetchDate);
+		Date approxInsertDate = CurrentTimeUTC.get();
+		o.onInserted(1);
+
+		assertTrue(o.getLastInsertDate().getTime() >= approxInsertDate.getTime());
+		assertFalse(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		assertEquals(1, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertEquals(o.getLastInsertDate(), o.getLastFetchedDate());
+		assertEquals(o.getLastInsertDate(), o.getLastChangeDate());
+
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertTrue(o.needsInsert());
+		assertEquals(2, o.getNextEditionToInsert());
+	}
+
+	/**
+	 * Tests {@link OwnIdentity#getNextEditionToInsert()}.
+	 * Also tests {@link Identity#getNextEditionToFetch()} which we inherited from the parent class:
+	 * In the parent class it is about the request URI, but OwnIdentity also has the insert URI and
+	 * edition. As the parent function isn't aware of that we should check whether getNextEdition()
+	 * still returns reasonable information in the context of looking at an OwnIdentity. */
+	public void testGetNextEditionToInsert()
+			throws MalformedURLException, InvalidParameterException, InterruptedException {
+		
+		OwnIdentity o = addRandomOwnIdentities(1).get(0);
+		
+		// Test state before first insert
+		
+		assertTrue(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		// No restore in progress -> Don't re-import what we will insert, mark it as fetched already
+		// Or from the perspective of other local OwnIdentity identities, i.e. viewing this local
+		// OwnIdentity as a non-own remote one:
+		// Inserts of this OwnIdentity should be transparent to the other ones, it should look as
+		// if the fetch has happened before the insert already. (Because we obviously *have* the
+		// data already since it is the user's input.)
+		assertEquals(0, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertEquals(o.getCreationDate(), o.getLastFetchedDate());
+		assertEquals(new Date(0), o.getLastInsertDate());
+		assertEquals(0, o.getNextEditionToInsert());
+		assertEquals(1, o.getNextEditionToFetch());
+		
+		// Test state after insert of edition 0
+		
+		Date approxInsertDate = CurrentTimeUTC.get();
+		o.onInserted(0);
+		assertFalse(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		assertEquals(0, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertTrue(o.getLastFetchedDate().getTime() == o.getLastInsertDate().getTime());
+		assertTrue(o.getLastInsertDate().getTime() >= approxInsertDate.getTime());
+		try {
+			o.getNextEditionToInsert();
+			fail("Should throw before getLastChangeDate().after(getLastInsertDate())!");
+		} catch(IllegalStateException e) {}
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertTrue(o.needsInsert());
+		assertEquals(1, o.getNextEditionToInsert());
+		assertEquals(1, o.getNextEditionToFetch());
+		
+		// Test state after insert of edition 1
+		
+		Date previousInsertDate = o.getLastInsertDate();
+		waitUntilCurrentTimeUTCIsAfter(previousInsertDate);
+		o.onInserted(1);
+		assertFalse(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		assertEquals(1, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertTrue(o.getLastFetchedDate().getTime() == o.getLastInsertDate().getTime());
+		assertTrue(o.getLastInsertDate().getTime()  >= previousInsertDate.getTime());
+		try {
+			o.getNextEditionToInsert();
+			fail("Should throw before getLastChangeDate().after(getLastInsertDate())!");
+		} catch(IllegalStateException e) {}
+		waitUntilCurrentTimeUTCIsAfter(o.getLastInsertDate());
+		o.updated();
+		assertTrue(o.needsInsert());
+		assertEquals(2, o.getNextEditionToInsert());
+		assertEquals(2, o.getNextEditionToFetch());
+
+		// Test what happens if we suddenly *fetch* an edition of the OwnIdentity now.
+		// This could happen if the USK code supplies us with more than one edition when restoring,
+		// or if the user (for whatever reason) runs multiple WoT instances with the same identity.
+		
+		try {
+			o.onFetchedAndParsedSuccessfully(1);
+			fail("Shouldn't accept an edition we already inserted!");
+		} catch(IllegalStateException e) {}
+
+
+		previousInsertDate = o.getLastInsertDate();
+		waitUntilCurrentTimeUTCIsAfter(previousInsertDate);
+		o.onFetchedAndParsedSuccessfully(2);
+		// onFetchedAndParsedSuccessfully() calls updated(), which means needsInsert() will always
+		// return true here.
+		// FIXME: This means that every restore of an OwnIdentity will cause an insert right after
+		// the restore - Should we prevent that? Also see the below FIXME. 
+		assertTrue(o.needsInsert());
+		assertFalse(o.isRestoreInProgress());
+		assertEquals(2, o.getLastFetchedEdition());
+		assertEquals(FetchState.Fetched, o.getCurrentEditionFetchState());
+		assertTrue(o.getLastFetchedDate().getTime() >= previousInsertDate.getTime());
+		// FIXME: onFetchedAndParsedSuccessfully() does not currently update the getLastInsertDate()
+		// Like the above FIXME, this may cause a reinsert after a restore.
+		assertTrue(o.getLastInsertDate().getTime() == previousInsertDate.getTime());
+		assertEquals(3, o.getNextEditionToInsert());
+		assertEquals(3, o.getNextEditionToFetch());
 	}
 }

@@ -1,0 +1,18 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<WebOfTrust Version="@WOT_VERSION@">
+<Identity Name="TNROwn" PublishesTrustList="true" Version="1">
+<Context Name="TNR"/>
+<Context Name="Introduction"/>
+<Context Name="Freetalk"/>
+<Property Name="IntroductionPuzzleCount" Value="10"/>
+<Property Name="TNR.Escaped" Value="a &quot;quoted&quot; &lt;b&gt; &amp; 'c' é"/>
+<Property Name="TNR.Plain" Value="value"/>
+<TrustList>
+<Trust Comment="fetched at 5" Identity="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/5" Value="50"/>
+<Trust Comment="hint 10; &quot;quotes&quot; &amp; &lt;tags&gt; é" Identity="USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/-1" Value="1"/>
+<Trust Comment="never fetched" Identity="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/-1" Value="100"/>
+<Trust Comment="parsing failed at 3" Identity="USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/2" Value="-100"/>
+<Trust Comment="raw edition 7, not fetched" Identity="USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/6" Value="0"/>
+</TrustList>
+</Identity>
+</WebOfTrust>

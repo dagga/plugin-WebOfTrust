@@ -1,15 +1,15 @@
 # Identities (13)
 2Mz6qgEZiU~KEzAXDk7V2qg7zYJ3xBJNseGSM2gpZDg type=OwnIdentity nickname=null publishesTrustList=false rawEdition=5 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@2Mz6qgEZiU~KEzAXDk7V2qg7zYJ3xBJNseGSM2gpZDg,lH85ZwtgVD-VyorkXJ156NoWXA5qhYznaGtrwcHQ3Vs,AQACAAE/WebOfTrust/5
 9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI type=OwnIdentity nickname="B" publishesTrustList=true rawEdition=1 fetchState=NotFetched latestEditionHint=1 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI,Ond06NVRidGaLrvpbi~gIo5eigsSebVWPHEto7lGPgA,AQACAAE/WebOfTrust/1
-9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=9 contexts=[] properties={} requestURI=USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0
+9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0
 FsPRHZHDKRjk6Sc9uXCLcDr1euvjdtW9qqNHWvB~wm4 type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=2 contexts=[] properties={} requestURI=USK@FsPRHZHDKRjk6Sc9uXCLcDr1euvjdtW9qqNHWvB~wm4,scsryEy1J3A-UcjkJmYkqffZ~1jHIltp2eQ1pp3mZNo,AQACAAE/WebOfTrust/0
-XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 type=Identity nickname="M1" publishesTrustList=false rawEdition=2 fetchState=ParsingFailed latestEditionHint=2 contexts=[] properties={} requestURI=USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/2
+XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4 type=Identity nickname="M1" publishesTrustList=false rawEdition=1 fetchState=NotFetched latestEditionHint=2 contexts=[] properties={} requestURI=USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/1
 hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g type=Identity nickname="S" publishesTrustList=true rawEdition=4 fetchState=Fetched latestEditionHint=4 contexts=[Introduction] properties={} requestURI=USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/4
 i1Tcp-iFLcQCnPFA8lRQiWVAAqbwl-zH40VtTRX-Xy8 type=OwnIdentity nickname="G" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@i1Tcp-iFLcQCnPFA8lRQiWVAAqbwl-zH40VtTRX-Xy8,wLz4ZTJtgtJVdhQjlp4qEFfuCOzigFxhyNZqApH2VTE,AQACAAE/WebOfTrust/0
 lY~N0Nk5NQpt6brGgtckFHPY11GzgkDn4VDszL6fwPg type=Identity nickname="E" publishesTrustList=false rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[] properties={} requestURI=USK@lY~N0Nk5NQpt6brGgtckFHPY11GzgkDn4VDszL6fwPg,GDQlSg9ncBBF8XIS-cXYb-LM9JxE3OiSydyOaZgCS4k,AQACAAE/WebOfTrust/0
 oeqSjU~TnrnuEm2vzRtSCxMQ5Bg98QVMjhTidJAbT3I type=OwnIdentity nickname=null publishesTrustList=false rawEdition=3 fetchState=NotFetched latestEditionHint=3 contexts=[] properties={} requestURI=USK@oeqSjU~TnrnuEm2vzRtSCxMQ5Bg98QVMjhTidJAbT3I,xBpBJAZjUMJSYVFhyvx5Li657VRyiM0hI8HBzayZY20,AQACAAE/WebOfTrust/3
 qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=6 contexts=[] properties={} requestURI=USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0
-rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w type=Identity nickname="M2" publishesTrustList=false rawEdition=5 fetchState=NotFetched latestEditionHint=7 contexts=[TNRM2a, TNRM2b] properties={TNR.M2.Property1=1, TNR.M2.Property2=2} requestURI=USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/5
+rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w type=Identity nickname="M2" publishesTrustList=false rawEdition=5 fetchState=Fetched latestEditionHint=7 contexts=[TNRM2a, TNRM2b] properties={TNR.M2.Property1=1, TNR.M2.Property2=2} requestURI=USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/5
 sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10, TNR.Property=Value of O} requestURI=USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
 uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=4 fetchState=NotFetched latestEditionHint=4 contexts=[TNRA] properties={} requestURI=USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/4
 # Trusts (13)
@@ -52,3 +52,17 @@ uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJ
 int TNR.Int=4711
 string TNR.Boolean=true
 string TNR.String=TNR string value
+# TrusteeEditions (13)
+9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI -> rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w trusteeEdition=-1
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> 9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI trusteeEdition=9
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g trusteeEdition=4
+i1Tcp-iFLcQCnPFA8lRQiWVAAqbwl-zH40VtTRX-Xy8 -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g trusteeEdition=-1
+lY~N0Nk5NQpt6brGgtckFHPY11GzgkDn4VDszL6fwPg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g trusteeEdition=-1
+lY~N0Nk5NQpt6brGgtckFHPY11GzgkDn4VDszL6fwPg -> sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg trusteeEdition=-1
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 9SWa5sYwQm2O738SPLva0wpHd7KECrOe8iQdts8auXI trusteeEdition=-1
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> 9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI trusteeEdition=-1
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g trusteeEdition=-1
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g trusteeEdition=-1
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg -> uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg trusteeEdition=-1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g trusteeEdition=-1
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg -> qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g trusteeEdition=-1

@@ -1,0 +1,39 @@
+=== 1. restoreOwnIdentity(O, insert URI edition 5), O unknown
+# Identities (1)
+{O} type=OwnIdentity nickname=null publishesTrustList=false rawEdition=5 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/5
+# Trusts (0)
+# Scores (1)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+# Dates (2)
+I {O} added=new lastChanged=new lastFetched=epoch lastInserted=new
+S {O} -> {O} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 2. deleteOwnIdentity(O)
+# Identities (1)
+{O} type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+# Trusts (0)
+# Scores (0)
+# Dates (1)
+I {O} added=unchanged lastChanged=unchanged lastFetched=epoch
+# IdentityFetcher commands
+{O} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 3. deleteOwnIdentity(O) of the non-own identity
+THREW: plugins.WebOfTrust.exceptions.UnknownIdentityException: {O}
+# Identities (1)
+{O} type=Identity nickname=null publishesTrustList=false rawEdition=0 fetchState=NotFetched latestEditionHint=5 contexts=[] properties={} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+# Trusts (0)
+# Scores (0)
+# Dates (1)
+I {O} added=unchanged lastChanged=unchanged lastFetched=epoch
+# IdentityFetcher commands
+{O} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+

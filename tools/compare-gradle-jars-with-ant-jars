@@ -38,6 +38,11 @@ shopt -s nullglob
 # These are non-executable classes which only exist as a place to hold JavaDoc, Gradle correctly
 # excludes them, so ignore them.
 rm --force -- "$from_ant"/**/package-info.class
+# ... But in one case Gradle *will* package such a file:
+# Gradle uses Ant to compile the XChart submodule, and then adds the contents of the xchart.jar to
+# its output WebOfTrust.jar
+# Because Ant puts a package-info.class into xchart.jar it will also be contained in WebOfTrust.jar
+rm --force -- "$from_gradle"/java/org/knowm/xchart/internal/package-info.class
 # Ant for some reason not only includes Version.class but also .java, it shouldn't, so ignore it.
 rm --force -- "$from_ant"/**/Version.java
 

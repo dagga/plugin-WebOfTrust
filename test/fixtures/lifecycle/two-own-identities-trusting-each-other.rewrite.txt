@@ -1,0 +1,244 @@
+=== 1. createOwnIdentity O and A
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (0)
+# Scores (2)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (4)
+I {O} added=new lastChanged=new lastFetched=new lastInserted=epoch
+I {A} added=new lastChanged=new lastFetched=new lastInserted=epoch
+S {O} -> {O} created=new lastChanged=new
+S {A} -> {A} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 2. O -> A 100
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (1)
+{O} -> {A} value=100 comment="O likes A" trusterEdition=0
+# Scores (3)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (6)
+I {O} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=new lastChanged=new
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {O} -> {A} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 3. A -> O 100
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (2)
+{O} -> {A} value=100 comment="O likes A" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=0
+# Scores (4)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=100 rank=1 capacity=40
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (8)
+I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=epoch
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=unchanged lastChanged=unchanged
+S {A} -> {O} created=new lastChanged=new
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {O} -> {A} created=unchanged lastChanged=unchanged
+T {A} -> {O} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 4. O -> A 0 (capacity of A in O's tree becomes 0)
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (2)
+{O} -> {A} value=0 comment="O is neutral to A" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=0
+# Scores (4)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=0 rank=2147483647 capacity=0
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (8)
+I {O} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=unchanged lastChanged=new
+S {A} -> {O} created=unchanged lastChanged=unchanged
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {O} -> {A} created=unchanged lastChanged=new
+T {A} -> {O} created=unchanged lastChanged=unchanged
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 5. O -> A 1 (capacity of A in O's tree changes from 0 to > 0)
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0
+# Trusts (2)
+{O} -> {A} value=1 comment="O likes A a bit" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=0
+# Scores (4)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=1 rank=1 capacity=40
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (8)
+I {O} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=unchanged lastChanged=new
+S {A} -> {O} created=unchanged lastChanged=unchanged
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {O} -> {A} created=unchanged lastChanged=new
+T {A} -> {O} created=unchanged lastChanged=unchanged
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 6. Edition 2 of A inserted
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=2 fetchState=Fetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (2)
+{O} -> {A} value=1 comment="O likes A a bit" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=0
+# Scores (4)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=1 rank=1 capacity=40
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (8)
+I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=new lastFetched=new lastInserted=new
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=unchanged lastChanged=unchanged
+S {A} -> {O} created=unchanged lastChanged=unchanged
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {O} -> {A} created=unchanged lastChanged=unchanged
+T {A} -> {O} created=unchanged lastChanged=unchanged
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 7. deleteOwnIdentity(A)
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=Identity nickname="A" publishesTrustList=true rawEdition=2 fetchState=Fetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (2)
+{O} -> {A} value=1 comment="O likes A a bit" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=2
+# Scores (2)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=1 rank=1 capacity=40
+# Dates (6)
+I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=new lastChanged=new
+T {O} -> {A} created=new lastChanged=new
+T {A} -> {O} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 8. restoreOwnIdentity(A, insert URI without edition change)
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=2 fetchState=NotFetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (2)
+{O} -> {A} value=1 comment="O likes A a bit" trusterEdition=0
+{A} -> {O} value=100 comment="A likes O" trusterEdition=2
+# Scores (4)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{O} -> {A} value=1 rank=1 capacity=40
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (8)
+I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=new
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {O} -> {A} created=new lastChanged=new
+S {A} -> {O} created=new lastChanged=new
+S {A} -> {A} created=new lastChanged=new
+T {O} -> {A} created=new lastChanged=new
+T {A} -> {O} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 9. removeTrust O -> A
+# Identities (2)
+{O} type=OwnIdentity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=2 fetchState=NotFetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (1)
+{A} -> {O} value=100 comment="A likes O" trusterEdition=2
+# Scores (3)
+{O} -> {O} value=2147483647 rank=0 capacity=100
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (6)
+I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=unchanged
+S {O} -> {O} created=unchanged lastChanged=unchanged
+S {A} -> {O} created=unchanged lastChanged=unchanged
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {A} -> {O} created=unchanged lastChanged=unchanged
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+
+=== 10. deleteOwnIdentity(O)
+# Identities (2)
+{O} type=Identity nickname="O" publishesTrustList=true rawEdition=0 fetchState=Fetched latestEditionHint=0 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{O},ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0
+{A} type=OwnIdentity nickname="A" publishesTrustList=true rawEdition=2 fetchState=NotFetched latestEditionHint=2 contexts=[Introduction, TNR] properties={IntroductionPuzzleCount=10} requestURI=USK@{A},yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/2
+# Trusts (1)
+{A} -> {O} value=100 comment="A likes O" trusterEdition=2
+# Scores (2)
+{A} -> {O} value=100 rank=1 capacity=40
+{A} -> {A} value=2147483647 rank=0 capacity=100
+# Dates (5)
+I {O} added=unchanged lastChanged==previous.added lastFetched=unchanged
+I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=unchanged
+S {A} -> {O} created=new lastChanged=new
+S {A} -> {A} created=unchanged lastChanged=unchanged
+T {A} -> {O} created=new lastChanged=new
+# IdentityFetcher commands
+{O} []
+{A} []
+# Introduction puzzles: own unsolved=0 own solved=0 non-own unsolved=0 total=0
+# Logged errors (0)
+

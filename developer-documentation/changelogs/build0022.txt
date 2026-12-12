@@ -1,0 +1,815 @@
+Web of Trust Version 0.4.6 build0022
+------------------------------------------------------------------------
+
+SUMMARY AND OUTLOOK (detailed changelog is below)
+
+This is the first release of the rewrite of the code which downloads
+identities from the network, issue 0003816 [1] [2].
+It is also the first release of the development branch "next" since
+build0020: everything which was developed there since 2018 is included,
+see below. build0021, which was released separately with new seed
+identities, is included as well.
+
+What the rewrite changes:
+
+Previous versions polled the network for new editions of every identity
+which the user's WoT wanted to download, i.e. of almost every identity
+of the WoT, with one permanent USK subscription each. As every node did
+so, the polling load of the whole network grew with the square of the
+number of identities, O(n²). Starting all these subscriptions also
+made WoT start slowly on weak machines, and stopping them made the
+plugin unload slowly.
+
+The new code only polls a limited set of identities:
+- your own identities,
+- the identities which your own identities trust directly, including
+  the seed identities,
+- the identities which solved captchas of your own identities.
+All other identities are downloaded by fetching exactly the editions
+which the trust lists of trusted identities say exist ("edition
+hints"), without any polling. Each new edition is downloaded once per
+node, as soon as one downloaded trust list announces it.
+
+To be honest about what this does not achieve: the total amount of
+downloads is still O(n²) network-wide. Every identity publishes a new
+edition at least every 3 days, and every node downloads every new
+edition of every identity it does not distrust. What has gone is the
+permanent polling, not the downloading. The downloads are now of data
+which is known to exist and can be cached by the network.
+A side effect is that updates of identities which you do not trust
+directly can arrive later than before: an edition hint is only
+published when the truster re-inserts its own identity, which happens
+at least every 3 days. Please report if WoT seems to stop updating.
+
+TODO before release: Add the results of the benchmark of build0021 vs
+this build (download speed, startup time, unloading, network load),
+see the plots on the Statistics page described below.
+
+WARNING: This build upgrades the WoT database from format version 7 to
+format version 8, see the changelog entry below. The upgrade is one-way:
+older WoT builds, including build0021 which is the one shipped with
+Freenet, refuse to load the upgraded database with the error "The
+format of your WoT database is newer than the WoT plugin you tried to
+load". Before upgrading, WoT copies the database file to
+"WebOfTrust.db4o.backup-format7" in the WebOfTrust directory. To go
+back to build0021, unload WoT, replace "WebOfTrust.db4o" with that copy
+and load build0021. Everything which happened after the upgrade is lost
+then. Making your own backup of the WebOfTrust directory before loading
+this build is still a good idea.
+
+Outlook:
+- Downloading a small random subset of the identities which are not
+  trusted directly, so updates propagate faster than once per 3 days
+  per hop.
+- Garbage collection of identities which solved a captcha but never got
+  any further trust, their USK subscriptions currently accumulate.
+- Updating the translations from Transifex.
+
+Thanks to the Cobertura test coverage analysis tool which WoT supports
+since build0019, and the JaCoCo support of the new Gradle build script,
+efforts have begun towards achieving 100% test coverage in WoT.
+
+TESTING
+
+Make sure to backup the WebOfTrust directory (located in the directory
+Freenet is installed to) before you use this!
+This is especially important for this build because of the one-way
+database upgrade described above.
+
+Easy high level testing:
+- Check the Community / Statistics page for unusual stuff. E.g.:
+  - Data loss, e.g. decreasing count of own identities, non-own
+    identities or trust values as compared to your database before
+    installation of the testing version.
+  - High count of "Failed files" at the Identity file queue / Identity
+    file processor section.
+  - No significant progress in average downloaded / queued / processed
+    identity XML files  even after a day of uptime.
+  - The new sections of the two new downloaders,
+    "IdentityDownloaderFast" and "IdentityDownloaderSlow", and the new
+    plots of the download speed.
+- Measure how long Freenet takes to start and to unload WoT compared to
+  build0021.
+
+Tedious low level testing:
+- Check "freenet-latest.log" for ERRORs of plugins.WebOfTrust.*
+  You can filter for this by configuring logging as:
+  - Set "Minimum priority to log messages at" to "NONE".
+  - Set "Detailed priority thresholds" to "plugins.WebOfTrust:ERROR".
+    Now any logging except WoT errors is disabled.
+  Besides you should probably increase "Log rotation interval" to
+  "48HOUR" (yes, no S in HOUR), the default is very low, 1 hour IIRC.
+  Before you report anything from the log file make VERY sure to review
+  it for private data! It might even contain the secret insert URIs of
+  your identities!
+
+DOWNLOAD
+
+Until it has been shipped with a Freenet release this build is available
+using "WebOfTrust Testing Versions" at "Configuration / Plugins" of a
+standard Freenet node.
+You must unload the regular WoT first!
+
+TODO before release: The "WebOfTrust Testing Versions" channel is
+loaded from a USK which only xor can insert to (fred's
+OfficialPlugins.java). Decide how this build is distributed (new USK
+or a CHK in a fred release) and update this section.
+
+CHANGELOG - prefixed with the bugtracker issue number
+
+- 0003816: [Performance] Redesign the IdentityFetcher to get rid of the
+           network wide O(n²) polling (xor, dagga)
+
+  The legacy class IdentityFetcher was replaced by two new classes, run
+  by the new IdentityDownloaderController (see issue 0006891 below):
+
+  - IdentityDownloaderFast: polls the network with USK subscriptions,
+    but only for your own identities, the identities which your own
+    identities trust directly (including the seed identities) and the
+    identities which solved captchas of your own identities (they have
+    a trust value of 0).
+    Your own identities are polled so their data can be recovered by
+    "restore own identity".
+
+  - IdentityDownloaderSlow: downloads all other identities without
+    polling. When a trust list is imported, each trust value in it also
+    carries the latest edition of the trustee which the truster knows.
+    This "edition hint" is stored as a new kind of database object,
+    class EditionHint, one per pair of truster and trustee, and only if
+    the truster has a capacity of at least 1, i.e. if your own
+    identities trust it enough to let it introduce other identities.
+    Edition hints of distrusted identities are deleted.
+    IdentityDownloaderSlow then fetches exactly the hinted edition as a
+    plain SSK at bulk priority, at most 64 downloads at once and at
+    most one per identity (issue 0006940). The queue is sorted to
+    download the most recent hints first, then those from identities
+    with a higher capacity, then those from identities with a higher
+    score. Thus the hints of directly trusted identities, which are
+    polled and therefore the most up to date, come first.
+    Hints of an edition which was already downloaded are dropped.
+    Previously the single highest hint was stored per identity, which
+    allowed one malicious truster to block the downloading of an
+    identity by publishing a hint which is too high (issue 0006470).
+
+  Per node the polling now depends on the size of the own trust lists,
+  not on the size of the whole WoT. The amount of downloads remains
+  O(n²) network-wide, see the summary above.
+
+  The legacy IdentityFetcher is still shipped as a reference
+  implementation for tests and debugging, it is disabled by
+  IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION.
+
+  Tracked as GitHub issue #1 [2], with the related issues as its
+  children.
+
+  TODO before release: List the fixes of the remaining issues of the
+  rewrite once they are done (GitHub issues of [2]):
+  - Never produce dates in the future when rounding the dates of edition
+    hints: a hint received between 12:00 and 24:00 UTC currently makes
+    the database integrity check fail.
+  - IdentityDownloaderSlow: make starting a download idempotent instead
+    of failing an assert() and logging an ERROR per hint, retry delay
+    on temporary failures, cancel running downloads on abort.
+  - IdentityDownloaderFast: downloads which outlive the shutdown of the
+    plugin (issue 0004948).
+  - Creating a second own identity re-downloads almost every identity
+    (issue 0006471, 0006475): only refetch when the best capacity of an
+    identity changes from 0 to more than 0, never refetch own
+    identities.
+  - Run the seed identity setup before the downloaders start.
+  - Identity XML: decide which trustee edition is exported for trustees
+    which were never downloaded (the rewrite exports -1).
+  - Unit tests of IdentityDownloaderFast / IdentityDownloaderSlow and a
+    networked test of both (issue 0007047).
+  - Startup time on weak machines (issue 0005038), measure.
+
+- [Maintenance] Upgrade of the database from format version 7 to 8
+                (xor, dagga)
+
+  The new class EditionHint, the new edition hint field of class Trust,
+  a new random pad in the configuration and the deletion of the stale
+  commands of the legacy IdentityFetcher need a new database format.
+  The upgrade happens automatically on the first start of this build.
+
+  This upgrade is one-way, see the WARNING in the summary. Before it
+  writes anything to the database, WoT copies the database file to
+  "WebOfTrust.db4o.backup-format7" next to it, flushes the copy to the
+  disk and compares it with the original. An existing file of that name
+  is never overwritten, "-2", "-3", ... up to "-10" is appended instead,
+  e.g. if a previous attempt to upgrade failed. If the copy cannot be
+  made, e.g. because the disk is full or the directory is not writable,
+  WoT refuses to load with an error message and the database is not
+  changed. To go back to build0021: unload WoT, replace
+  "WebOfTrust.db4o" with the backup and load build0021. After a
+  successful upgrade you can delete the backup to save disk space, it is
+  as large as the database.
+
+  Existing databases do not contain any edition hints: build0021 only
+  stored the highest hint per identity, not which truster gave it, and
+  these cannot be trusted (see issue 0006470). So the upgrade does not
+  create any edition hints, and does not re-download anything:
+  - All identities, trust values and scores are kept as they are.
+  - The identities which an own identity trusts directly, the seed
+    identities included, and the own identities themselves are updated
+    right away as before, by USK subscriptions of
+    IdentityDownloaderFast.
+  - The other identities stay at the edition the database knew until
+    one of their trusters publishes a new trust list which WoT
+    downloads: then IdentityDownloaderSlow downloads their new edition.
+    Every identity re-inserts its trust list at least every 3 days, so
+    updates arrive with a delay of up to about 3 days per hop away from
+    the directly trusted identities. Re-downloading everything instead
+    would have caused a burst of downloads of all identities on every
+    upgraded node at the same time.
+  Non-own identities whose newest edition could not be parsed are set
+  back to "not downloaded" at the edition before, to fix the leftovers
+  of an old bug of the refetch code: the edition before is downloaded
+  again when they are downloaded next.
+  Own identities get their creation date as the date when they were last
+  downloaded, which build0021 left at 1970. Deleting such an own
+  identity would otherwise fail, as it now keeps that date.
+
+  The upgrade schedules a defragmentation of the database, which runs
+  at the second start of this build. It removes the space of the deleted
+  commands of the legacy IdentityFetcher. So the second start can take
+  longer than usual, like the first one, which does the upgrade.
+
+- 0007021: [Performance] Statistics page: Add graphs of download speed
+           (xor)
+
+  This adds two plots to the page:
+  - Total downloaded identity files plotted against the uptime of WoT
+  - Identity files downloaded per hour plotted against the uptime.
+
+  They show both data of the current session as well as of the last
+  session, i.e. from before Freenet / WoT was restarted the last time.
+  Each of both is displayed separately for comparison.
+
+  The data of the last session is stored in a file separate to the main
+  WoT database.
+  This allows benchmarking changes to the codebase by doing two runs,
+  with the old and the new code, using a fresh db4o database each while
+  keeping the statistics file.
+  The resulting plots will contain both test runs then.
+  This will be used to benchmark the main goal of this build - the
+  rewrite of the code for downloading identities.
+
+  The XChart plotting library was used to produce the plots, which seems
+  very easy to use and thus luckily was a good choice.
+  As XChart provides only rendering, not computation, I wrote lots of
+  utility classes to make it easy to gather and preprocess the input
+  data for plots.
+  Unit tests to provide full test coverage for the utility classes have
+  been shipped as well. The support for using the Cobertura test
+  coverage analysis library which I've recently added to WoT is now
+  paying off.
+  Overall it will now be very easy to add further plots of different
+  aspects which are a good idea to measure for performance improvement
+  purposes. I will definitely consider this for future releases.
+
+- 0006994: [Performance] Fix up to 1.5 hour delay of captcha solution
+           download (xor)
+
+  The identities which publish captchas check for solutions of them on
+  the network every 0.5 to 1.5 hours (randomized delay).
+
+  Unfortunately the code which does this had a bug:
+  When generating new captchas it didn't try to download solutions right
+  after uploading the captchas.
+  Instead the solutions would only be downloaded at the next iteration
+  of the maintenance loop, i.e. after the said 0.5 to 1.5 hours.
+  This could cause a delay of 1.5 hours for new identities to become
+  visible after solving a captcha.
+
+  It was fixed to try to download solutions right away.
+  Together with the below fix for issue 0006996 a round-trip time of 3
+  minutes should be possible now for introduction, as measured by 89
+  iterations of the new unit test for introduction introduced by
+  issue 0006951.
+  That time is for uploading the captcha, the remote identity downloading
+  the captcha, uploading the solution, the solution being downloaded by
+  the captcha's publisher, and the introduced identity being downloaded
+  by it as well.
+
+  Notably this was discovered thanks to the new unit test for captcha
+  up-/download as introduced in this release by issue 0006951.
+
+- 0006996: [Performance] Fix 10 minute delay of captcha solution upload
+           (xor)
+
+  The code which uploads captcha solutions had a bug which almost always
+  caused the upload of solutions to be delayed by 10 minutes, causing
+  new identities to not become visible before that.
+
+  This delay has been reduced to zero.
+
+  This was also discovered thanks to the new unit test for captcha
+  up-/download.
+
+- 0006835: [Features] Merge random nickname improvement (ArneBab)
+
+  Some very short name templates such as "D" or "CNR" were removed to
+  make the names more pleasant.
+
+  Further the wizard for creating identities has been changed to remove
+  the following warning:
+     "If you don't like it please do not reload the page to generate
+      another random name - this also reveals something about your
+      preferences!"
+
+  It was removed because:
+  - it's nice if users can have a name which they identify with.
+  - it seems very difficult for an attacker to even find a place where
+    statistics about the name preferences of someone could be
+    acquired. Without stats, it is impossible to take good guesses which
+    random nicknames belong to whom.
+
+- [Usability] Suffix "Not downloaded yet" nickname placeholders with
+  part of the identities' unique identifiers to allow distinguishing the
+  affected identities (xor)
+
+- [Usability] Revamp the random nickname generator (xor, ArneBab)
+
+  - Fix the unequal distribution of male and female first names.
+  - Do not generate last names which are all lowercase or consist of a
+    single letter.
+  - Remove bogus last names, duplicate names and a ":" which wrongly
+    was part of some names.
+
+- [Usability] Seed identities: Add new ones, remove inactive ones
+  (xor, ArneBab)
+
+  Same change as in build0021, see its changelog: added Adilson_Lanpo,
+  ArneBab and HieronymusCH, removed operhiem1, toad_ and zidel.
+
+- 0006466: [Bugfix] Keep the dates of an identity when deleting or
+           restoring an own identity (xor)
+
+  Deleting an own identity converts it into a regular identity, and
+  restoring one converts it back. This used to reset the date when the
+  identity was added and when it last changed to the time of the
+  conversion. These dates are now preserved.
+
+  TODO before release: Confirm with the non-regression test of the own
+  identity lifecycle on this build.
+
+- [Translations] Fix broken bold tags in the translations, which
+  displayed "{/bold}" instead of ending the bold text (WhiteRabbit from
+  FMS, xor)
+
+- [Translations] German: Fix typo "Commmunity" in the page title (xor)
+
+CHANGELOG about stuff only interesting for developers
+
+- 0006804: [Code quality] Unit tests: Recycle fred simulator code to
+           allow tests which do real inserts/fetches (xor)
+
+  Previously WoT unit tests have not been testing the code for
+  uploading/downloading to/from the Freenet network at all.
+  They only tested the core which processes the transferred data.
+
+  Now unit tests can use the new class AbstractMultiNodeTest to use the
+  Freenet core code to create multiple real Freenet instances on the
+  local machine which connect to each other, and run the WoT plugin on
+  multiple of those nodes to test network traffic between instances of
+  WoT.
+  This does not involve the public network, all traffic is strictly
+  local.
+
+  Surprisingly this does not require much computing power:
+  Hundreds of test runs have shown that it does reliably complete with
+  only 10 nodes. Dozens of runs validated that it requires as little as
+  512 MB of RAM given to Java, it may possibly even work with 256 MB.
+  A simple upload/download test run completes within 167 seconds on my
+  10 years old 2.4 GHz Core 2 Duo.
+
+  Further, it is nice to know that a simple network-based test only
+  takes 150 lines of code to implement.
+
+  This allows us to do really sophisticated high level tests of whether
+  WoT works as intended, some of which have already been implemented,
+  see the following issues.
+
+- 0006950: [Code quality] Unit tests: Networked tests for classes
+           IdentityFetcher and IdentityInserter (xor)
+
+  While the primary goal of this release is to replace the legacy class
+  IdentityFetcher with a much faster new implementation (classes
+  IdentityDownloader*), the legacy class was nevertheless preserved so
+  we can keep it as a reference implementation for a while to have
+  something to test the new code against.
+
+  It was decided to use the legacy class as a first subject to test with
+  the new code for networked tests as described by the aforementioned
+  issue 0006804. It is a good idea to test the legacy class because:
+  - it had to be modified by this release to take account for the
+    changes to the WoT core which had to be made to power the new
+    implementation. These modifications could have caused bugs.
+  - it is more easy to understand than the new implementation and thus
+    serves well as a simple example of how to do networked tests.
+
+  Class IdentityFetcherTest was added which tests IdentityFetcher -
+  and also the IdentityInserter as a side effect - like this:
+  - Creates two WoT instances connected by network.
+  - Creates an identity on WoT #1 and has the IdentityInserter insert
+    it into the local Freenet network.
+  - Creates another identity on WoT #2 which adds the remote identity
+    by its URI and sets a positive trust to it.
+  - Waits until the remote identity is successfully fetched and imported
+    by the IdentityFetcher and validates its attributes are equal to the
+    original.
+
+  This increases WoT's overall test coverage by lines from 47% to 49%,
+  and branch coverage from 40% to 42%.
+  This was measured by the Cobertura support which was introduced by the
+  previous release and can be used by:
+    ant -Dtest.coverage=true && firefox test-coverage/html/index.html
+
+- 0006951: [Code quality] Unit tests: Networked tests for captcha
+           upload/download/solving (xor)
+
+  Another networked test was introduced which tests a full cycle of
+  identity introduction among two WoT instances in a local test network
+  of 10 Freenet nodes:
+  - an identity is created at the "server" WoT instance and it uploads
+    a captcha.
+  - another identity is created at the "client" WoT instance to trust
+    the server identity and download its captcha.
+  - once the captcha is downloaded at the client it is solved and the
+    solution is uploaded to the test network.
+  - the test then waits for the server to discover the captcha solution
+    and checkes whether it results in a trust value to the client
+    identity.
+  - the test further waits for whether the client identity is actually
+    downloaded as a result of the trust value.
+  - once the client identity is downloaded at the server it is compared
+    with the instance of it at the client using Identity.equals() to
+    have a bonus check for whether all its data is transported correctly
+    across the network.
+
+  The test prints the time each of the important steps take to execute,
+  and also the total round-trip time for introduction - which is 3
+  minutes now thanks to the bugs caught by the test - it was up to 1.7 h
+  before.
+
+  This increases WoT's overall test coverage by lines from 49% to 52%,
+  and branch coverage from 42% to 44%.
+
+- 0006895: [Code quality] Unit tests: (Almost) Full coverage for class
+           Score (xor)
+
+  This release delivers a rewrite of the test for class Score, which is
+  one of the core storage classes of WoT's data model.
+  It is a simple class but used very much so decent tests are still a
+  good idea.
+  It has got 94% line coverage and 89 % branch coverage.
+  Previously line coverage of this was 75%, branch coverage 58%.
+  The new test is 1190 lines long itself, the old one was merely 138.
+  So while the old test did have a high coverage level, it probably
+  didn't check most of the behavior of the stuff it happened to cause
+  to execute - remember: coverage percentages only say what is executed,
+  not whether it is actually tested.
+  When designing the new test I tried to test every aspect of the code
+  no matter how unlikely to fail it seems.
+  This gives us good insurance against future bogus modifications, which
+  could for example happen when we migrate from db4o to a different
+  database.
+
+  The few percents which are missing towards 100% are due to not testing
+  deprecated code; and due to the fact that the Ant builder of WoT does
+  not support Mockito yet - without it we cannot cause the internal
+  failures required to cover the remaining branches.
+  A bug has been filed to address this in the future:
+  https://bugs.freenetproject.org/view.php?id=6915
+
+  As a result of reviewing and testing almost every aspect of class
+  Score, various non-critical bugs in Score and other core classes were
+  detected and fixed:
+  - Minor performance improvement: Remove useless synchronization of all
+    the getters / setters at Score and Trust
+  - Make IdentityID / TrustID / ScoreID detect too short IDs
+  - Remove incompliant hashCode() there
+  - Unify toString() of core classe to get coherent logging
+  - Fix creation date of Score not always being strictly equal to date
+    of modification after creation
+  - Provide replacement for deprecated function at Score
+  - Score.setCapacity(): Check whether capacity is legal
+  - Score.getDateOfCreation(): Remove duplicate function
+  - Score.clone(): Fix to copy mVersionID
+  - Score.startupDatabaseIntegrityTest(): Check mCapacity and mVersionID
+  - Main class WebOfTrust: Document what capacities are, provide array
+    with all valid ones
+  - DateUtil: New class to provide waitUntilCurrentTimeUTCIsAfter(),
+    useful for unit tests
+  - AbstractJUnit4BaseTest: Migrate more functions from the JUnit 3
+    predecessor of this class
+
+  Irrelevant but interesting random statistics: The tested class Score
+  itself is 540 lines of code. Comparing that to the 1190 lines of
+  test code for it shows that the metric for how long full unit tests
+  are typically may be "twice as much as the tested code itself."
+
+- [Code quality] Unit tests: Add scripts to benchmark the tests, speed
+                 three up (xor)
+
+  The following scripts were added to the tools/ directory:
+  - benchmark-unit-tests: to benchmark all unit tests locally when
+    compiling.
+  - benchmark-unit-tests-from-travis: to process a log file from
+    Travis CI to produce the same output as the above local benchmark
+    script. Be aware that only log files of the openjdk8 job on Travis
+    will work: The others use Gradle instead of Ant, and Gradle does not
+    measure test runtime.
+
+  They produce sorted output like this:
+    1.234 sec package.ClassName1.testFunction1()
+    1.235 sec package.ClassName2.testFunction2()
+
+  Actual results (TODO before release: Update with a run of this build):
+    https://gist.github.com/xor-freenet/28925cee6e44ad899060f91659250cd2
+
+  Additionally, in order to be able to tweak a single test after using
+  the above scripts to determine slow tests, the script
+  "benchmark-unit-test" was added. It allows running a single test for
+  an arbitrary amount of iterations and computes the average execution
+  time from those.
+
+  I will use this to speed up the tests.
+  First improvements are done already:
+  - for testMaximalOwnIdentityXMLSize(), it used to take 186 seconds on
+    my machine, now takes 9.
+  - for the networked tests which were added by this release, they were
+    improved right away to take up to 14 minutes less of time to
+    execute. E.g. IdentityFetcherTest now takes less than 2 minutes to
+    run under optimal conditions.
+
+- 0006967: [Code quality] Unit tests: Introduce finite memory limit of
+           512 MB (xor)
+
+  Previously there was no memory limit for the unit tests at all, they
+  could consume as much memory as they pleased / as the default Java
+  memory limit of the current machine allowed them to.
+
+  The 512 MB memory limit was determined by running ~ 10 iterations of
+  the tests with 4GB, 512 MB, 384 MB and 256 MB.
+
+  The runtime average wasn't significantly different for any of those
+  so there is no excessive garbage collection happening and 512 MB
+  should be  enough for now and leave some leeway for new tests.
+
+  This is also intended as a service to people who use Freenet on a
+  Raspberry Pi - being able to build WoT there is a first step towards
+  ensuring it works with the hardware constraints of the Pi.
+  Along with the decrease of memory / CPU usage because of the
+  IdentityFetcher-rewrite of this release WoT may nowadays actually just
+  work fine on a Pi. Feedback is welcome :)
+
+  FYI you can use e.g. jVisualVM to watch the memory usage and GC
+  activity of Freenet.
+
+- 0006891: [Code quality] Make code for downloading identities modular
+           to allow alternate implementations (xor)
+
+  With the implementation of issue 0003816 (Redesign the IdentityFetcher
+  to get rid of the network wide O(n²) fetch count), the goal was not
+  only to replace the old IdentityFetcher with a new implementation, but
+  also to keep the old codebase working so it can be used as something
+  to test the new codebase against.
+
+  Therefore an interface "IdentityDownloader" was extracted
+  from IdentityFetcher; and a class "IdentityDownloaderController" was
+  introduced which can run one or multiple different implementations of
+  IdentityDownloader.
+  This can be the old IdentityFetcher, the current new implementation,
+  or possible future alternate ones.
+
+  So if you want to provide another implementation with possible
+  improvements over the heuristics of the one this release ships, go
+  ahead, it should be easy :)
+
+- 0006751: [Code quality] Provide a Gradle build script once fred does
+           (xor)
+
+  The most notable benefit is that the Gradle script executes unit tests
+  in parallel on all available CPU cores to greatly reduce their
+  runtime.
+  To reap immediate benefit of this, Travis CI has been changed to use
+  Gradle instead of Ant (except on one Java version to keep Ant tested).
+  That may speed up the builds by up to 50% as Travis provides 2 CPU
+  cores.
+  It will ensure builds exceed the 50 minute timeout less frequently
+  - if at all anymore.
+
+  The new Gradle script has been based on fred's Gradle script as of
+  fred build 1481.
+  It has been trimmed from fred's 271 lines to 100 lines. This makes it
+  easy to understand and may allow it to serve as a template for other
+  Freenet plugins.
+
+  To ensure the script guarantees identical results as compared to the
+  original Ant build script, two further scripts were added:
+  - tools/compare-gradle-jars-with-ant-jars
+      Builds the WoT main and test JARs with both Ant and Gradle, unzips
+      them, and checks if the containing files match.
+  - tools/compare-gradle-tests-with-ant-tests
+      Checks if Ant and Gradle run the same set of unit tests.
+
+  These scripts have been executed once on Travis CI and they were
+  successful against all supported Java versions (see below).
+
+  The Ant build script has *not* been removed as it has more features
+  (most notably test coverage analysis).
+  I will continue maintaining both scripts until the Gradle one has the
+  same capabilities, and possibly beyond to provide developers with
+  freedom of choice.
+  Also having two different implementations of the same thing available
+  *and* tools to compare their results is a very sophisticated test,
+  which is a benefit of its own.
+
+- 0007057: [Code quality] Make Eclipse project configuration use the new
+           Gradle builder (xor)
+
+  Bonus changes:
+
+  - This also ships a full rewrite of the Eclipse instructions
+    in the README.md - they explain step-by-step how Eclipse needs to be
+    configured to build, test and debug WoT with it.
+
+  - This notably includes instructions on how to generate an Eclipse
+    project configuration for fred and thereby be compatible with fred
+    versions above build01480: That is now necessary because during
+    replacement of Ant with Gradle the fred developers also removed the
+    Eclipse project from the repository.
+
+  - The Eclipse project configuration was updated to support a much more
+    recent Eclipse version (2018-12).
+
+- [Code quality] Travis CI: Test against more Java versions, speed up
+                 the build from 1 hour to 20 minutes (xor)
+  0007033: [Code quality] Speed up Travis CI builds: Don't recompile
+           fred if "git pull" changed nothing (xor)
+
+  These improved the Travis CI script during the development of this
+  release. Travis CI has since ended its free service for open source
+  projects, so the script was replaced by GitHub Actions, see below.
+
+- 0006934: [Code quality] Replace "WithoutCommit" function name suffixes
+           with "@NeedsTransaction" annotation (xor)
+
+  The annotation was added to class Persistent.
+  Newly written functions will use that annotation from now on.
+  As the performance work is currently more important I will refrain
+  from renaming all preexisting functions for a while.
+
+- [Code quality] Disable very slow assert()s by default (xor)
+
+  They had been added to test incremental Score computation:
+  After each trust list import they would do a full Score recomputation
+  to see if the incremental one was correct.
+  This slowed down debugging sessions a lot so it is disabled by default
+  now as incremental computation seems to be bugfree.
+  (Non-debug sessions were not affected by this, assertions need to be
+  enabled by hand.)
+
+  Class DebugConfiguration has been added to contain the setting for
+  this and possibly further similar settings to be added in the future.
+
+- 0007068: [Code quality] CI: Print the version of the fred we compiled
+           (xor)
+
+  The CI script obtains the most recent fred from GitHub and compiles
+  WoT against it. It prints the version and the checksums of the fred
+  JARs it used so failures can be attributed to a fred version.
+
+- 0006972: [Code quality] Rewrite README.md file for developers (xor)
+
+  The README in the Git repository was converted to GitHub markdown to
+  display with proper formatting on GitHub.
+  All information in it was reviewed and fixed to match how things work
+  currently.
+
+  "Contributing" and "Support" sections have been added.
+  The compilation, testing and debugging instructions have been amended
+  to e.g. explain special features such as benchmark scripts, test
+  scripts and test coverage analysis.
+  A concise yet complete description of the purpose of WoT was added.
+
+- 0006987: [Code quality] Fix JUnit4 tests to the print name of the
+           currently running test when they print the seed (xor)
+
+  Can be used to reproduce randomized test runs.
+
+- 0007019: [Code quality] CI: Build against both fred branch next and
+           master (xor)
+
+  This ensures WoT works both with the current Freenet release and the one
+  which is in development.
+  Previously only the development one was tested.
+  While new plugin versions are usually released with a new Freenet
+  release, it is also possible to release them without one, so it's a good
+  idea to ensure WoT is stable against any fred branch.
+
+  To ensure the number of CI builds doesn't grow excessively the test
+  against branch master only happens on a single Java version.
+
+  The step which uploads the resulting WoT JAR to Freenet as a CHK is
+  currently disabled, it has not been ported from Travis CI to GitHub
+  Actions yet.
+
+- [Features] Add main() to class Version so the WoT version can be
+  obtained even if WoT is broken (xor)
+
+  Can be used to conveniently request the version from users.
+  For a shell script to run it for all JARs which are present in the
+  user's node see the function's JavaDoc at
+    src/plugins/WebOfTrust/Version.java
+
+- [Maintenance] Move class CurrentTimeUTC from fred into WoT (xor)
+
+  fred has deprecated its class CurrentTimeUTC and will remove it, so
+  WoT now contains its own copy and does not use fred's anymore.
+  The copy is the class as it was before fred's recent modifications of
+  it. Applying these is tracked by
+  https://bugs.freenetproject.org/view.php?id=7203
+
+- [Code quality] Port the Gradle build script to Gradle 8 (dagga)
+
+  The previous Gradle script was written for Gradle 4 and could neither
+  run on current Gradle versions nor be imported by IDEs. It has been
+  ported to Gradle 8 (wrapper included, run "./gradlew jar"):
+  - The bytecode targets Java 8 ("--release 8"), the minimum version of
+    fred, independently of the JDK which runs Gradle.
+  - The db4o and XChart submodules are compiled by Gradle, Ant is not
+    needed anymore.
+  - JUnit, Hamcrest and JaCoCo are downloaded from Maven Central and
+    verified against SHA-256 checksums stored in the repository.
+  - The JAR is reproducible: fixed file timestamps and file order.
+  - Test coverage analysis with JaCoCo: "./gradlew test -Pcoverage".
+  - The unit tests run in parallel JVMs and can run on another
+    installed JDK than the one running Gradle, see README.md.
+
+  The Ant script build.xml is still shipped, including the fixes of
+  build0021 for current Java versions and for a deterministic JAR, but
+  is no longer tested by the CI.
+
+- [Code quality] Replace Travis CI with GitHub Actions (xor, dagga)
+
+  The CI script runs the unit tests against fred branch next on Java 8,
+  17, 21 and 25 and against fred branch master on Java 21, and prints
+  the checksum of the resulting JAR so it can be compared with a locally
+  built one.
+  For the tests on Java 8 fred itself is compiled with JDK 8.
+
+- [Code quality] Unit tests: Add non-regression tests to compare the
+                 rewrite with the previous code (dagga)
+
+  Before merging the rewrite of issue 0003816, the behavior of the
+  previous code was pinned in golden files in test/fixtures/, by the new
+  tests in test/plugins/WebOfTrust/tnr/:
+  - opening databases created by build0021 (format version 7),
+  - the export and import of identity XML files, including how older
+    WoT versions import the XML which the rewrite exports,
+  - the XML of introduction puzzles and their solutions,
+  - the FCP interface and its subscription events,
+  - the lifecycle of own identities (create, delete, restore),
+  - the import of edition hints,
+  - the computation of scores: a fixed trust graph, independence from
+    the order of trust changes, random changes compared with a
+    recomputation from scratch, and when score changes cause an
+    identity to be downloaded again,
+  - the list of seed identities.
+  The differences which are expected on the rewrite are documented
+  next to the golden files in EXPECTED-DIFFERENCES-rewrite.md files.
+  Randomized tests can be reproduced with "-Ptest.seed=N".
+
+  TODO before release: Update the golden files for the intended
+  differences and state here that all non-regression tests pass.
+
+- [Bugfix] Java 16 and newer: Fix the unit tests, which failed because
+  of the stricter encapsulation of the JDK (xor)
+
+- [Bugfix] WebOfTrust.terminate(): Do not mark WoT as terminated if only
+  its subsystems were terminated (xor)
+
+- [Code quality] Class Version: Refactor, separate the marketing version
+  from the build number (xor)
+
+- [Code quality] Add STYLE.md with the coding style guideline and
+  LICENSE.md, improve the README.md (xor)
+
+- [Maintenance] Merge build0021 (dagga)
+
+  build0021 was released from branch master and is now merged, so this
+  build contains its seed identity changes and its changelog. Its
+  temporary GitHub Actions script was not taken, as its changelog
+  requested.
+
+THANKS TO
+
+  - ArneBab for providing lots and lots of code review!
+  - WhiteRabbit from FMS for the l10n patch.
+
+LINKS
+
+  [1] https://bugs.freenetproject.org/view.php?id=3816
+  [2] https://github.com/dagga/plugin-WebOfTrust/issues/1

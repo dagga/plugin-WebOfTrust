@@ -8,6 +8,9 @@ import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
 import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStream;
+import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStreamWrapper;
+import plugins.WebOfTrust.XMLTransformer.ImportIdentityStatistics;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
@@ -32,7 +35,7 @@ import freenet.support.io.NativeThread.PriorityLevel;
  * been queued, it makes sense to first wait for a short delay as new editions might arrive to
  * replace the old one. 
  */
-public final class IdentityFileProcessor implements DelayedBackgroundJob {
+public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob {
 	/**
 	 * We wait for this delay before processing to give some time for deduplication.<br><br>
 	 * 
@@ -77,14 +80,14 @@ public final class IdentityFileProcessor implements DelayedBackgroundJob {
 		/** Total time it took to process all {@link #mProcessedFiles}. */
 		public long mProcessingTimeNanoseconds = 0;
 
-		/**
-		 * Gets the average time it took for processing a file, in seconds. This is rather crude as
-		 * it includes all of those:<br>
-		 * - The time to acquire all locks, which could be a lot if WOT is busy.<br>
-		 * - The time to parse the XML.<br>
-		 * - The time to do Score recomputations.<br>
-		 * (There is a FIXME in {@link IdentityFileProcessor.Processor#run()} to improve this).<br>
-		 * <br>
+		/** Gets the average time it took for processing a file, in seconds. This includes only the
+		 *  most significant computations:
+		 *  - The time to parse the XML.
+		 *  - The time to import the XML to the database and do the resulting Score recomputations.
+		 *  
+		 *  In other words, it excludes things which cannot be optimized much such as:
+		 *  - Time for loading the file from disk.
+		 *  - Time spent waiting to acquire the necessary locks.
 		 * 
 		 * ATTENTION: Not synchronized - only use this if you are sure that the Statistics object is
 		 * not being modified anymore. This is the case if you obtained it using
@@ -92,8 +95,8 @@ public final class IdentityFileProcessor implements DelayedBackgroundJob {
 		public double getAverageXMLImportTime() {
 			if (mProcessedFiles == 0) // prevent division by 0
 				return 0;
-
-			return ((double) mProcessingTimeNanoseconds / (1000 * 1000 * 1000))
+			
+			return ((double) mProcessingTimeNanoseconds / (double) SECONDS.toNanos(1))
 				/ (double) mProcessedFiles;
 		}
 
@@ -134,7 +137,7 @@ public final class IdentityFileProcessor implements DelayedBackgroundJob {
 	}
 
 	/** Must be called during startup of WOT */
-	void start() {
+	@Override public void start() {
 		mQueue.registerEventHandler(this);
 		// In theory, the queue might contain files already, so we should triggerExecution() to
 		// process them. But registerEventHandler() does that automatically for us if there are
@@ -178,31 +181,38 @@ public final class IdentityFileProcessor implements DelayedBackgroundJob {
 			// it does multiple calls to triggerExecution(), that will only cause one execution of
 			// run().
 			while(true) {
+				IdentityFileStreamWrapper streamWrapper = null;
 				IdentityFileStream stream = null;
 				
 				try {
-					stream = mQueue.poll();
-					if(stream == null)
+					streamWrapper = mQueue.poll();
+					if(streamWrapper == null)
 						break;
 					
+					// The real stream is wrapped in an IdentityFileStreamWrapper to ensure the
+					// XML parser close()ing the real stream won't close the wrapper and thereby
+					// delete the file from the IdentityFileQueue while it is still being processed,
+					// which prevents the IdentityDownloader from downloading it again meanwhile.
+					// See JavaDoc of IdentityFileStreamWrapper for details.
+					stream = streamWrapper.getIdentityFileStream();
+					assert(stream != null);
+					
 					Logger.normal(this, "run(): Processing: " + stream.mURI);
-
-
-					// FIXME: Improve accuracy: importIdentity() first takes a lot of locks, which
-					// might take some time if other daemons (CAPTCHAs, UI, SubscriptionManager)
-					// are running. Thus, it should do the measurement itself to exclude that, and
-					// return the measured value.
-					// When implementing that, also do separate measurement of XML processing time
-					// so we get an idea how slow it is (I suspect it to be rather slow).
-					final long startTime = System.nanoTime();
-					mXMLTransformer.importIdentity(stream.mURI, stream.mXMLInputStream);
-					final long endTime = System.nanoTime();
-
+					
+					ImportIdentityStatistics stats
+						= mXMLTransformer.importIdentity(stream.mURI, stream.mXMLInputStream);
+					
+					long processingTime =
+					    (stats.mXMLParsingTime != null ? stats.mXMLParsingTime.getNanos() : 0)
+					  + (stats.mImportTime     != null ?     stats.mImportTime.getNanos() : 0);
+					
 					synchronized(IdentityFileProcessor.this) {
 						++mStatistics.mProcessedFiles;
-						mStatistics.mProcessingTimeNanoseconds +=  endTime - startTime;
+						// FIXME: Add two members to mStatistics to expose the two separate
+						// measurements which are added up to "time" currently. Show them in the UI.
+						mStatistics.mProcessingTimeNanoseconds +=  processingTime;
 					}
-				} catch(RuntimeException e) {
+				} catch(RuntimeException | Error e) {
 					if(stream != null && stream.mURI != null) {
 						Logger.error(this,
 						    "Parsing identity XML failed severely - edition probably could NOT be "
@@ -213,9 +223,24 @@ public final class IdentityFileProcessor implements DelayedBackgroundJob {
 					synchronized(IdentityFileProcessor.this) {
 						++mStatistics.mFailedFiles;
 					}
+					
+					if(e instanceof OutOfMemoryError) {
+						// Importing Identitys and all the Score computation resulting from it
+						// probably is one of the most memory-heavy parts of WoT.
+						// So if it causes OOM we better wait for some time to give memory pressure
+						// a chance to relax before trying again.
+						// TODO: Bugs: IIRC there might be some places where triggerExecution() is
+						// called with a delay of 0, which then shortens the delay we set here to 0,
+						// though probably these are merely unit tests.
+						// Review the calls to triggerExecution() and think about that.
+						// Also adapt the documentation of triggerExecution() to mention the
+						// potential issue of a delay of 0.
+						triggerExecution(60 * 1000);
+						Logger.error(this, "Delaying processing due to OutOfMemoryError!", e);
+						break;
+					}
 				} finally {
-					if(stream != null)
-						Closer.close(stream.mXMLInputStream);
+					Closer.close(streamWrapper); // Also closes the wrapped stream.
 				}
 				
 				if(Thread.interrupted()) {

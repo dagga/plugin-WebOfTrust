@@ -24,10 +24,11 @@ import plugins.WebOfTrust.WebOfTrustInterface;
  * (WebOfTrustInterface.SEED_IDENTITIES), and what WebOfTrust.createSeedIdentities(), which runs
  * at every startup, does with it.
  *
- * Expected difference on the IdentityFetcher rewrite branch: it still has the seed list of 2020
- * (with Toad, zidel and operhiem1, which are no longer active, without HieronymusCH, Adilson_Lanpo
- * and ArneBab, and with older editions). Merging it as is would revert the seed list, this test
- * must then fail. */
+ * The IdentityFetcher rewrite branch had the seed list of 2020 (with Toad, zidel and operhiem1,
+ * which are no longer active, without HieronymusCH, Adilson_Lanpo and ArneBab, and with older
+ * editions). Merging it as is would have reverted the seed list, this test would then fail.
+ * Since the seed list of "next" was merged into it, only {@link #testUpdateExistingSeeds()}
+ * differs there. */
 public final class SeedIdentitiesTest extends AbstractJUnit4BaseTest {
 
 	/** The seeds of commit 830a28c5 "Add 3 new seed identities, remove 3 inactive ones". */
@@ -108,8 +109,9 @@ public final class SeedIdentitiesTest extends AbstractJUnit4BaseTest {
 	 * gets the edition of the list and NotFetched (the editions in between are skipped), a seed
 	 * with a higher edition is not changed.
 	 *
-	 * Expected difference on the rewrite: a seed whose next edition to fetch is the edition of the
-	 * list (here: Fetched at the edition before) is not changed. */
+	 * Difference on the rewrite, pinned in existing-seeds-after.rewrite.txt: a seed whose next
+	 * edition to fetch is the edition of the list (here: Fetched at the edition before) is not
+	 * changed. */
 	@Test public void testUpdateExistingSeeds() throws Exception {
 		String[] seeds = getSeeds();
 		long[] editionOffsets = { -1, +10, -100, -1000, 0 };

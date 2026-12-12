@@ -89,11 +89,42 @@ def db4oJar = tasks.register('db4oJar', Jar) {
 	}
 }
 
+// --- XChart -------------------------------------------------------------------------------------
+// XChart is a git submodule, used for plotting statistics. Only its main source tree is compiled, it
+// has no dependencies beyond the JRE. This mirrors XChart/build.xml, without requiring Ant.
+
+def xchartSrc = file('XChart/xchart/src/main/java')
+def compileXChart = tasks.register('compileXChart', JavaCompile) {
+	group = 'build'
+	description = 'Compiles the XChart submodule'
+	source = fileTree(dir: xchartSrc, include: '**/*.java')
+	classpath = files()
+	destinationDirectory = layout.buildDirectory.dir('xchart/classes')
+	options.debug = true
+	options.compilerArgs += ['-nowarn', '-Xlint:none']
+	options.warnings = false
+}
+
+def xchartJar = tasks.register('xchartJar', Jar) {
+	group = 'build'
+	description = 'Builds xchart.jar from the XChart submodule'
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+	archiveFileName = 'xchart.jar'
+	destinationDirectory = layout.buildDirectory.dir('xchart')
+	from compileXChart.flatMap { it.destinationDirectory } // See db4oJar for why not the task.
+	doFirst {
+		if (!xchartSrc.isDirectory())
+			throw new GradleException("XChart source not found, run: git submodule update --init")
+	}
+}
+
 // --- Dependencies -------------------------------------------------------------------------------
 
 dependencies {
 	implementation fredLibs
 	implementation files(db4oJar)
+	implementation files(xchartJar)
 	testImplementation 'junit:junit:4.13.2' // Hamcrest is a transitive dependency.
 }
 
@@ -133,7 +164,7 @@ def compileVersionFile = tasks.register('compileVersionFile', JavaCompile) {
 // --- JARs ---------------------------------------------------------------------------------------
 
 def configureJar = { Jar jarTask, boolean withTests ->
-	jarTask.dependsOn compileVersionFile, db4oJar
+	jarTask.dependsOn compileVersionFile, db4oJar, xchartJar
 	jarTask.preserveFileTimestamps = false
 	jarTask.reproducibleFileOrder = true
 	jarTask.duplicatesStrategy = DuplicatesStrategy.FAIL
@@ -148,6 +179,7 @@ def configureJar = { Jar jarTask, boolean withTests ->
 	}
 	jarTask.from('src/') { include 'plugins/WebOfTrust/l10n/*.l10n' }
 	jarTask.from(db4oJar.map { zipTree(it.archiveFile) }) { exclude 'META-INF/**' }
+	jarTask.from(xchartJar.map { zipTree(it.archiveFile) }) { exclude 'META-INF/**' }
 	if (withTests) {
 		jarTask.dependsOn 'testClasses'
 		jarTask.from(sourceSets.test.java.destinationDirectory)
@@ -181,7 +213,8 @@ tasks.named('test', Test) {
 	// Use the JAR instead of the class files: Some tests load WoT into a Freenet node and need the
 	// JAR for that, and given the JAR is needed we shouldn't duplicate its classes.
 	classpath = fredLibs + files(testJar.flatMap { it.archiveFile }) +
-		configurations.testRuntimeClasspath.filter { !(it in fredLibs.files) && it.name != 'db4o.jar' }
+		configurations.testRuntimeClasspath.filter {
+			!(it in fredLibs.files) && !(it.name in ['db4o.jar', 'xchart.jar']) }
 
 	scanForTestClasses = false
 	if (project.hasProperty('test.class'))
@@ -192,6 +225,7 @@ tasks.named('test', Test) {
 	exclude '**/*$*.class'
 	exclude '**/*Benchmark*.class'
 	exclude 'com/db4o/**'
+	exclude 'org/knowm/xchart/**'
 	if (!project.hasProperty('test.unreliable')) {
 		exclude '**/SynchronousDelayedBackgroundJobTest.class'
 		exclude '**/TickerDelayedBackgroundJobTest.class'
@@ -215,6 +249,8 @@ tasks.named('test', Test) {
 	if (testJavaVersion >= 9)
 		jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
 	enableAssertions = true
+	// XChart uses AWT, which must not try to connect to a display.
+	systemProperty 'java.awt.headless', 'true'
 
 	maxHeapSize = '512m'
 	maxParallelForks = project.hasProperty('test.forks') ? project.property('test.forks').toInteger()
@@ -250,7 +286,7 @@ tasks.named('jacocoTestReport', JacocoReport) {
 	// Not dependsOn: The report must also be produced if tests fail.
 	mustRunAfter 'test'
 	onlyIf { project.hasProperty('coverage') }
-	// Report on WoT's own classes only, not db4o.
+	// Report on WoT's own classes only, not db4o / XChart.
 	classDirectories.setFrom(files(sourceSets.main.java.destinationDirectory))
 	sourceDirectories.setFrom(files('src/'))
 	reports {

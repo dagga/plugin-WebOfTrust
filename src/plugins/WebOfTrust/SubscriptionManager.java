@@ -9,7 +9,10 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
+import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.ui.fcp.FCPInterface.FCPCallFailedException;
+import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
@@ -79,7 +82,7 @@ import freenet.support.io.NativeThread;
  * 
  * @author xor (xor@freenetproject.org)
  */
-public final class SubscriptionManager implements PrioRunnable {
+public final class SubscriptionManager implements Daemon, PrioRunnable {
 	
 	@SuppressWarnings("serial")
 	public static final class Client extends Persistent {
@@ -278,7 +281,9 @@ public final class SubscriptionManager implements PrioRunnable {
 							    // catch(FCPCallFailedException | IOException | RuntimeException e)
 							    // but was changed to catch(Throwable) because we need to be Java 6
 							    // compatible until the next build. Change it back to the
-							    // Java7-style catch(). 
+							    // Java7-style catch().
+							    // It must then also catch Error, to roll back and count the
+							    // failure if an assert() fails while deploying a Notification.
 							    
 								Persistent.checkedRollback(mDB, this, e, LogLevel.WARNING);
 								
@@ -299,7 +304,10 @@ public final class SubscriptionManager implements PrioRunnable {
 								            + " the client indicated failure at its side."
 								            + " Failure count: " + failureCount, e);
 								    } else {
-								        assert(e instanceof RuntimeException);
+								        // A RuntimeException, or an Error, e.g. the AssertionError
+								        // of an assert() in the code which deploys the
+								        // Notification such as Persistent.deserialize().
+								        // Both are bugs, not failures of the client.
                                         Logger.error(manager, "Bug in sendNotifications()!", e);
 								    }
 									if(failureCount >= DISCONNECT_CLIENT_AFTER_FAILURE_COUNT) 
@@ -1256,27 +1264,32 @@ public final class SubscriptionManager implements PrioRunnable {
 	private final ExtObjectContainer mDB;
 
 	/**
-	 * The SubscriptionManager schedules execution of its notification deployment thread on this
-	 * {@link DelayedBackgroundJob}.<br>
+	 * The SubscriptionManager schedules execution of its notification deployment thread
+	 * {@link #run()} on this {@link DelayedBackgroundJob}.
 	 * The execution typically is scheduled after a delay of {@link #PROCESS_NOTIFICATIONS_DELAY}.
-	 * <br><br>
 	 * 
-     * The value distinguishes the run state of this SubscriptionManager as follows:<br>
-     * - Until {@link #start()} was called, defaults to {@link MockDelayedBackgroundJob#DEFAULT}
-     *   with {@link DelayedBackgroundJob#isTerminated()} == true.<br>
-     * - Once {@link #start()} has been called, becomes a
-     *   {@link TickerDelayedBackgroundJob} with {@link DelayedBackgroundJob#isTerminated()}
-     *   == false.<br>
-     * - Once {@link #stop()} has been called, stays a {@link TickerDelayedBackgroundJob} but has
-     *   {@link DelayedBackgroundJob#isTerminated()} == true for ever.<br><br>
-     * 
-     * There can be exactly one start() - stop() lifecycle, a SubscriptionManager cannot be
-     * recycled.<br><br>
-     * 
-     * Volatile since {@link #stop()} needs to use it without synchronization.
-	 */
-    private volatile DelayedBackgroundJob mJob = MockDelayedBackgroundJob.DEFAULT;
-
+	 * The value distinguishes the run state of this SubscriptionManager as follows:
+	 * - Until {@link #start()} was called, defaults to {@link MockDelayedBackgroundJob#DEFAULT}
+	 *   with {@link DelayedBackgroundJob#isTerminated()} == true.
+	 * - Once {@link #start()} has been called, becomes a
+	 *   {@link TickerDelayedBackgroundJob} with {@link DelayedBackgroundJob#isTerminated()}
+	 *   == false.
+	 * - Once {@link #stop()} has been called, stays a {@link TickerDelayedBackgroundJob} but has
+	 *   {@link DelayedBackgroundJob#isTerminated()} == true for ever.
+	 * 
+	 * There can be exactly one start() - stop() lifecycle, a SubscriptionManager cannot be
+	 * recycled.
+	 * 
+	 * Concurrent write access to this variable by start() is guarded by synchronizing on this
+	 * SubscriptionManager.
+	 * Volatile since stop() needs to read it without synchronization.
+	 * 
+	 * {@link IdentityDownloaderFast#mDownloadSchedulerThread} and
+	 * {@link IdentityDownloaderSlow#mDownloadSchedulerThread} are related to this, please apply
+	 * changes there as well.
+	 * 
+	 * TODO: Code quality: Rename to mEventSenderThread or similar to make more self-explanatory. */
+	private volatile DelayedBackgroundJob mJob = MockDelayedBackgroundJob.DEFAULT;
 
 	/** Automatically set to true by {@link Logger} if the log level is set to {@link LogLevel#DEBUG} for this class.
 	 * Used as performance optimization to prevent construction of the log strings if it is not necessary. */
@@ -1857,6 +1870,9 @@ public final class SubscriptionManager implements PrioRunnable {
 	 * Interface for the core of WOT to queue a {@link TrustChangedNotification} to be deployed to all {@link Client}s subscribed to that type of notification. 
 	 * 
 	 * Typically called when a {@link Trust} is added, deleted or its attributes are modified.
+	 * As a changed Trust usually causes changed {@link Score}s the convention is that this callback
+	 * must be called **before** the resulting {@link #storeScoreChangedNotificationWithoutCommit(
+	 * Score, Score)} to ensure proper cause and effect order of event notifications.
 	 * 
      * <br><br>This function does not store the given objects as real database entries, it
      * only stores a copy of them serialized into a byte[] by {@link Persistent#serialize()},
@@ -1914,6 +1930,10 @@ public final class SubscriptionManager implements PrioRunnable {
 	}
 
 	/**
+	 * ATTENTION: For internal use only! TODO: Code quality: Wrap in a private class to hide it like
+	 * e.g. {@link IdentityDownloaderFast.DownloadScheduler}. Update the documentation of
+	 * {@link #mJob} to reflect that.
+	 * 
 	 * Sends out the {@link Notification} queue of each {@link Client}.
 	 * 
 	 * Typically called by the DelayedBackgroundJob {@link #mJob} on a separate thread. This is
@@ -1998,15 +2018,20 @@ public final class SubscriptionManager implements PrioRunnable {
 	 * 
 	 * You must call this before any subscriptions are created, so for example before FCP is available.
 	 * 
-	 * ATTENTION: Does NOT work in unit tests - you must manually trigger subscription processing by calling {@link #run()} there.
+	 * ATTENTION: Does NOT enable {@link #scheduleNotificationProcessing()} in unit tests - you must
+	 * manually trigger subscription processing by calling {@link #run()} there.
 	 * 
+	 * {@link IdentityDownloaderSlow#start()} is based on this, please apply changes there as well.
 	 * TODO: Code quality: start() and {@link #stop()} are partly duplicated in class
-	 * IdentityFetcher. It might thus make sense to add basic functionality of start() / stop()
-	 * to {@link BackgroundJob}. This might for example include the ability to specify pre-startup
-	 * and pre-shutdown callbacks which the {@link BackgroundJob} calls upon us so we can do
-	 * our own initialization / cleanup.
-	 */
-	protected synchronized void start() {
+	 * IdentityFetcher as well. It might thus make sense to add basic functionality of start() /
+	 * stop() to {@link BackgroundJob}. This might for example include the ability to specify
+	 * pre-startup and pre-shutdown callbacks which the {@link BackgroundJob} calls upon us so we
+	 * can do our own initialization / cleanup. */
+	@Override public synchronized void start() {
+		// Synchronized even though our own thread isn't running yet to guard against concurrent
+		// startup of WoT subsystems such as IdentityFileProcessor which may feed us external
+		// callbacks during startup already.
+		
 		Logger.normal(this, "start()...");
 
         // This is thread-safe guard against concurrent multiple calls to start() / stop() since
@@ -2027,9 +2052,9 @@ public final class SubscriptionManager implements PrioRunnable {
         // scheduleNotificationProcessing().
 		deleteAllClients();
 		
-		final PluginRespirator respirator = mWoT.getPluginRespirator();
-        final Ticker ticker;
-        final Runnable jobRunnable;
+		PluginRespirator respirator = mWoT.getPluginRespirator();
+		Ticker ticker;
+		Runnable jobRunnable;
         
 		if(respirator != null) { // We are connected to a node
             ticker = respirator.getNode().getTicker();
@@ -2041,20 +2066,23 @@ public final class SubscriptionManager implements PrioRunnable {
             // Generate our own Ticker so we can set mJob to be a real TickerDelayedBackgroundJob.
             // This is better than leaving it be a MockDelayedBackgroundJob because it allows us to
             // clearly distinguish the run state (start() not called, start() called, stop() called)
+            // by checking whether mJob is at the default or not, and if not checking the run state
+            // of it.
             ticker = new PrioritizedTicker(new PooledExecutor(), 0);
             jobRunnable = new Runnable() { @Override public void run() {
                  // Do nothing because:
                  // - We shouldn't do work on custom executors, we should only ever use the main
                  //   one of the node.
-                 // - Unit tests execute instantly after loading the WOT plugin, so delayed jobs
+                 // - Unit tests execute instantly after loading the WoT plugin, so delayed jobs
                  //   should not happen since their timing cannot be guaranteed to match the unit
                  //   tests execution state.
                };
             };
 		}
 		
-        // Set the volatile mJob after all of startup is finished to ensure that stop() can use it
-        // *without* synchronization to check whether start() was called already.
+        // Set the volatile mJob after everything which stop() must cleanup is initialized to ensure
+        // that stop() can use the variable (without synchronization) to check whether cleanup will
+        // cover everything.
         mJob = new TickerDelayedBackgroundJob(
             jobRunnable, "WoT SubscriptionManager", PROCESS_NOTIFICATIONS_DELAY, ticker);
 		
@@ -2064,10 +2092,9 @@ public final class SubscriptionManager implements PrioRunnable {
 	/**
 	 * Shuts down this SubscriptionManager by aborting all queued notification processing and waiting for running processing to finish.
 	 * 
-	 * Notice: Not synchronized so it can be run in parallel with {@link #run()}. This will allow it
-	 * to call {@link DelayedBackgroundJob#terminate()} while run() is executing, which calls
-	 * {@link Thread#interrupt()} on the run()-thread to cause it to exit quickly.
-	 */
+	 * {@link IdentityDownloaderSlow#stop()} is based on this, and
+	 * this is based on {@link IdentityFetcher#terminate()} - please apply changes there as well.
+	 * For how to eliminate this code duplication see the TODO at {@link #start()}. */
 	protected void stop() {
 		Logger.normal(this, "stop()...");
 		
@@ -2076,24 +2103,24 @@ public final class SubscriptionManager implements PrioRunnable {
         // 1) run() is synchronized(this), so we would not get the lock until run() is finished.
         //    But we want to call mJob.terminate() immediately while run() is still executing to
         //    make it call Thread.interrupt() upon run() to speed up its termination. So we
-        //    shouldn't require acquisition of the lock before terminate().
+        //    shouldn't require acquisition of the lock before mJob.terminate().
         // 2) Keeping mJob as is makes sure that start() is not possible anymore so this object can
         //    only have a single lifecycle. Recycling being impossible reduces complexity and is not
-        //    needed for normal operation of WOT anyway.
+        //    needed for normal operation of WoT anyway.
         
         
-        // Since mJob can only transition from not "not started yet" as implied by the "==" here
-        // to "started" as implied by "!=", but never backwards, and is set by start() after
-        // everything is completed, this is thread-safe against concurrent start() / stop().
+        // Since mJob can only transition from not "not started yet", as implied by the "==" here,
+        // to "started" as implied by "!=", but never backwards, is volatile, and is set by start()
+        // *after* everything is initialized, this is safe against concurrent start() / stop().
         if(mJob == MockDelayedBackgroundJob.DEFAULT)
-            throw new IllegalStateException("start() not called yet!");
+            throw new IllegalStateException("start() not called/finished yet!");
         
         // We cannot guard against concurrent stop() here since we don't synchronize, we can only
         // probabilistically detect it by assert(). Concurrent stop() is not a problem though since
         // restarting jobs is not possible: We cannot run into a situation where we accidentally
         // stop the wrong lifecycle. It can only happen that we do cleanup the cleanup which a
-        // different thread would have done, but they won't care since all used functions below will
-        // succeed silently if called multiple times.
+        // different thread would have done, but they won't care since all actions below will
+        // succeed silently if done multiple times.
         assert !mJob.isTerminated() : "stop() called already";
         
         mJob.terminate();
@@ -2110,6 +2137,11 @@ public final class SubscriptionManager implements PrioRunnable {
 		Logger.normal(this, "stop() finished.");
 	}
 
+	@Override public void terminate() {
+		// terminate() is merely a wrapper around stop() in preparation of the TODO at
+		// Daemon.terminate() which requests renaming it to stop().
+		stop();
+	}
 
     // Public getters for statistics
 
