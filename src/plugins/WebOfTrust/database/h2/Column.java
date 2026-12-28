@@ -82,6 +82,11 @@ abstract class Column {
 		throw new IllegalArgumentException("The field does not refer to objects: " + mFieldName);
 	}
 
+	/** @return False if the field has a primitive type. */
+	final boolean canBeNull() {
+		return !mField.getType().isPrimitive();
+	}
+
 	/** @return True if the field refers to persistent objects. */
 	boolean isReference() {
 		return false;

@@ -6,6 +6,7 @@ package plugins.WebOfTrust.database.h2;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -383,7 +384,9 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	}
 
 	/**
-	 * The fields of the objects which were stored or deleted since the last commit are read again when they are activated the next time.
+	 * Objects which are still in use keep the values of their fields, as with db4o: The thread which uses one can change it afterwards, and
+	 * store it later. Reading it again meanwhile, for example because a query returns it, would silently undo the change. All others are
+	 * read again.
 	 *
 	 * If writing to the file failed, for example because the disk is full, H2 has closed the database. Then this opens it again, so WebOfTrust
 	 * continues to work with what was committed before.
@@ -415,13 +418,24 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			if(state == null)
 				continue;
 			state.mStored = change.getValue();
-			if(state.mStored)
-				state.mActive = false; // The fields are not cleared because another thread may be reading them
-			else
+			if(!state.mStored)
 				removeFromMemory(state);
 		}
 		mStoredBeforeTransaction.clear();
 		mDeletedObjects.clear();
+		forgetUnusedObjects();
+	}
+
+	/**
+	 * WebOfTrust changes objects before it stores them. If something failed in between, nobody may get the changed values from a query
+	 * afterwards. We cannot know which objects were changed.
+	 */
+	private void forgetUnusedObjects() {
+		final WeakReference<Object> unused = new WeakReference<Object>(new Object());
+		System.gc();
+		if(unused.get() != null)
+			Logger.error(this, "System.gc() does nothing, so changes which were not stored may be used. Remove -XX:+DisableExplicitGC!");
+		forgetCollectedObjects();
 	}
 
 	/** Also closes all snapshots. */

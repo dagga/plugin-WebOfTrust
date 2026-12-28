@@ -68,12 +68,18 @@ abstract class H2Session implements Database {
 
 		if(object instanceof Persistent) {
 			final Persistent persistent = (Persistent)object;
+			// An active object of another session, for example of a database which was closed, does not need
+			// anything. An inactive one would silently seem to have no content, so getState() throws.
+			final StoredObject anyState = (StoredObject)persistent.getDatabaseState();
+			if(anyState != null && anyState.mSession != this && anyState.mActive)
+				return;
+
 			final StoredObject state = getState(persistent);
 			if(state == null)
 				return;
 
 			if(!state.mActive)
-				readFields(persistent, state);
+				readFieldsIfInactive(persistent, state);
 
 			if(depth > 1) {
 				for(Column column : mSchema.getMapping(persistent.getClass()).mReferences)
@@ -86,8 +92,6 @@ abstract class H2Session implements Database {
 		if(object instanceof Persistent) {
 			final StoredObject state = getState((Persistent)object);
 			if(state != null) {
-				if(state.mStored)
-					state.mActive = false;
 				readFields((Persistent)object, state);
 			}
 		} else if(object != null)
@@ -119,8 +123,13 @@ abstract class H2Session implements Database {
 		}
 	}
 
-	private synchronized void readFields(Persistent object, StoredObject state) {
-		if(state.mActive || !state.mStored)
+	private synchronized void readFieldsIfInactive(Persistent object, StoredObject state) {
+		if(!state.mActive) // Another thread may have read them
+			readFields(object, state);
+	}
+
+	private void readFields(Persistent object, StoredObject state) {
+		if(!state.mStored)
 			return;
 
 		final ClassMapping mapping = mSchema.getMapping(object.getClass());
@@ -230,7 +239,7 @@ abstract class H2Session implements Database {
 		return state;
 	}
 
-	private void forgetCollectedObjects() {
+	final void forgetCollectedObjects() {
 		Reference<? extends Persistent> state;
 		while((state = mCollectedObjects.poll()) != null)
 			mObjects.remove((StoredObject)state);

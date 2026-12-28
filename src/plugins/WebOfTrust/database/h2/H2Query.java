@@ -163,7 +163,11 @@ final class H2Query implements Query {
 		sql.append(" ORDER BY ");
 		for(H2Query field : mRoot.mOrder) {
 			field.appendValue(table, 0, sql);
-			sql.append(field.mDescending ? " DESC, " : ", ");
+			if(field.mDescending)
+				sql.append(" DESC"); // Null is last then
+			else if(field.mPath.size() > 1 || table.getColumn(field.mPath.get(0)).canBeNull())
+				sql.append(" NULLS LAST"); // As with db4o. H2 would sort null first.
+			sql.append(", ");
 		}
 		sql.append("T0.").append(ID);
 	}

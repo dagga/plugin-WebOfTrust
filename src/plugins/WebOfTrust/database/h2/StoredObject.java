@@ -31,7 +31,6 @@ final class StoredObject extends WeakReference<Persistent> {
 	StoredObject(H2Session session, long id, Persistent object, boolean stored, boolean active,
 			ReferenceQueue<Persistent> queue) {
 
-
 		super(object, queue);
 		mSession = session;
 		mID = id;
