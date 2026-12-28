@@ -429,6 +429,26 @@ public final class XMLTransformer {
 		return result;
 	}
 
+	/** Marks an edition of an OwnIdentity as fetched. Keeps the {@link Identity#getLastChangeDate()}
+	 *  so the change will be inserted.
+	 *  You must hold the same locks as {@link #importIdentity(FreenetURI, InputStream)}, except for
+	 *  the one of the transaction. */
+	private void markAsFetchedWithoutImporting(OwnIdentity oldIdentity, OwnIdentity identity,
+			long edition, Date exportDate) {
+		
+		synchronized(Persistent.transactionLock(mDB)) {
+			try {
+				identity.onFetchedBeforeLastChange(edition, exportDate);
+				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
+					oldIdentity, identity);
+				mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
+				identity.storeAndCommit();
+			} catch(RuntimeException e) {
+				Persistent.checkedRollbackAndThrow(mDB, this, e);
+			}
+		}
+	}
+
 	/** Measurements of execution time of {@link XMLTransformer#importIdentity(FreenetURI,
 	 *  InputStream)}.
 	 * 
@@ -545,6 +565,23 @@ public final class XMLTransformer {
 					// Also applies to further usages of this class in this function.
 					throw new ParseException(message, -1);
 				}
+			}
+			
+			// We're currently inserting this edition ourselves, or tried to, and the user has
+			// changed the OwnIdentity after we've exported it: Importing the edition would undo
+			// the change.
+			final Date exportDate = mWoT.getRunningInserts().getExportDateIfChangedSince(
+				identity.getID(), newEdition, identity.getLastChangeDate());
+			if(exportDate != null && identity instanceof OwnIdentity
+				&& !((OwnIdentity)identity).isRestoreInProgress()) {
+				
+				Logger.normal(this, "Not importing our own edition as it is older than the last "
+					+ "change of the OwnIdentity, only marking it as fetched: " + identity);
+				
+				markAsFetchedWithoutImporting((OwnIdentity)oldIdentity, (OwnIdentity)identity,
+					newEdition, exportDate);
+				stats.mImportTime.stop();
+				return stats;
 			}
 			
 			synchronized(Persistent.transactionLock(mDB)) {
@@ -817,6 +854,8 @@ public final class XMLTransformer {
 					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
 					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
 					identity.storeAndCommit();
+					mWoT.getRunningInserts().onImported(
+						identity.getID(), newEdition, identity.getLastChangeDate());
 				}
 				catch(ParseException | RuntimeException | Error e) {
 					// ParseException must be caught as well: It is thrown upon invalid trust
