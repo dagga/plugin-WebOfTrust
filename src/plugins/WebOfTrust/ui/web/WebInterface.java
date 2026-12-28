@@ -591,6 +591,10 @@ public class WebInterface {
 		for(Toadlet t : toadlets.values()) {
 			container.unregister(t);
 		}
+		// The constructor also registers it as homepage, and unregister() only removes one of the
+		// registrations. The other one would refer to the terminated WoT until the node is
+		// restarted, so it could not be garbage collected, and would still serve the homepage.
+		container.unregister(myIdentityToadlet);
 		mPageMaker.removeNavigationCategory(MENU_NAME);
 	}
 }

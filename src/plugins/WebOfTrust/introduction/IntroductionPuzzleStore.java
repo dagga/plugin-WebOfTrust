@@ -18,6 +18,7 @@ import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.RequestClient;
+import freenet.node.RequestClientBuilder;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.TimeUtil;
@@ -74,19 +75,8 @@ public final class IntroductionPuzzleStore {
 	public IntroductionPuzzleStore(final WebOfTrust myWoT) {
 		mWoT = myWoT;
 		mDB = myWoT.getDatabase();
-		mRequestClient = new RequestClient() {
-			
-			@Override
-			public boolean persistent() {
-				return false;
-			}
-
-			@Override
-			public boolean realTimeFlag() {
-				return false;
-			}
-			
-		};
+		// Not an anonymous class, for the same reason as at WebOfTrust.runPlugin().
+		mRequestClient = new RequestClientBuilder().build();
 		
 		
 		verifyDatabaseIntegrity();
