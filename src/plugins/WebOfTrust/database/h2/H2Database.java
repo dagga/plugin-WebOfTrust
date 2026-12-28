@@ -314,15 +314,16 @@ public final class H2Database extends H2Session implements SnapshotSource {
 
 		if(isNew) {
 			if(state == null)
-				state = addToMemory(object, newID(), false, true);
+				state = addToMemory(object, newID(), false);
 			// Before the values of the fields are obtained, because the objects to which they refer may refer to this object.
 			state.mStored = true;
-			state.mActive = true;
-		} else if(!state.mActive)
+		} else if(!state.hasFields())
 			throw new IllegalStateException("Object must be activated before it is stored: " + object);
 		mStoredBeforeTransaction.putIfAbsent(state.mID, !isNew);
 
 		executeUpdate(isNew ? mapping.mInsertSQL : mapping.mUpdateSQL, getRow(mapping, object, state.mID));
+		// If it was in use during a rollback it was outdated, but its fields were stored nevertheless: The caller has changed them.
+		state.setActive();
 		rememberCollections(mapping, object, state);
 	}
 
@@ -383,7 +384,8 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	}
 
 	/**
-	 * The fields of the objects which were stored or deleted since the last commit are read again when they are activated the next time.
+	 * The fields of all objects are read again when they are returned by a query or activated the next time, because any of them may have been
+	 * changed without storing it. They are not cleared until then, because another thread may be reading them.
 	 *
 	 * If writing to the file failed, for example because the disk is full, H2 has closed the database. Then this opens it again, so WebOfTrust
 	 * continues to work with what was committed before.
@@ -410,14 +412,13 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			throw new DatabaseException(e);
 		}
 
+		++mRollbacks;
 		for(Map.Entry<Long, Boolean> change : mStoredBeforeTransaction.entrySet()) {
 			final StoredObject state = mObjects.get(change.getKey());
 			if(state == null)
 				continue;
 			state.mStored = change.getValue();
-			if(state.mStored)
-				state.mActive = false; // The fields are not cleared because another thread may be reading them
-			else
+			if(!state.mStored)
 				removeFromMemory(state);
 		}
 		mStoredBeforeTransaction.clear();
