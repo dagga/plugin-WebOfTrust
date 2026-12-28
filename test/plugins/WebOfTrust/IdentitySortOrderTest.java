@@ -11,7 +11,7 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 
-import plugins.WebOfTrust.WebOfTrust.SortOrder;
+import plugins.WebOfTrust.WebOfTrustQueries.SortOrder;
 
 /**
  * Tests the order in which {@link WebOfTrust#getAllIdentitiesFilteredAndSorted(OwnIdentity, String,

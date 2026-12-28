@@ -154,10 +154,12 @@ public class WebInterface {
 			try {
 		        // TODO: Performance: The synchronized() can be removed after this is fixed:
 		        // https://bugs.freenetproject.org/view.php?id=6247
-			    synchronized(mWoT) {
-			        final OwnIdentity ownIdentity = mWoT.getOwnIdentityByID(ID);
-			        sessionManager.createSession(ownIdentity.getID(), ctx);
-			    }
+				mWoT.read(wot -> {
+					synchronized(wot) {
+						final OwnIdentity ownIdentity = wot.getOwnIdentityByID(ID);
+						return sessionManager.createSession(ownIdentity.getID(), ctx);
+					}
+				});
 			} catch(UnknownIdentityException e) {
 				Logger.error(this.getClass(), "Attempted to log in to unknown identity. Was it deleted?", e);
 				writeTemporaryRedirect(ctx, "Unknown identity", path());
@@ -322,13 +324,14 @@ public class WebInterface {
 			InputStream filterInput = null;
 			OutputStream filterOutput = null;
 			try {
-			    final IntroductionPuzzleStore puzzleStore = mWoT.getIntroductionPuzzleStore();
-				final IntroductionPuzzle puzzle;
 		        // TODO: Performance: The synchronized() and clone() can be removed after this is
 				// fixed: https://bugs.freenetproject.org/view.php?id=6247
-				synchronized(puzzleStore) {
-				    puzzle = puzzleStore.getByID(req.getParam("PuzzleID")).clone();
-				}
+				final IntroductionPuzzle puzzle = mWoT.read(wot -> {
+					final IntroductionPuzzleStore puzzleStore = wot.getIntroductionPuzzleStore();
+					synchronized(puzzleStore) {
+						return puzzleStore.getByID(req.getParam("PuzzleID")).clone();
+					}
+				});
 				
 				final String mimeType = puzzle.getMimeType();
 				

@@ -1,0 +1,304 @@
+## With identities
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Summary
+</div>
+<div class="infobox-content">
+<ul>
+<li>Own identities: 2</li>
+<li>Non-own identities: 11</li>
+<li>Not downloaded identities: 7</li>
+<li>Sum of all edition numbers: (edition)</li>
+<li>Trust values: 19</li>
+<li>Computed trust values: 23</li>
+<li>Number of full re-computations of trust values: 4</li>
+<li>Average time for full re-computation of trust values, in seconds: (duration)</li>
+<li>Number of incremental trust value re-computations due to new trust: 8</li>
+<li>Average seconds for incremental trust value re-computation due to new trust: (duration)</li>
+<li>Number of incremental trust value re-computations due to new distrust: 1</li>
+<li>Average seconds for incremental trust value re-computation due to new distrust: (duration)</li>
+<li>Number of incremental trust value re-computations due to new distrust - only of those which took more than 10 seconds: 0</li>
+<li>Average seconds for incremental trust value re-computation due to new distrust - only of those which took more than 10 seconds: (duration)</li>
+<li>Unsolved own captchas: 0</li>
+<li>Solved own captchas: 0</li>
+<li>Unsolved captchas of other users: 3</li>
+<li>Solved captchas of other users: 0</li>
+<li>Captcha solutions which have not been uploaded yet: 0</li>
+<li>Event notifications queued for sending: 0</li>
+<li>Total event notifications ever created (only for current clients): 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Graphs
+</div>
+<div class="infobox-content">
+<img src="/WebOfTrust/statistics.png?type=TotalDownloadCount" />
+<img src="/WebOfTrust/statistics.png?type=DownloadsPerHour" />
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity downloads by USK subscriptions
+</div>
+<div class="infobox-content">
+<ul>
+<li>Downloads scheduled for starting: 9</li>
+<li>Downloads scheduled for stopping: 0</li>
+<li>Running downloads: 0</li>
+<li>Downloaded editions: 0</li>
+<li>Download processing failures: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity downloads by SSK edition hints
+</div>
+<div class="infobox-content">
+<ul>
+<li>Queued downloads: 7</li>
+<li>Total queued downloads (since restart): 8</li>
+<li>Running downloads: 0</li>
+<li>Maximum running downloads: 64</li>
+<li>Succeeded downloads: 0</li>
+<li>Skipped downloads: 0</li>
+<li>Temporarily failed downloads: 0</li>
+<li>Permanently failed downloads: 0</li>
+<li>Permanently failed downloads due to DataNotFound: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Queue for identity downloads by SSK edition hints (first 100 only)
+</div>
+<div class="infobox-content">
+Running downloads are bold. A single identity only gets one running download at once.
+<p>
+<table border="0">
+<style>td { font-weight: inherit }</style>
+<tr>
+<th>Index</th>
+<th>Hint date</th>
+<th>Source capacity</th>
+<th>Computed source trust</th>
+<th>Target identity</th>
+<th>Edition</th>
+<th>Source identity</th>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+100
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">
+<span class="alert-error">Not downloaded yet@-wFZ6...</span></a>
+</td>
+<td>
+7070
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+100
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">
+<span class="alert-error">Not downloaded yet@6~ZDY...</span></a>
+</td>
+<td>
+16903
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+100
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">
+<span class="alert-error">Not downloaded yet@8AEGo...</span></a>
+</td>
+<td>
+11821
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+100
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">
+<span class="alert-error">Not downloaded yet@QeTBV...</span></a>
+</td>
+<td>
+1615
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+100
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">
+<span class="alert-error">Not downloaded yet@o2~q8...</span></a>
+</td>
+<td>
+24098
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+40
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">
+<span class="alert-error">Not downloaded yet@9c57T...</span></a>
+</td>
+<td>
+2
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+</tr>
+<tr>
+<td>(index)</td>
+<td>
+(date)
+</td>
+<td>
+40
+</td>
+<td>
+1
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">
+<span class="alert-error">Not downloaded yet@rhiNE...</span></a>
+</td>
+<td>
+5
+</td>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+</tr>
+<tr>
+<th>Index</th>
+<th>Hint date</th>
+<th>Source capacity</th>
+<th>Computed source trust</th>
+<th>Target identity</th>
+<th>Edition</th>
+<th>Source identity</th>
+</tr>
+</table>
+</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity file queue
+</div>
+<div class="infobox-content">
+<ul>
+<li>Average downloaded identity XML files per hour: (duration)</li>
+<li>Leftover files of last session: 0</li>
+<li>Total enqueued (= downloaded and leftover) files since restart: 0</li>
+<li>Queued files: 0</li>
+<li>Files in processing: 0</li>
+<li>Finished files: 0</li>
+<li>Deduplicated files: 0</li>
+<li>Failed files: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity file processor
+</div>
+<div class="infobox-content">
+<ul>
+<li>Processed files: 0</li>
+<li>Failed files: 0</li>
+<li>Total processing time: 0s</li>
+<li>Average processing time for one identity XML file, in seconds: (duration)</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Maintenance
+</div>
+<div class="infobox-content">
+<ul>
+<li>Last defragmentation of database: (duration) ago (schedule: every 1w)</li>
+<li>Last verification of incrementally computed trust values: (duration) ago (schedule: every 4w)</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>

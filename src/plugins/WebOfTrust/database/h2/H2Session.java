@@ -7,6 +7,7 @@ import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -96,6 +97,11 @@ abstract class H2Session implements Database {
 			}
 		} else if(object != null)
 			refreshCollection(object);
+	}
+
+	/** @return An empty map for the content of a field of type HashMap. */
+	HashMap<String, Object> createMap() {
+		return new HashMap<String, Object>();
 	}
 
 	private void refreshCollection(Object collection) {

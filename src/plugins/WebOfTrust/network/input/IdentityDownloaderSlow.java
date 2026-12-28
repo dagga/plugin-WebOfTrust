@@ -39,6 +39,7 @@ import plugins.WebOfTrust.SubscriptionManager;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
@@ -2263,10 +2264,16 @@ public final class IdentityDownloaderSlow implements
 
 	/** You must synchronize upon {@link #mWoT} and {@link #mLock} when using this! */
 	private ObjectSet<EditionHint> getEditionHintsByTargetIdentity(Identity identity) {
-		Query q = mDB.query();
+		return getEditionHintsByTargetIdentity(mWoT, identity);
+	}
+
+	private static ObjectSet<EditionHint> getEditionHintsByTargetIdentity(WebOfTrustQueries wot,
+			Identity identity) {
+		
+		Query q = wot.getDatabase().query();
 		q.constrain(EditionHint.class);
 		q.descend("mTargetIdentity").constrain(identity).identity();
-		return new InitializingObjectSet<>(mWoT, q);
+		return new InitializingObjectSet<>(wot, q);
 	}
 
 	/**
@@ -2279,15 +2286,16 @@ public final class IdentityDownloaderSlow implements
 	 * {@link Identity#getLatestEditionHint()}, which is not updated by trust list imports
 	 * anymore.
 	 * 
-	 * You must synchronize upon {@link #mWoT} when using this. */
-	public long getHighestEditionHint(Identity identity) {
-		synchronized(mLock) {
-			long result = -1;
-			// Uses the index on EditionHint.mTargetIdentity. There is one hint per truster at most.
-			for(EditionHint h : getEditionHintsByTargetIdentity(identity))
-				result = Math.max(result, h.getEdition());
-			return result;
-		}
+	 * You must synchronize upon the given WebOfTrustQueries when using this. That suffices: All
+	 * code which changes hints also holds the lock of {@link #mWoT}, not only {@link #mLock}.
+	 * 
+	 * @param wot Where the Identity was queried from, see {@link WebOfTrust#read}. */
+	public long getHighestEditionHint(WebOfTrustQueries wot, Identity identity) {
+		long result = -1;
+		// Uses the index on EditionHint.mTargetIdentity. There is one hint per truster at most.
+		for(EditionHint h : getEditionHintsByTargetIdentity(wot, identity))
+			result = Math.max(result, h.getEdition());
+		return result;
 	}
 
 	/** You must synchronize upon {@link #mWoT} and {@link #mLock} when using this! */

@@ -3,6 +3,9 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.WebOfTrust.database.h2;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+
 import plugins.WebOfTrust.database.DatabaseListener;
 import plugins.WebOfTrust.database.DatabaseSnapshot;
 
@@ -32,6 +35,11 @@ final class H2Snapshot extends H2Session implements DatabaseSnapshot {
 		throw newException();
 	}
 
+	/** Keeps the order in which the entries were stored. */
+	@Override HashMap<String, Object> createMap() {
+		return new LinkedHashMap<String, Object>();
+	}
+
 	@Override boolean isDeletionUncommitted(long id) {
 		return false;
 	}
@@ -48,9 +56,9 @@ final class H2Snapshot extends H2Session implements DatabaseSnapshot {
 		throw newException();
 	}
 
-	@Override public void deleteCollection(Object collection) {
-		throw newException();
-	}
+	/** Does nothing, as in {@link H2Database}: A collection is only deleted with its object. Cloning
+	 *  an object calls this for the empty collections of the clone. */
+	@Override public void deleteCollection(Object collection) { }
 
 	@Override public void commit() {
 		throw newException();

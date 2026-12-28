@@ -15,16 +15,16 @@ import plugins.WebOfTrust.network.input.IdentityDownloaderController;
  * Interrupts transactions of WoT for tests, without changing WoT: Each import and each change of
  * trusts calls the {@link IdentityDownloader}s before it commits. This runs code of the test
  * before each such call. The last call is made when everything was stored already. */
-final class DownloaderHook {
+public final class DownloaderHook {
 
-	interface Hook {
+	public interface Hook {
 		/** May throw to make the transaction fail. */
 		void beforeCall(String function);
 	}
 
 	private volatile Hook mHook = null;
 
-	DownloaderHook(WebOfTrust wot) throws Exception {
+	public DownloaderHook(WebOfTrust wot) throws Exception {
 		Field field = IdentityDownloaderController.class.getDeclaredField("mDownloaders");
 		field.setAccessible(true);
 		IdentityDownloader[] downloaders
@@ -48,7 +48,7 @@ final class DownloaderHook {
 	}
 
 	/** @param hook Null to call nothing anymore. */
-	void set(Hook hook) {
+	public void set(Hook hook) {
 		mHook = hook;
 	}
 

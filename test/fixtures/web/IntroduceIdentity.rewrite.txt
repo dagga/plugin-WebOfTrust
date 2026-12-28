@@ -1,0 +1,70 @@
+## Puzzles
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Announce identity &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<p>Solve about 10 captchas so your identity becomes visible to other users. Please do not continuously solve captchas.</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Captchas
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="solvePuzzles" action="/WebOfTrust/IntroduceIdentity" id="solvePuzzles" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<div style="display: inline-block" align="center">
+<input name="id0" type="hidden" value="00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+<img src="/WebOfTrust/GetPuzzle?PuzzleID=00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+<br />
+<input size="6" maxlength="10" name="Solution00000000-0000-0000-0000-000000000002@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" />
+</div>
+<input name="Solve" type="submit" value="Submit" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Image which is none
+404 Introduction puzzle not available
+<div id="content">
+<div class="infobox infobox-error">
+<div class="infobox-header">
+Introduction puzzle not available
+</div>
+<div class="infobox-content">
+The file you tried to fetch is not a JPEG. It might be some other file format, and your browser may do something dangerous with it, therefore we have blocked it. The file does not start with a valid JPEG (JFIF) header. - Invalid header
+<br />
+<a href=".">Return to the previous page</a>
+<br />
+<a href="/" title="Homepage">Return to your Freenet homepage</a>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Unknown puzzle
+404 Introduction puzzle not available
+<div id="content">
+<div class="infobox infobox-error">
+<div class="infobox-header">
+Introduction puzzle not available
+</div>
+<div class="infobox-content">
+There is no puzzle with ID unknown
+<br />
+<a href=".">Return to the previous page</a>
+<br />
+<a href="/" title="Homepage">Return to your Freenet homepage</a>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>

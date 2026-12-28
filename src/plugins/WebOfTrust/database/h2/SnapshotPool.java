@@ -74,6 +74,11 @@ final class SnapshotPool {
 		}
 	}
 
+	/** @return The number of snapshots which were not closed yet. */
+	int size() {
+		return mSnapshots.size();
+	}
+
 	private H2Connection startTransaction() throws SQLException {
 		H2Connection connection;
 		while((connection = mUnusedConnections.pollFirst()) != null) {

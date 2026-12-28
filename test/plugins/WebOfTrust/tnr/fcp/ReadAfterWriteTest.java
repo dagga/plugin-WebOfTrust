@@ -263,6 +263,33 @@ public final class ReadAfterWriteTest extends AbstractJUnit4BaseTest {
 		readWhileWriting(readers);
 	}
 
+	/** Another client changes the trust of X, which H also trusts, and reads it after each reply. */
+	private Void changeAndRead() {
+		int value = 0;
+		boolean finished;
+		do {
+			finished = mWriterFinished;
+			value = value % 100 + 1; // Positive, for GetIdentitiesByScore
+			n.request("Message", "SetTrust", "Truster", n.id("O"), "Trustee", n.id("X"),
+				"Value", "" + value, "Comment", "");
+			assertEquals(value, (int)n.getTrust("O", "X"));
+			// The own trust overrides the one of H.
+			assertEquals(value, (int)n.getScore("O", "X"));
+			assertTrue(n.getIdentitiesByScore("O", "+").contains("O>X"));
+			n.request("Message", "SetProperty", "Identity", n.id("O"), "Property", "P",
+				"Value", "" + value);
+			assertEquals("" + value, n.request("Message", "GetProperty", "Identity", n.id("O"),
+				"Property", "P").get("Property"));
+			n.request("Message", "RemoveTrust", "Truster", n.id("O"), "Trustee", n.id("X"));
+			assertNull(n.getTrust("O", "X"));
+		} while(!finished);
+		return null;
+	}
+
+	@Test public void testOwnChangesAreVisibleDuringImports() throws Exception {
+		readWhileWriting(List.of(this::changeAndRead));
+	}
+
 	@Test public void testNotificationsDoNotArriveBeforeTheData() throws Exception {
 		CapturingFcpClient client = new CapturingFcpClient(FcpHarness.CONNECTION_ID);
 		client.install(mWoT);

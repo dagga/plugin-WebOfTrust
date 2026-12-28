@@ -28,6 +28,7 @@ import java.util.TimeZone;
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Trust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
@@ -73,32 +74,41 @@ public class IdentityPage extends WebPageImpl {
 	 */
 	@Override
 	public void make(final boolean mayWrite) {
+		if(mayWrite && mRequest.isPartSet("SetTrust"))
+			make(mWebOfTrust, true);
+		else
+			mWebOfTrust.read(wot -> make(wot, false));
+	}
+
+	/** @param setTrust If true, wot must be {@link #mWebOfTrust}, as others can only be read. */
+	private Void make(final WebOfTrustQueries wot, final boolean setTrust) {
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
-		synchronized(mWebOfTrust) {			
+		synchronized(wot) {
 		    try {
-	            identity = mWebOfTrust.getIdentityByID(mRequest.getParam("id"));
+	            identity = wot.getIdentityByID(mRequest.getParam("id"));
 		    } catch(UnknownIdentityException e) {
 		        new ErrorPage(mToadlet, mRequest, mContext, e).addToPage(this);
-		        return;
+		        return null;
 		    }
 		    
 			makeURIBox();
 			makeServicesBox();
 			makeStatisticsBox();
-			makeAddTrustBox(mayWrite);
-			makeTrustsBox(mWebOfTrust.getGivenTrusts(identity), true);
-			makeTrustsBox(mWebOfTrust.getReceivedTrusts(identity), false);
+			makeAddTrustBox(wot, setTrust);
+			makeTrustsBox(wot.getGivenTrusts(identity), true);
+			makeTrustsBox(wot.getReceivedTrusts(identity), false);
 		}
+		return null;
 	}
 	
 	/**
 	 * @author ShadowW4lk3r (ShadowW4lk3r@ye~rQ4m~pu2Iu3O2TH-GOLBbSeKoQ~QR~vC6tJbKmDg.freetalkrc2) - Most of the code
 	 * @author xor (xor@freenetproject.org)	- Minor improvements only
 	 */
-	private void makeAddTrustBox(final boolean mayWrite) {
+	private void makeAddTrustBox(final WebOfTrustQueries wot, final boolean setTrust) {
 		//Change trust level if needed
-		if(mayWrite && mRequest.isPartSet("SetTrust")) {
+		if(setTrust) {
 			String value = mRequest.getPartAsStringFailsafe("Value", 4).trim();
 			// Set length limit 1 too much to ensure that setTrust() throws if the user entered too much. We need it to throw so we display an error message.
 			String comment = mRequest.getPartAsStringFailsafe("Comment", Trust.MAX_TRUST_COMMENT_LENGTH + 1);
@@ -126,7 +136,7 @@ public class IdentityPage extends WebPageImpl {
 
 		try
 		{
-			Trust trust = mWebOfTrust.getTrust(mLoggedInOwnIdentity.getID(), identity.getID());
+			Trust trust = wot.getTrust(mLoggedInOwnIdentity.getID(), identity.getID());
 			trustValue = String.valueOf(trust.getValue());
 			trustComment = trust.getComment();
 		}

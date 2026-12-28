@@ -256,7 +256,6 @@ public final class H2SnapshotTest extends AbstractJUnit4BaseTest {
 			(snapshot, trust) -> snapshot.store(trust),
 			(snapshot, trust) -> snapshot.storeCollection(new ArrayList<Object>(), 1),
 			(snapshot, trust) -> snapshot.delete(trust),
-			(snapshot, trust) -> snapshot.deleteCollection(new ArrayList<Object>()),
 			(snapshot, trust) -> snapshot.commit(),
 			(snapshot, trust) -> snapshot.rollback(),
 			(snapshot, trust) -> snapshot.addListener(null) };

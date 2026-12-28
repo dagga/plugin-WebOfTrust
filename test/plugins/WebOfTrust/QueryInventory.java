@@ -176,24 +176,24 @@ final class QueryInventory {
 	static {
 		/* Identities: 21,148, one or a few own ones */
 
-		add("WebOfTrust.getIdentityByID", PER_IMPORTED_TRUST, "0 to 1", "mID",
+		add("WebOfTrustQueries.getIdentityByID", PER_IMPORTED_TRUST, "0 to 1", "mID",
 			p -> p.query(Identity.class, "mID", p.trustee.getID()));
-		add("WebOfTrust.getOwnIdentityByID", PER_REQUEST, "0 to 1", "mID",
+		add("WebOfTrustQueries.getOwnIdentityByID", PER_REQUEST, "0 to 1", "mID",
 			p -> p.query(OwnIdentity.class, "mID", p.own.getID()));
-		add("WebOfTrust.getAllOwnIdentities", PER_IMPORTED_TRUST, "1", CLASS,
+		add("WebOfTrustQueries.getAllOwnIdentities", PER_IMPORTED_TRUST, "1", CLASS,
 			p -> p.query(OwnIdentity.class));
-		add("WebOfTrust.getAllIdentities", AT_STARTUP, "21,148", ALL_ROWS,
+		add("WebOfTrustQueries.getAllIdentities", AT_STARTUP, "21,148", ALL_ROWS,
 			p -> p.query(Identity.class));
-		add("WebOfTrust.getAllNonOwnIdentities", PER_REQUEST, "21,147", FULL_SCAN,
+		add("WebOfTrustQueries.getAllNonOwnIdentities", PER_REQUEST, "21,147", FULL_SCAN,
 			p -> p.query(Identity.class, OwnIdentity.class));
-		add("WebOfTrust.getAllNonOwnIdentitiesSortedByModification", PERIODICALLY, "21,147",
+		add("WebOfTrustQueries.getAllNonOwnIdentitiesSortedByModification", PERIODICALLY, "21,147",
 			FULL_SCAN, p -> {
 				final Query q = p.query(Identity.class, OwnIdentity.class);
 				q.descend("mLastFetchedDate").orderDescending();
 				return q;
 			});
-		add("WebOfTrust.getNumberOfUnfetchedIdentities", PER_REQUEST, "hundreds to thousands",
-			"mLastFetchedDate", p -> {
+		add("WebOfTrustQueries.getNumberOfUnfetchedIdentities", PER_REQUEST,
+			"hundreds to thousands", "mLastFetchedDate", p -> {
 				final Query q = p.query(Identity.class, OwnIdentity.class);
 				q.descend("mLastFetchedDate").constrain(new Date(0));
 				return q;
@@ -219,53 +219,55 @@ final class QueryInventory {
 
 		/* Trusts: 369,504 */
 
-		add("WebOfTrust.getTrust", PER_CHANGED_SCORE, "0 to 1", "mID",
+		add("WebOfTrustQueries.getTrust", PER_CHANGED_SCORE, "0 to 1", "mID",
 			p -> p.query(Trust.class, "mID", p.getTrustID(p.truster, p.trustee)));
-		add("WebOfTrust.getGivenTrusts", PER_CHANGED_SCORE, "17 on average, up to thousands",
+		add("WebOfTrustQueries.getGivenTrusts", PER_CHANGED_SCORE, "17 on average, up to thousands",
 			"mTruster", p -> p.referring(Trust.class, "mTruster", p.truster));
-		add("WebOfTrust.getReceivedTrusts", PER_CHANGED_SCORE, "17 on average, up to thousands",
-			"mTrustee", p -> p.referring(Trust.class, "mTrustee", p.trustee));
-		// FCP requests the number of these.
-		addForEachSign("WebOfTrust.getGivenTrusts", PER_REQUEST, "0 to thousands", "mTruster",
-			p -> p.referring(Trust.class, "mTruster", p.truster));
-		addForEachSign("WebOfTrust.getReceivedTrusts", PER_REQUEST, "0 to thousands", "mTrustee",
+		add("WebOfTrustQueries.getReceivedTrusts", PER_CHANGED_SCORE,
+			"17 on average, up to thousands", "mTrustee",
 			p -> p.referring(Trust.class, "mTrustee", p.trustee));
+		// FCP requests the number of these.
+		addForEachSign("WebOfTrustQueries.getGivenTrusts", PER_REQUEST, "0 to thousands",
+			"mTruster", p -> p.referring(Trust.class, "mTruster", p.truster));
+		addForEachSign("WebOfTrustQueries.getReceivedTrusts", PER_REQUEST, "0 to thousands",
+			"mTrustee", p -> p.referring(Trust.class, "mTrustee", p.trustee));
 		// XML export of the own identities
-		add("WebOfTrust.getGivenTrustsSortedDescendingByLastSeen", PERIODICALLY,
+		add("WebOfTrustQueries.getGivenTrustsSortedDescendingByLastSeen", PERIODICALLY,
 			"tens to hundreds", "mTruster", p -> {
 				final Query q = p.referring(Trust.class, "mTruster", p.truster);
 				q.descend("mTrustee").descend("mLastFetchedDate").orderDescending();
 				return q;
 			});
-		add("WebOfTrust.getGivenTrustsOfDifferentEdition", PER_IMPORT, "0 to hundreds",
+		add("WebOfTrustQueries.getGivenTrustsOfDifferentEdition", PER_IMPORT, "0 to hundreds",
 			"mTruster", p -> {
 				final Query q = p.referring(Trust.class, "mTruster", p.truster);
 				q.descend("mTrusterTrustListEdition").constrain(7L).not();
 				return q;
 			});
-		add("WebOfTrust.getAllTrusts", AT_STARTUP, "369,504", ALL_ROWS,
+		add("WebOfTrustQueries.getAllTrusts", AT_STARTUP, "369,504", ALL_ROWS,
 			p -> p.query(Trust.class));
 
 
 		/* Scores: 21,130 for each own identity */
 
-		add("WebOfTrust.getScore", PER_CHANGED_SCORE, "0 to 1", "mID",
+		add("WebOfTrustQueries.getScore", PER_CHANGED_SCORE, "0 to 1", "mID",
 			p -> p.query(Score.class, "mID", p.getTrustID(p.own, p.trustee)));
-		add("WebOfTrust.getScores", PER_CHANGED_SCORE, "0 to 1 for each own identity", "mTrustee",
-			p -> p.referring(Score.class, "mTrustee", p.trustee));
+		add("WebOfTrustQueries.getScores", PER_CHANGED_SCORE, "0 to 1 for each own identity",
+			"mTrustee", p -> p.referring(Score.class, "mTrustee", p.trustee));
 		// All Scores with one own identity. With several ones the index is better.
-		add("WebOfTrust.getGivenScores", RARELY, "21,130", FULL_SCAN,
+		add("WebOfTrustQueries.getGivenScores", RARELY, "21,130", FULL_SCAN,
 			p -> p.referring(Score.class, "mTruster", p.own));
-		add("WebOfTrust.getAllScores", AT_STARTUP, "21,130", ALL_ROWS, p -> p.query(Score.class));
+		add("WebOfTrustQueries.getAllScores", AT_STARTUP, "21,130", ALL_ROWS,
+			p -> p.query(Score.class));
 		// Freetalk and Sone request these periodically.
-		addForEachSign("WebOfTrust.getIdentitiesByScore", PER_REQUEST, "tens to 21,130", FULL_SCAN,
-			p -> {
+		addForEachSign("WebOfTrustQueries.getIdentitiesByScore", PER_REQUEST, "tens to 21,130",
+			FULL_SCAN, p -> {
 				final Query q = p.referring(Score.class, "mTruster", p.own);
 				q.descend("mTrustee").constrain(OwnIdentity.class).not();
 				return q;
 			});
-		addForEachSign("WebOfTrust.getIdentitiesByScore", PER_REQUEST, "tens to 21,130", FULL_SCAN,
-			p -> {
+		addForEachSign("WebOfTrustQueries.getIdentitiesByScore", PER_REQUEST, "tens to 21,130",
+			FULL_SCAN, p -> {
 				final Query q = p.query(Score.class);
 				q.descend("mTrustee").constrain(OwnIdentity.class).not();
 				return q;
@@ -438,7 +440,7 @@ final class QueryInventory {
 	private static void addFilteredAndSorted(String filter, String rows, String index,
 			QueryBuilder query) {
 		
-		add("WebOfTrust.getAllIdentitiesFilteredAndSorted", PER_REQUEST, rows, index, p -> {
+		add("WebOfTrustQueries.getAllIdentitiesFilteredAndSorted", PER_REQUEST, rows, index, p -> {
 			final Query result = query.build(p);
 			if(filter != null)
 				result.descend("mNickname").constrain(filter).like();

@@ -1,0 +1,200 @@
+## Nobody is logged in
+RedirectException
+Location: /WebOfTrust/LogIn
+## There is no own identity
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Welcome to Web of Trust
+</div>
+<div class="infobox-content">
+<p>Web of Trust is a decentralized system for creation of so-called &quot;identities&quot;. Identities are like accounts for Freenet services which use Web of Trust. However, unlike regular Internet accounts, WoT is based on Freenet to ensure that your identities are
+<strong>anonymous</strong>.</p>
+<p>WoT allows rating other user&#39;s identities for spam filtering. Identities publish lists of other known identities. There they assign ratings of trustworthiness. Identities with low ratings are ignored by WoT and the programs built upon it. Negative ratings shall be assigned for sending spam - but
+<strong>not due to differences of opinions!</strong></p>
+<p>If you create multiple identities, they will appear towards the public as if they were different persons. But watch out to not post anything which links your identities with each other.
+<strong>Also, an attacker may be able to associate identities if they&#39;re always online at the same time. This is especially the case if your Freenet is not constantly online.</strong> This is because while your Freenet is not running, WoT cannot update any of your identities, which gives them shared behavior.</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Create your own identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="CreateOwnIdentity" action="/WebOfTrust/CreateOwnIdentity" id="CreateOwnIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<div class="infobox">
+<div class="infobox-header">
+Choose the secret key
+</div>
+<div class="infobox-content">
+<p>The secret key of your identity is a cryptographic password which uniquely identifies your identity on the network. You can tell Freenet to generate a new, random secret key for you. Alternatively, you can enter an already existing, old key. The option to use an old key is useful if you want to restore a backup of an old identity. Also, an old key can be used if you already have a homepage on Freenet and want to use the same key for you WoT-identity.</p>
+<p>
+<input name="GenerateRandomSSK" checked="checked" type="radio" value="true" />
+Generate a new, random secret key</p>
+<p>
+<input name="GenerateRandomSSK" type="radio" value="false" />
+Re-use an old secret key</p>
+</div>
+</div>
+<input name="PreviousStep" type="hidden" value="0" />
+<input name="redirect-target" type="hidden" value="/WebOfTrust" />
+<input name="NextStepButton" type="submit" value="Continue &gt;" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Without identities
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Summary
+</div>
+<div class="infobox-content">
+<ul>
+<li>Own identities: 0</li>
+<li>Non-own identities: 5</li>
+<li>Not downloaded identities: 0</li>
+<li>Sum of all edition numbers: (edition)</li>
+<li>Trust values: 0</li>
+<li>Computed trust values: 0</li>
+<li>Number of full re-computations of trust values: 0</li>
+<li>Average time for full re-computation of trust values, in seconds: (duration)</li>
+<li>Number of incremental trust value re-computations due to new trust: 0</li>
+<li>Average seconds for incremental trust value re-computation due to new trust: (duration)</li>
+<li>Number of incremental trust value re-computations due to new distrust: 0</li>
+<li>Average seconds for incremental trust value re-computation due to new distrust: (duration)</li>
+<li>Number of incremental trust value re-computations due to new distrust - only of those which took more than 10 seconds: 0</li>
+<li>Average seconds for incremental trust value re-computation due to new distrust - only of those which took more than 10 seconds: (duration)</li>
+<li>Unsolved own captchas: 0</li>
+<li>Solved own captchas: 0</li>
+<li>Unsolved captchas of other users: 0</li>
+<li>Solved captchas of other users: 0</li>
+<li>Captcha solutions which have not been uploaded yet: 0</li>
+<li>Event notifications queued for sending: 0</li>
+<li>Total event notifications ever created (only for current clients): 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Graphs
+</div>
+<div class="infobox-content">
+<img src="/WebOfTrust/statistics.png?type=TotalDownloadCount" />
+<img src="/WebOfTrust/statistics.png?type=DownloadsPerHour" />
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity downloads by USK subscriptions
+</div>
+<div class="infobox-content">
+<ul>
+<li>Downloads scheduled for starting: 0</li>
+<li>Downloads scheduled for stopping: 0</li>
+<li>Running downloads: 0</li>
+<li>Downloaded editions: 0</li>
+<li>Download processing failures: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity downloads by SSK edition hints
+</div>
+<div class="infobox-content">
+<ul>
+<li>Queued downloads: 0</li>
+<li>Total queued downloads (since restart): 0</li>
+<li>Running downloads: 0</li>
+<li>Maximum running downloads: 64</li>
+<li>Succeeded downloads: 0</li>
+<li>Skipped downloads: 0</li>
+<li>Temporarily failed downloads: 0</li>
+<li>Permanently failed downloads: 0</li>
+<li>Permanently failed downloads due to DataNotFound: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Queue for identity downloads by SSK edition hints (first 100 only)
+</div>
+<div class="infobox-content">
+Running downloads are bold. A single identity only gets one running download at once.
+<p>
+<table border="0">
+<style>td { font-weight: inherit }</style>
+<tr>
+<th>Index</th>
+<th>Hint date</th>
+<th>Source capacity</th>
+<th>Computed source trust</th>
+<th>Target identity</th>
+<th>Edition</th>
+<th>Source identity</th>
+</tr>
+<tr>
+<th>Index</th>
+<th>Hint date</th>
+<th>Source capacity</th>
+<th>Computed source trust</th>
+<th>Target identity</th>
+<th>Edition</th>
+<th>Source identity</th>
+</tr>
+</table>
+</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity file queue
+</div>
+<div class="infobox-content">
+<ul>
+<li>Average downloaded identity XML files per hour: (duration)</li>
+<li>Leftover files of last session: 0</li>
+<li>Total enqueued (= downloaded and leftover) files since restart: 0</li>
+<li>Queued files: 0</li>
+<li>Files in processing: 0</li>
+<li>Finished files: 0</li>
+<li>Deduplicated files: 0</li>
+<li>Failed files: 0</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identity file processor
+</div>
+<div class="infobox-content">
+<ul>
+<li>Processed files: 0</li>
+<li>Failed files: 0</li>
+<li>Total processing time: 0s</li>
+<li>Average processing time for one identity XML file, in seconds: (duration)</li>
+</ul>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Maintenance
+</div>
+<div class="infobox-content">
+<ul>
+<li>Last defragmentation of database: (duration) ago (schedule: every 1w)</li>
+<li>Last verification of incrementally computed trust values: (duration) ago (schedule: every 4w)</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
