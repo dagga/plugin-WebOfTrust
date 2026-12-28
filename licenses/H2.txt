@@ -1,4 +1,4 @@
-Freetalk.jar contains the H2 database engine, version 2.6.260, in the package org.h2.
+WebOfTrust.jar contains the H2 database engine, version 2.6.260, in the package org.h2.
 
 Copyright (C) 2004-2026 H2 Group.
 
