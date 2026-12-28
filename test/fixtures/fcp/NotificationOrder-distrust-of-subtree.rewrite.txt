@@ -1,0 +1,25 @@
+# H distrusts S. S1 stays trusted by U, S2 is distrusted by S.: 9
+Trust H>S: 100 "" of edition 1 -> -100 "" of edition 2
+Score O>S5: value 3, rank 3, capacity 6 -> none
+Score O>S2: value -8, rank 2147483647, capacity 0 -> none
+Score O>S: value 40, rank 2, capacity 16 -> value -40, rank 2147483647, capacity 0
+Score O>S3: value 8, rank 3, capacity 6 -> none
+Score O>S1: value 19, rank 3, capacity 6 -> value 3, rank 3, capacity 6
+Score O>S4: value 12, rank 3, capacity 6 -> none
+Trust H>U: 100 "" of edition 1 -> 100 "" of edition 2
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, trust list
+
+# H removes its trust to S: 4
+Trust H>U: 100 "" of edition 2 -> 100 "" of edition 3
+Trust H>S: -100 "" of edition 2 -> none
+Score O>S: value -40, rank 2147483647, capacity 0 -> none
+Identity H: Identity "Publisher" edition 2 Fetched, trust list -> Identity "Publisher" edition 3 Fetched, trust list
+
+# O removes its trust to H, so nobody but O has a rank: 6
+Trust O>H: 100 "" of edition 0 -> none
+Score O>S111: value 2, rank 5, capacity 1 -> none
+Score O>S1: value 3, rank 3, capacity 6 -> none
+Score O>U: value 40, rank 2, capacity 16 -> none
+Score O>H: value 100, rank 1, capacity 40 -> none
+Score O>S11: value 6, rank 4, capacity 2 -> none
+
