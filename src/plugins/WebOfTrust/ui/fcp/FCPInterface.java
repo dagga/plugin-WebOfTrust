@@ -33,6 +33,7 @@ import plugins.WebOfTrust.SubscriptionManager.TrustsSubscription;
 import plugins.WebOfTrust.SubscriptionManager.UnknownSubscriptionException;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NoSuchContextException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
@@ -146,9 +147,9 @@ public final class FCPInterface
             // TODO: Optimization: This should use a HashMap<String, HandleInterface> instead of zillions of equals()
             
             if (message.equals("GetTrust")) {
-                result = handleGetTrust(params);
+                result = mWoT.read(wot -> handleGetTrust(wot, params));
             } else if(message.equals("GetScore")) {
-                result = handleGetScore(params);
+                result = mWoT.read(wot -> handleGetScore(wot, params));
             }else if (message.equals("CreateIdentity")) {
                 result = handleCreateIdentity(params);
             } else if (message.equals("SetTrust")) {
@@ -158,25 +159,25 @@ public final class FCPInterface
             } else if (message.equals("AddIdentity")) {
                 result = handleAddIdentity(params);
             } else if (message.equals("GetIdentity")) {
-                result = handleGetIdentity(params);
+                result = mWoT.read(wot -> handleGetIdentity(wot, params));
             } else if (message.equals("GetOwnIdentities")) {
-                result = handleGetOwnIdentities(params);
+                result = mWoT.read(wot -> handleGetOwnIdentities(wot, params));
             } else if (message.equals("GetIdentities")) {
-                reply = handleGetIdentities(fcpMessage);
+                reply = mWoT.read(wot -> handleGetIdentities(wot, fcpMessage));
             } else if (message.equals("GetTrusts")) {
-                reply = handleGetTrusts(fcpMessage);
+                reply = mWoT.read(wot -> handleGetTrusts(wot, fcpMessage));
             } else if (message.equals("GetScores")) {
-                reply = handleGetScores(fcpMessage);
+                reply = mWoT.read(wot -> handleGetScores(wot, fcpMessage));
             } else if (message.equals("GetIdentitiesByScore")) {
-                result = handleGetIdentitiesByScore(params);
+                result = mWoT.read(wot -> handleGetIdentitiesByScore(wot, params));
             } else if (message.equals("GetTrusters")) {
-                result = handleGetTrusters(params);
+                result = mWoT.read(wot -> handleGetTrusters(wot, params));
             } else if (message.equals("GetTrustersCount")) {
-                result = handleGetTrustersCount(params);
+                result = mWoT.read(wot -> handleGetTrustersCount(wot, params));
             } else if (message.equals("GetTrustees")) {
-                result = handleGetTrustees(params);
+                result = mWoT.read(wot -> handleGetTrustees(wot, params));
             } else if (message.equals("GetTrusteesCount")) {
-                result = handleGetTrusteesCount(params);
+                result = mWoT.read(wot -> handleGetTrusteesCount(wot, params));
             } else if (message.equals("AddContext")) {
                 result = handleAddContext(params);
             } else if (message.equals("RemoveContext")) {
@@ -184,13 +185,13 @@ public final class FCPInterface
             } else if (message.equals("SetProperty")) {
                 result = handleSetProperty(params);
             } else if (message.equals("GetProperty")) {
-                result = handleGetProperty(params);
+                result = mWoT.read(wot -> handleGetProperty(wot, params));
             } else if (message.equals("RemoveProperty")) {
                 result = handleRemoveProperty(params);
             } else if (message.equals("GetIntroductionPuzzles")) {
                 result = handleGetIntroductionPuzzles(params);
             } else if (message.equals("GetIntroductionPuzzle")) {
-                result = handleGetIntroductionPuzzle(params);
+                result = mWoT.read(wot -> handleGetIntroductionPuzzle(wot, params));
             } else if (message.equals("SolveIntroductionPuzzle")) {
                 result = handleSolveIntroductionPuzzle(params);
             } else if (message.equals("Subscribe")) {
@@ -342,14 +343,14 @@ public final class FCPInterface
         return sfs;
     }
     
-    private SimpleFieldSet handleGetTrust(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetTrust(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String trusterID = getMandatoryParameter(params, "Truster");
     	final String trusteeID = getMandatoryParameter(params, "Trustee");
     	
     	final SimpleFieldSet sfs = new SimpleFieldSet(true);
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
-    	synchronized(mWoT) {
+    	synchronized(wot) {
             // getTrust() won't validate the IDs. Since we are a UI, it's better to do it:
             // This will prevent getTrust() claiming that there is no trust due to invalid IDs.
             IdentityID.constructAndValidateFromString(trusterID);
@@ -357,7 +358,7 @@ public final class FCPInterface
 
     		Trust trust = null;
     		try {
-                trust = mWoT.getTrust(trusterID, trusteeID);
+                trust = wot.getTrust(trusterID, trusteeID);
     		} catch(NotTrustedException e) {}
     		
     		handleGetTrust(sfs, trust, "0");
@@ -386,18 +387,18 @@ public final class FCPInterface
 		return sfs;
     }
     
-    private SimpleFieldSet handleGetScore(final SimpleFieldSet params) throws UnknownIdentityException, InvalidParameterException {
+    private SimpleFieldSet handleGetScore(final WebOfTrustQueries wot, final SimpleFieldSet params) throws UnknownIdentityException, InvalidParameterException {
     	final String trusterID = getMandatoryParameter(params, "Truster");
     	final String trusteeID = getMandatoryParameter(params, "Trustee");
 
     	final SimpleFieldSet sfs = new SimpleFieldSet(true);
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
-    	synchronized(mWoT) {
+    	synchronized(wot) {
     		Score score = null;
     		try {
         		// TODO: Optimize by implementing https://bugs.freenetproject.org/view.php?id=6076
-    			score = mWoT.getScore(mWoT.getOwnIdentityByID(trusterID), mWoT.getIdentityByID(trusteeID));
+    			score = wot.getScore(wot.getOwnIdentityByID(trusterID), wot.getIdentityByID(trusteeID));
      		} catch(NotInTrustTreeException e) {}
     		
     		handleGetScore(sfs, score, "0");
@@ -486,7 +487,7 @@ public final class FCPInterface
     /**
      * Used for handling the "GetIdentity" FCP message.
      */
-    private SimpleFieldSet handleGetIdentity(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetIdentity(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String trusterID = params.get("Truster");
     	final String identityID = getMandatoryParameter(params, "Identity");
 
@@ -495,11 +496,11 @@ public final class FCPInterface
         // We query two Identity objects from the database. Thus we must synchronize to ensure that
         // the returned data is coherent - one of the two might be deleted meanwhile, or change
         // from being an Identity to being an OwnIdentity.
-    	synchronized(mWoT) {
-    		final Identity identity = mWoT.getIdentityByID(identityID);
-    		final OwnIdentity truster = (trusterID != null ? mWoT.getOwnIdentityByID(trusterID) : null);
+    	synchronized(wot) {
+    		final Identity identity = wot.getIdentityByID(identityID);
+    		final OwnIdentity truster = (trusterID != null ? wot.getOwnIdentityByID(trusterID) : null);
     		
-    		sfs = handleGetIdentity(identity, truster);
+    		sfs = handleGetIdentity(wot, identity, truster);
     		sfs.putOverwrite("Message", "Identity");
     	}
     	
@@ -508,10 +509,10 @@ public final class FCPInterface
     
     /**
      * Used as backend for:
-     * - {@link #handleGetIdentity(SimpleFieldSet)}
+     * - {@link #handleGetIdentity(WebOfTrustQueries, SimpleFieldSet)}
      * - {@link #sendIdentityChangedNotification(String, IdentityChangedNotification)}
      */
-    private SimpleFieldSet handleGetIdentity(final Identity identity, final OwnIdentity truster) {
+    private SimpleFieldSet handleGetIdentity(final WebOfTrustQueries wot, final Identity identity, final OwnIdentity truster) {
     	final SimpleFieldSet sfs = new SimpleFieldSet(true);
     		
            	// TODO: As of 2013-10-24, this is deprecated code to support old FCP clients.
@@ -543,11 +544,11 @@ public final class FCPInterface
     			Score score = null;
     			
     			try {
-    				trust = mWoT.getTrust(truster, identity);
+    				trust = wot.getTrust(truster, identity);
     			} catch(NotTrustedException e) {}
     			
     			try {
-    				score = mWoT.getScore(truster, identity);
+    				score = wot.getScore(truster, identity);
     			} catch(NotInTrustTreeException e) {}
     			
     			handleGetTrust(sfs, trust, "0");
@@ -742,14 +743,14 @@ public final class FCPInterface
     	}
     }
 
-    private SimpleFieldSet handleGetOwnIdentities(final SimpleFieldSet params) {
+    private SimpleFieldSet handleGetOwnIdentities(final WebOfTrustQueries wot, final SimpleFieldSet params) {
         final SimpleFieldSet sfs = new SimpleFieldSet(true);
 		sfs.putOverwrite("Message", "OwnIdentities");
 
         // getAllOwnIdentities() demands that we synchronize while processing the returned list.
-		synchronized(mWoT) {
+		synchronized(wot) {
 			int i = 0;
-			for(final OwnIdentity oid : mWoT.getAllOwnIdentities()) {
+			for(final OwnIdentity oid : wot.getAllOwnIdentities()) {
 			    // TODO: Unify the layout of this message to conform to the standard which is being
 			    // used in most other messages: It should be Identity.X.Nickname=... instead of
 			    // NicknameX=..., etc.
@@ -783,7 +784,7 @@ public final class FCPInterface
 		return sfs;
     }
 
-    private FCPPluginMessage handleGetIdentities(final FCPPluginMessage request) {
+    private FCPPluginMessage handleGetIdentities(final WebOfTrustQueries wot, final FCPPluginMessage request) {
         final FCPPluginMessage result = FCPPluginMessage.constructSuccessReply(request);
         
         result.params.putOverwrite("Message", "Identities");
@@ -791,11 +792,11 @@ public final class FCPInterface
         final String context = request.params.get("Context");
         
         // WebOfTrust.getAllIdentities() demands that we synchronize while processing the result.
-		synchronized(mWoT) {
+		synchronized(wot) {
 			final boolean getAll = context == null || context.equals("");
 	
 			int i = 0;
-			for(final Identity identity : mWoT.getAllIdentities()) {
+			for(final Identity identity : wot.getAllIdentities()) {
 				if(getAll || identity.hasContext(context)) {
 					// TODO: Allow the client to select what data he wants
                     addIdentityFields(result.params, identity,
@@ -812,15 +813,15 @@ public final class FCPInterface
         return result;
     }
 
-    private FCPPluginMessage handleGetTrusts(final FCPPluginMessage request) {
+    private FCPPluginMessage handleGetTrusts(final WebOfTrustQueries wot, final FCPPluginMessage request) {
         final FCPPluginMessage result = FCPPluginMessage.constructSuccessReply(request);
         
         result.params.putOverwrite("Message", "Trusts");
    
         // WebOfTrust.getAllTrusts() demands that we synchronize while processing the result.
-        synchronized(mWoT) {
+        synchronized(wot) {
         	int i = 0;
-			for(final Trust trust : mWoT.getAllTrusts()) {
+			for(final Trust trust : wot.getAllTrusts()) {
                 handleGetTrust(result.params, trust, Integer.toString(i));
 				++i;
 			}
@@ -832,15 +833,15 @@ public final class FCPInterface
         return result;
     }
 
-    private FCPPluginMessage handleGetScores(final FCPPluginMessage request) {
+    private FCPPluginMessage handleGetScores(final WebOfTrustQueries wot, final FCPPluginMessage request) {
         final FCPPluginMessage result = FCPPluginMessage.constructSuccessReply(request);
        
         result.params.putOverwrite("Message", "Scores");
    
         // WebOfTrust.getAllScores() demands that we synchronize while processing the result.
-        synchronized(mWoT) {
+        synchronized(wot) {
         	int i = 0;
-			for(final Score score: mWoT.getAllScores()) {
+			for(final Score score: wot.getAllScores()) {
                 handleGetScore(result.params, score, Integer.toString(i));
 				
 				++i;
@@ -853,7 +854,7 @@ public final class FCPInterface
         return result;
     }
 
-    private SimpleFieldSet handleGetIdentitiesByScore(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException, FSParseException {
+    private SimpleFieldSet handleGetIdentitiesByScore(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException, FSParseException {
     	final String trusterID = params.get("Truster");
         final String selection = getMandatoryParameter(params, "Selection");
         final String context = getMandatoryParameter(params, "Context");
@@ -875,12 +876,12 @@ public final class FCPInterface
         // from the database. Thus we must synchronize to ensure that the returned data is coherent
         // - the truster might be deleted meanwhile, or change from being an OwnIdentity to being an
         // Identity.
-		synchronized(mWoT) {
-			final OwnIdentity truster = trusterID != null ? mWoT.getOwnIdentityByID(trusterID) : null;
+		synchronized(wot) {
+			final OwnIdentity truster = trusterID != null ? wot.getOwnIdentityByID(trusterID) : null;
 			final boolean getAll = context.equals("");
 	
 			int i = 0;
-			for(final Score score : mWoT.getIdentitiesByScore(truster, select)) {
+			for(final Score score : wot.getIdentitiesByScore(truster, select)) {
 				if(getAll || score.getTrustee().hasContext(context)) {
 					// TODO: Allow the client to select what data he wants
 					final OwnIdentity scoreOwner = score.getTruster();
@@ -910,7 +911,7 @@ public final class FCPInterface
 					if(includeTrustValue) {
 			            Trust trust = null;
 						try {
-							trust = mWoT.getTrust(scoreOwner, identity);
+							trust = wot.getTrust(scoreOwner, identity);
 						} catch(NotTrustedException e) {}
 						
 		                // Adds DeprecatedField entries on its own.
@@ -939,9 +940,9 @@ public final class FCPInterface
     }
 
     /**
-     * TODO: Unify message layout to be same as in {@link #handleGetIdentities(FCPPluginMessage)}
+     * TODO: Unify message layout to be same as in {@link #handleGetIdentities(WebOfTrustQueries, FCPPluginMessage)}
      */
-    private SimpleFieldSet handleGetTrusters(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetTrusters(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String identityID = getMandatoryParameter(params, "Identity");
     	final String context = getMandatoryParameter(params, "Context");
     	
@@ -954,9 +955,9 @@ public final class FCPInterface
         // Also, we query the Identity trustee before calling it, i.e. query two datasets
         // from the database. Thus we must synchronize to ensure that the returned data is
         // coherent - the trustee might be deleted meanwhile.
-        synchronized(mWoT) {
+        synchronized(wot) {
         	int i = 0;
-			for(final Trust trust : mWoT.getReceivedTrusts(mWoT.getIdentityByID(identityID))) {
+			for(final Trust trust : wot.getReceivedTrusts(wot.getIdentityByID(identityID))) {
 				if(getAll || trust.getTruster().hasContext(params.get("Context"))) {
 					sfs.putOverwrite("Identity" + i, trust.getTruster().getID());
 					sfs.putOverwrite("Nickname" + i, trust.getTruster().getNickname());
@@ -984,7 +985,7 @@ public final class FCPInterface
         return sfs;
     }
     
-    private SimpleFieldSet handleGetTrustersCount(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetTrustersCount(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String identityID = getMandatoryParameter(params, "Identity");
     	//final String context = getMandatoryParameter(params, "Context"); // TODO: Implement as soon as we have per-context trust
 
@@ -1004,16 +1005,16 @@ public final class FCPInterface
             // Also, we query the Identity truster before calling it, i.e. query two datasets
             // from the database. Thus we must synchronize to ensure that the returned data is
             // coherent - the truster might be deleted meanwhile.
-    		synchronized(mWoT) {
-        		result = mWoT.getReceivedTrusts(mWoT.getIdentityByID(identityID), select).size();
+    		synchronized(wot) {
+        		result = wot.getReceivedTrusts(wot.getIdentityByID(identityID), select).size();
         	}
         } else {
             // getReceivedTrusts() demands that we synchronize while processing the result.
             // Also, we query the Identity truster before calling it, i.e. query two datasets
             // from the database. Thus we must synchronize to ensure that the returned data is
             // coherent - the truster might be deleted meanwhile.
-        	synchronized(mWoT) {
-        		result = mWoT.getReceivedTrusts(mWoT.getIdentityByID(identityID)).size();
+        	synchronized(wot) {
+        		result = wot.getReceivedTrusts(wot.getIdentityByID(identityID)).size();
         	}
         }
     	
@@ -1024,9 +1025,9 @@ public final class FCPInterface
     }
 
     /**
-     * TODO: Unify message layout to be same as in {@link #handleGetIdentities(FCPPluginMessage)}
+     * TODO: Unify message layout to be same as in {@link #handleGetIdentities(WebOfTrustQueries, FCPPluginMessage)}
      */
-    private SimpleFieldSet handleGetTrustees(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetTrustees(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String identityID = getMandatoryParameter(params, "Identity");
     	final String context = getMandatoryParameter(params, "Context");
 
@@ -1039,9 +1040,9 @@ public final class FCPInterface
         // Also, we query the Identity truster before calling it, i.e. query two datasets
         // from the database. Thus we must synchronize to ensure that the returned data is
         // coherent - the truster might be deleted meanwhile.
-        synchronized(mWoT) {
+        synchronized(wot) {
         	int i = 0;
-        	for(final Trust trust : mWoT.getGivenTrusts(mWoT.getIdentityByID(identityID))) {
+        	for(final Trust trust : wot.getGivenTrusts(wot.getIdentityByID(identityID))) {
         		final Identity trustee = trust.getTrustee();
 
 				if(getAll || trustee.hasContext(params.get("Context"))) {
@@ -1071,7 +1072,7 @@ public final class FCPInterface
         return sfs;
     }
     
-    private SimpleFieldSet handleGetTrusteesCount(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetTrusteesCount(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String identityID = getMandatoryParameter(params, "Identity");
     	//final String context = getMandatoryParameter(params, "Context"); // TODO: Implement as soon as we have per-context trust
 
@@ -1091,16 +1092,16 @@ public final class FCPInterface
             // Also, we query the Identity truster before calling it, i.e. query two datasets
             // from the database. Thus we must synchronize to ensure that the returned data is
             // coherent - the truster might be deleted meanwhile.
-    		synchronized(mWoT) {
-        		result = mWoT.getGivenTrusts(mWoT.getIdentityByID(identityID), select).size();
+    		synchronized(wot) {
+        		result = wot.getGivenTrusts(wot.getIdentityByID(identityID), select).size();
         	}
         } else {
             // WebOfTrust.getGivenTrusts() demands that we synchronize while processing the result.
             // Also, we query the Identity truster before calling it, i.e. query two datasets
             // from the database. Thus we must synchronize to ensure that the returned data is
             // coherent - the truster might be deleted meanwhile.
-        	synchronized(mWoT) {
-        		result = mWoT.getGivenTrusts(mWoT.getIdentityByID(identityID)).size();
+        	synchronized(wot) {
+        		result = wot.getGivenTrusts(wot.getIdentityByID(identityID)).size();
         	}
         }
     	
@@ -1144,13 +1145,13 @@ public final class FCPInterface
         return sfs;
     }
 
-    private SimpleFieldSet handleGetProperty(final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
+    private SimpleFieldSet handleGetProperty(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownIdentityException {
     	final String identityID = getMandatoryParameter(params, "Identity");
         final String propertyName = getMandatoryParameter(params, "Property");
 
         final SimpleFieldSet sfs = new SimpleFieldSet(true);
         sfs.putOverwrite("Message", "PropertyValue");
-        sfs.putOverwrite("Property", mWoT.getProperty(identityID, propertyName));
+        sfs.putOverwrite("Property", wot.getProperty(identityID, propertyName));
         return sfs;
     }
 
@@ -1196,13 +1197,13 @@ public final class FCPInterface
     	return sfs;
     }
     
-    private SimpleFieldSet handleGetIntroductionPuzzle(final SimpleFieldSet params) throws InvalidParameterException, UnknownPuzzleException {
+    private SimpleFieldSet handleGetIntroductionPuzzle(final WebOfTrustQueries wot, final SimpleFieldSet params) throws InvalidParameterException, UnknownPuzzleException {
     	final String puzzleID = getMandatoryParameter(params, "Puzzle");
 
         final SimpleFieldSet result = new SimpleFieldSet(true);
         result.putOverwrite("Message", "IntroductionPuzzle");
 
-        final IntroductionPuzzleStore puzzleStore = mWoT.getIntroductionPuzzleStore();
+        final IntroductionPuzzleStore puzzleStore = wot.getIntroductionPuzzleStore();
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
         synchronized(puzzleStore) {
@@ -1494,8 +1495,8 @@ public final class FCPInterface
             final IdentityChangedNotification notification)
                 throws FCPCallFailedException, IOException, InterruptedException {
         
-    	final SimpleFieldSet oldIdentity = handleGetIdentity((Identity)notification.getOldObject(), null);
-    	final SimpleFieldSet newIdentity = handleGetIdentity((Identity)notification.getNewObject(), null);
+    	final SimpleFieldSet oldIdentity = handleGetIdentity(mWoT, (Identity)notification.getOldObject(), null);
+    	final SimpleFieldSet newIdentity = handleGetIdentity(mWoT, (Identity)notification.getNewObject(), null);
     	
         sendChangeNotification(clientID, SubscriptionType.Identities, oldIdentity, newIdentity);
     }
