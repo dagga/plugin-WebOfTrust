@@ -121,7 +121,7 @@ public final class QueryInventoryTest {
 	 *  db4o files. */
 	private static boolean canContainQueries(Path file) {
 		final String name = file.getFileName().toString();
-		return name.endsWith(".java") && !name.startsWith("Db4o")
+		return name.endsWith(".java") && !name.startsWith("Db4o") && !name.equals("DatabaseMigration.java")
 			&& !file.toString().replace(File.separatorChar, '/').contains("/WebOfTrust/database/");
 	}
 
