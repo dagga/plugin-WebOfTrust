@@ -8,6 +8,7 @@ import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.exceptions.DuplicatePuzzleException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.exceptions.UnknownPuzzleException;
@@ -54,7 +55,7 @@ import freenet.support.TimeUtil;
  */
 public final class IntroductionPuzzleStore {
 
-	private final WebOfTrust mWoT;
+	private final WebOfTrustQueries mWoT;
 	
 	private final Database mDB;
 	
@@ -71,7 +72,7 @@ public final class IntroductionPuzzleStore {
 	}
 	
 	
-	public IntroductionPuzzleStore(final WebOfTrust myWoT) {
+	public IntroductionPuzzleStore(final WebOfTrustQueries myWoT) {
 		mWoT = myWoT;
 		mDB = myWoT.getDatabase();
 		mRequestClient = new RequestClient() {
@@ -96,7 +97,7 @@ public final class IntroductionPuzzleStore {
 		// TODO: Implement.
 	}
 	
-	public WebOfTrust getWebOfTrust() {
+	public WebOfTrustQueries getWebOfTrust() {
 		return mWoT;
 	}
 

@@ -19,7 +19,7 @@ import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
-import plugins.WebOfTrust.WebOfTrust.SortOrder;
+import plugins.WebOfTrust.WebOfTrustQueries.SortOrder;
 import freenet.keys.FreenetURI;
 
 /**
