@@ -41,8 +41,9 @@ import plugins.WebOfTrust.database.h2.H2QueryPlans;
  * were prepared before the content was stored. */
 public final class H2QueryPlanTest {
 
-	/** The plans are the same with the 21,148 identities of a real node, which take 30 seconds. To
-	 *  check that: -Dwot.test.identities=21148 */
+	/** The plans are the same with the 21,148 identities of a real node, which take minutes. To
+	 *  check that: -Dwot.test.identities=21148, with a directory for temporary files on the disk,
+	 *  because each of the databases needs about 600 MB. */
 	private static final int IDENTITIES = Integer.getInteger("wot.test.identities", 1000);
 
 	/** The access to a table in a plan: Its name, the index, and the condition if there is one. */

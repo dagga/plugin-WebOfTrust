@@ -18,6 +18,7 @@ import static plugins.WebOfTrust.PersistentObjects.subscription;
 import static plugins.WebOfTrust.PersistentObjects.trust;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -135,8 +136,11 @@ final class DatabaseGraph {
 		db.store(identity);
 	}
 
-	/** @return Pairs of indices of {@link #identities}: truster and trustee, without
-	 *      duplicates. */
+	/** @return Pairs of indices of {@link #identities}: truster and trustee, without duplicates.
+	 *      Sorted by the ID of the truster, as WoT stores a trust list at once, and then by the one
+	 *      of the trustee. In a random order, the file of an H2 database with the real number of
+	 *      objects needs more than 2 GB instead of 600 MB, because each object changes other pages
+	 *      of the indices. */
 	private List<int[]> getRandomPairs(int count) {
 		final int size = identities.size();
 		final List<int[]> result = new ArrayList<int[]>(count);
@@ -148,6 +152,8 @@ final class DatabaseGraph {
 			if(truster != trustee && existing.add((long)truster * size + trustee))
 				result.add(new int[] { truster, trustee });
 		}
+		result.sort(Comparator.<int[], String>comparing(pair -> identities.get(pair[0]).getID())
+			.thenComparing(pair -> identities.get(pair[1]).getID()));
 		return result;
 	}
 
