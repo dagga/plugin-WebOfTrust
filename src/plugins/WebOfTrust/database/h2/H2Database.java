@@ -67,12 +67,15 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	 * <li>ANALYZE_AUTO=0: No statistics. H2 creates them from samples while it writes, so it could
 	 * suddenly choose worse indices, or the statement which was prepared when the tables were empty
 	 * would keep a bad one. {@link Column#mSelectivity} is used instead.</li>
+	 * <li>OPTIMIZE_REUSE_RESULTS=0: H2 would return the result of the last execution of a statement if nothing was committed since then. But
+	 * in a snapshot, that result can be older than the last commit, and the next snapshot which uses the connection would get it.</li>
 	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files,
 	 * without {@link SafeFilePath}.</li>
 	 * </ul>
 	 */
 	private static final String SETTINGS = ";WRITE_DELAY=0;RETENTION_TIME=0;MAX_COMPACT_TIME=0"
 		+ ";DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;PAGE_SIZE=4096;CACHE_SIZE=16384;ANALYZE_AUTO=0"
+		+ ";OPTIMIZE_REUSE_RESULTS=0"
 		+ ";MAX_MEMORY_ROWS=" + Integer.MAX_VALUE;
 
 	/** For {@link #connect(File, String)}: Fails if the file does not exist, instead of creating it. */
