@@ -10,6 +10,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import java.io.File;
 import java.lang.reflect.Constructor;
@@ -21,6 +22,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Date;
@@ -298,6 +300,20 @@ public final class DatabaseMigrationTest {
 		}
 		final long smallestSize = mFile.length();
 		assertTrue(size + " bytes, possible: " + smallestSize, size <= smallestSize + smallestSize / 20);
+	}
+
+	/** The databases contain the private keys of the user. */
+	@Test public void testOtherUsersCannotReadCopyIfTheyCannotReadDb4oFile() throws Exception {
+		installFixture(FIXTURE_BUILD0021);
+		assumeTrue(Files.getFileStore(mDb4oFile.toPath()).supportsFileAttributeView("posix"));
+		for(String permissions : asList("rw-------", "rw-r-----")) {
+			Files.setPosixFilePermissions(mDb4oFile.toPath(), PosixFilePermissions.fromString(permissions));
+			Files.deleteIfExists(mFile.toPath());
+			copySuccessfully();
+			assertEquals(permissions, PosixFilePermissions.toString(Files.getPosixFilePermissions(mFile.toPath())));
+			openH2().close();
+			assertEquals(permissions, PosixFilePermissions.toString(Files.getPosixFilePermissions(mFile.toPath())));
+		}
 	}
 
 	private static <T> ObjectSet<T> getAll(Database database, Class<T> clazz) {

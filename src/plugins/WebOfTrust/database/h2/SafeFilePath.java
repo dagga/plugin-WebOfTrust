@@ -11,7 +11,9 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.h2.mvstore.MVStore;
@@ -128,8 +130,21 @@ public class SafeFilePath extends FilePathWrapper {
 	 * power failure although commits were written to the new one.
 	 */
 	@Override public final void moveTo(FilePath target, boolean replace) {
+		final File targetFile = new File(((SafeFilePath)target).getBase().toString());
+		if(targetFile.exists())
+			copyPermissions(targetFile, new File(getBase().toString()));
 		super.moveTo(target, replace);
-		forceDirectory(new File(((SafeFilePath)target).getBase().toString()).getParentFile());
+		forceDirectory(targetFile.getParentFile());
+	}
+
+	/** The database contains the private keys of the user, who may have forbidden other users of the computer to read it. */
+	static void copyPermissions(File source, File target) {
+		try {
+			if(Files.getFileStore(source.toPath()).supportsFileAttributeView(PosixFileAttributeView.class)) // Not on Windows
+				Files.setPosixFilePermissions(target.toPath(), Files.getPosixFilePermissions(source.toPath()));
+		} catch(IOException e) {
+			Logger.error(SafeFilePath.class, "Cannot copy the permissions of " + source + " to " + target, e);
+		}
 	}
 
 	/** Must be called after renaming a file in the directory, before something else relies on it. */

@@ -197,7 +197,7 @@ final class DatabaseMigration {
 			try {
 				Files.deleteIfExists(incompleteFile.toPath());
 				checkFreeDiskSpace(db4oFile, incompleteFile.getParentFile());
-				objectCount = H2BulkCopy.copy(new ProgressLogger(db4o), incompleteFile,
+				objectCount = H2BulkCopy.copy(new ProgressLogger(db4o), db4oFile, incompleteFile,
 					PersistentClasses.CLASSES);
 			} finally {
 				// Before the fingerprint is computed: Closing it changes the file.

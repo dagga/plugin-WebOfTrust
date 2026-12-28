@@ -33,16 +33,18 @@ public final class H2BulkCopy {
 
 	/**
 	 * @param source See {@link H2Database#copyFrom(Database)}.
+	 * @param sourceFile The new file gets its permissions.
 	 * @param file The file of the new database. Must not exist. If an exception is thrown the file must
 	 *     not be used, it can be incomplete.
 	 * @param classes See {@link H2Database#open(File, Collection)}.
 	 * @return The number of objects.
 	 */
-	public static int copy(Database source, File file, Collection<Class<? extends Persistent>> classes) {
+	public static int copy(Database source, File sourceFile, File file, Collection<Class<? extends Persistent>> classes) {
 		final int objectCount;
 		final int indexCount;
 		H2Database copy = H2Database.open(file, classes);
 		try {
+			SafeFilePath.copyPermissions(sourceFile, file);
 			indexCount = removeIndices(file);
 			objectCount = copy.copyFrom(source);
 		} finally {
