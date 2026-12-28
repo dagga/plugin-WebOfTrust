@@ -86,8 +86,15 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		// Restarting WoT with the upgraded database does not create another backup.
 		loadWoT();
 		unloadWoT();
-		assertEquals(new HashSet<String>(asList(database.getName(), backup.getName())),
-			databaseFilesIn(database.getParentFile()));
+		HashSet<String> expectedFiles
+			= new HashSet<String>(asList(database.getName(), backup.getName()));
+		// Restarting it with the H2 database has copied the upgraded database to that.
+		if("h2".equals(System.getProperty(WebOfTrust.TEST_DATABASE_PROPERTY))) {
+			String copy = DatabaseMigration.getFile(database).getName();
+			expectedFiles.add(copy);
+			expectedFiles.add(copy + DatabaseMigration.FINGERPRINT_FILE_EXTENSION);
+		}
+		assertEquals(expectedFiles, databaseFilesIn(database.getParentFile()));
 		assertArrayEquals(sha256(source), sha256(backup));
 	}
 

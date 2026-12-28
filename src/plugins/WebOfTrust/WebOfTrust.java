@@ -112,7 +112,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * For unit tests only: This system property chooses the database, "db4o" or "h2", see
 	 * {@link #openDatabase(File, boolean)}. A system property because some tests load WoT from its
 	 * JAR, with a class loader of its own. */
-	private static final String TEST_DATABASE_PROPERTY = "WOT_test_database";
+	static final String TEST_DATABASE_PROPERTY = "WOT_test_database";
 
 	/* References from the node */
 	
@@ -474,12 +474,30 @@ public final class WebOfTrust extends WebOfTrustInterface
 			case "db4o":
 				return Db4oDatabaseFile.open(this, file, mayUpgrade);
 			case "h2":
-				return H2Database.open(
-					new File(file.getPath() + H2Database.FILE_EXTENSION), PersistentClasses.CLASSES);
+				return openH2Database(file, mayUpgrade);
 			default:
 				throw new IllegalArgumentException(
 					TEST_DATABASE_PROPERTY + " must be db4o or h2: " + testDatabase);
 		}
+	}
+
+	/**
+	 * Opens the {@link H2Database}. If there is a db4o database of an older version of WebOfTrust
+	 * then its content is copied first, see {@link DatabaseMigration}.
+	 *
+	 * @return The db4o database if it is of an older format, because {@link Db4oDatabaseUpgrade} must
+	 *     upgrade it before it can be copied at the next start. Also if copying failed.
+	 */
+	private Database openH2Database(File db4oFile, boolean mayUpgrade) {
+		final File file = DatabaseMigration.getFile(db4oFile);
+		if(DatabaseMigration.isCopyNeeded(db4oFile, file)) {
+			final Db4oDatabase db4o = Db4oDatabaseFile.open(this, db4oFile, mayUpgrade);
+			if(Db4oDatabaseFile.isUpgradeNeeded(this, db4o))
+				return db4o;
+			if(!DatabaseMigration.copy(db4o, db4oFile, file).isSuccessful()) // Closes it, logs the error
+				return Db4oDatabaseFile.open(this, db4oFile, mayUpgrade);
+		}
+		return H2Database.open(file, PersistentClasses.CLASSES);
 	}
 
 	/**
