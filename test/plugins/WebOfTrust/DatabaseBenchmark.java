@@ -268,6 +268,7 @@ public final class DatabaseBenchmark {
 
 	private void record(String name, double value) {
 		mResults.computeIfAbsent(name, n -> new double[DATABASES.length])[mCurrent] = value;
+		System.out.format("%s: %s: %.3f%n", DATABASES[mCurrent], name, value);
 	}
 
 	private static double getSize(File directory) {

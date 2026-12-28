@@ -52,10 +52,6 @@ final class DatabaseGraph {
 
 	private static final int REAL_EDITION_HINTS = 25827;
 
-	/** Few commits: The file of an {@link plugins.WebOfTrust.database.h2.H2Database} grows with
-	 *  each one, much more than by the size of the objects. */
-	private static final int OBJECTS_PER_COMMIT = 50 * 1000;
-
 	private static final long SEED = 45;
 
 	final OwnIdentity own;
@@ -71,8 +67,6 @@ final class DatabaseGraph {
 	private final int mTrustCount;
 
 	private final Random mRandom = new Random(SEED);
-
-	private int mStored = 0;
 
 	/** Nothing is stored yet.
 	 *
@@ -101,30 +95,31 @@ final class DatabaseGraph {
 		return identities.get(identities.size() - 1);
 	}
 
+	/** Commits only once: On a disk, db4o needs 10 times longer with a commit per 50,000 objects. */
 	void store(Database db) {
-		store(db, configuration());
+		db.store(configuration());
 		storeIdentity(db, own);
 		for(Identity identity : identities)
 			storeIdentity(db, identity);
 
-		store(db, score(own, own, Integer.MAX_VALUE));
+		db.store(score(own, own, Integer.MAX_VALUE));
 		for(Identity trustee : identities)
-			store(db, score(own, trustee, mRandom.nextInt(200) - 50));
+			db.store(score(own, trustee, mRandom.nextInt(200) - 50));
 
 		for(int i = 0; i < 30; ++i)
-			store(db, trust(own, identities.get(i * identities.size() / 30), 100));
+			db.store(trust(own, identities.get(i * identities.size() / 30), 100));
 		for(int[] pair : getRandomPairs(mTrustCount)) {
 			final Trust trust
 				= trust(identities.get(pair[0]), identities.get(pair[1]), getTrustValue());
 			set(trust, "mTrusterTrustListEdition", 7L);
-			store(db, trust);
+			db.store(trust);
 		}
 
 		final int hints
 			= (int)((long)REAL_EDITION_HINTS * identities.size() / REAL_IDENTITIES);
 		for(int[] pair : getRandomPairs(hints)) {
 			final int edition = mRandom.nextInt(3000);
-			store(db, editionHint(identities.get(pair[0]), identities.get(pair[1]), edition,
+			db.store(editionHint(identities.get(pair[0]), identities.get(pair[1]), edition,
 				"20261228" + "0401" + get(identities.get(pair[1]), "mID")
 				+ String.format("%019d", edition)));
 		}
@@ -138,12 +133,6 @@ final class DatabaseGraph {
 		db.storeCollection(identity.mContexts, 1);
 		db.storeCollection(identity.mProperties, 1);
 		db.store(identity);
-	}
-
-	private void store(Database db, Persistent object) {
-		db.store(object);
-		if(++mStored % OBJECTS_PER_COMMIT == 0)
-			db.commit();
 	}
 
 	/** @return Pairs of indices of {@link #identities}: truster and trustee, without
@@ -177,33 +166,33 @@ final class DatabaseGraph {
 			set(puzzle, "mWasInserted", i % 10 == 0);
 			if(i % 5 == 0)
 				set(puzzle, "mSolver", own);
-			store(db, puzzle);
+			db.store(puzzle);
 		}
 		for(int i = 0; i < 30; ++i)
-			store(db, ownPuzzle(own, i));
+			db.store(ownPuzzle(own, i));
 	}
 
 	/** Commands and notifications which are waiting for being processed. */
 	private void storeQueues(Database db) {
-		store(db, client);
-		store(db, subscription);
-		store(db, subscription(TrustsSubscription.class, client));
-		store(db, subscription(ScoresSubscription.class, client));
+		db.store(client);
+		db.store(subscription);
+		db.store(subscription(TrustsSubscription.class, client));
+		db.store(subscription(ScoresSubscription.class, client));
 		final Client otherClient = client();
-		store(db, otherClient);
+		db.store(otherClient);
 		final Subscription<?> otherSubscription
 			= subscription(TrustsSubscription.class, otherClient);
-		store(db, otherSubscription);
+		db.store(otherSubscription);
 		for(int i = 0; i < 1000; ++i) {
-			store(db, i % 2 == 0
+			db.store(i % 2 == 0
 				? notification(IdentityChangedNotification.class, subscription, i)
 				: notification(TrustChangedNotification.class, otherSubscription, i));
 			final Identity identity = identities.get(i % identities.size());
 			if(i < identities.size())
-				store(db, startDownloadCommand(identity));
+				db.store(startDownloadCommand(identity));
 		}
 		for(int i = 0; i < 10; ++i)
-			store(db, initialize(new IdentityFetcher.StartFetchCommand(identities.get(i))));
+			db.store(initialize(new IdentityFetcher.StartFetchCommand(identities.get(i))));
 	}
 
 }
