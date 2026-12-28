@@ -28,11 +28,14 @@ import java.util.TreeMap;
  * renaming and deleting files are not reordered, and fsync() of any file makes the earlier ones of them durable, as the
  * journals of ext4, btrfs, XFS and NTFS do it.
  *
- * It can also simulate that the process is killed while commit() is running, after each of the writes: That is a very short time, so
- * {@link KillTest} rarely hits it. Then everything which was written before is in the files.
+ * It can also simulate that the process is killed: Then everything which was written before is in the files, and maybe the beginning
+ * of the next write. {@link KillTest} does that with real processes, but it rarely hits the short moments which matter.
  *
- * Arguments: directory, seconds, size (see {@link CrashModel}), the number of transactions or 0 for {@link DatabaseMigration},
- * "power" or "commit", and optionally the seed of a previous run.
+ * The files of one of the failures are the beginning of the next recording. So failures are also simulated while the database is
+ * opened after a previous one, and several happen without closing it.
+ *
+ * Arguments: directory, seconds, size (see {@link CrashModel}), the number of transactions of a recording or 0 for
+ * {@link DatabaseMigration}, "power" or "kill", and optionally the seed of a previous run.
  */
 final class PowerFailureTest {
 
@@ -40,9 +43,15 @@ final class PowerFailureTest {
 
 	private static final int HEADER_SIZE = 21;
 
-	/** The power failures are simulated in batches of this size, sorted by their time: The files are only created once per
-	 *  batch, and then changed. */
-	private static final int BATCH_SIZE = 200;
+	/** The failures are simulated in batches of this size, sorted by their time: The files are only created once per batch, and then
+	 *  changed. There is one batch per recording. */
+	private static final int BATCH_SIZE = 30;
+
+	/** Then the next recording begins with a new database. */
+	private static final int MAX_FAILURES_IN_A_ROW = 6;
+
+	/** A larger database is not created by the recorded process, as this takes too long. */
+	private static final int MAX_CREATED_TRUSTS = 20000;
 
 	/** A change which filelog.c recorded. */
 	private static final class Operation {
@@ -64,20 +73,37 @@ final class PowerFailureTest {
 
 	private final boolean mIsCopy;
 
-	/** What {@link #mOperations} contains during the commits: The numbers of operations after which the process can be killed. Null if
-	 *  power failures are simulated. */
-	private final List<Integer> mKillTimes;
+	/** False if power failures are simulated. */
+	private final boolean mIsKill;
 
 	private final Random mRandom;
 
 	private final List<Operation> mOperations = new ArrayList<Operation>();
 
-	private final FileChannel mLog;
+	private FileChannel mLog;
 
 	private int mFileCount = 0;
 
-	/** The database when the recording begins, it contains the transaction 0. Null if there was none: Then its creation is recorded, too. */
+	/** The files when the recording begins: Of the previous failure, or of a new database. Maybe none, then the creation is recorded, too. */
+	private final File mStart;
+
+	/** The numbers of {@link #mStart} in {@link Operation#mFile}. */
+	private final Map<String, Integer> mStartNames = new HashMap<String, Integer>();
+
+	/** The transactions which {@link #mStart} must contain at least, and can contain at most. */
+	private int mStartCommitted = -1;
+
+	private int mStartBegun = -1;
+
+	private int mFailuresInARow = 0;
+
+	/** Contains the transaction 0 */
 	private final File mTemplate;
+
+	private boolean mUsesTemplate = false;
+
+	/** Key = what the process was doing. */
+	private final Map<String, Integer> mMoments = new TreeMap<String, Integer>();
 
 	private final List<String> mAnomalies = new ArrayList<String>();
 
@@ -93,15 +119,18 @@ final class PowerFailureTest {
 		final File directory = new File(arguments[0], "power-failure" + arguments[3]);
 		final long endTime = System.currentTimeMillis() + Integer.parseInt(arguments[1]) * 1000L;
 		final long seed = arguments.length > 5 ? Long.parseLong(arguments[5]) : new Random().nextInt(1000000);
-		final PowerFailureTest test = new PowerFailureTest(directory, arguments[2], Integer.parseInt(arguments[3]),
-			arguments[4].equals("commit"), seed);
-		while(System.currentTimeMillis() < endTime)
-			test.simulateBatch(endTime);
-		System.out.println((test.mKillTimes != null ? "Killed during commit()" : "Power failure test (" + (test.mIsCopy ? "copy" : "write") + ")")
-			+ ", size " + arguments[2] + ", seed " + seed
-			+ ": failures " + test.mFailures + " at " + test.mOperations.size() + " recorded operations, "
-			+ (test.mIsCopy ? "copy not finished " + test.mUnusedCopies : "complete before commit() returned " + test.mUnconfirmedCommits)
-			+ ", ANOMALIES " + test.mAnomalies.size());
+		final int transactions = Integer.parseInt(arguments[3]);
+		final PowerFailureTest test = new PowerFailureTest(directory, arguments[2], transactions, arguments[4].equals("kill"), seed);
+		do {
+			test.record(transactions);
+			do {
+				test.simulateBatch(endTime);
+			} while(test.mIsCopy && System.currentTimeMillis() < endTime);
+		} while(System.currentTimeMillis() < endTime);
+		System.out.println((test.mIsKill ? "Simulated kills" : "Simulated power failures") + " (" + (test.mIsCopy ? "copy" : "write") + "), size "
+			+ arguments[2] + ", seed " + seed + ": failures " + test.mFailures + " " + test.mMoments + ", "
+			+ (test.mIsCopy ? "copy not finished " + test.mUnusedCopies : "complete before commit() returned " + test.mUnconfirmedCommits
+				+ ", interrupted commits which were undone " + CrashFiles.getUndoneCommits()) + ", ANOMALIES " + test.mAnomalies.size());
 		for(String anomaly : test.mAnomalies)
 			System.out.println("  " + anomaly);
 		System.exit(test.mAnomalies.isEmpty() ? 0 : 1);
@@ -111,23 +140,48 @@ final class PowerFailureTest {
 		mDirectory = directory;
 		mSize = size;
 		mIsCopy = transactions == 0;
+		mIsKill = isKill;
 		mRandom = new Random(seed);
-		final File recorded = new File(directory, "recorded");
-		CrashFiles.clear(recorded);
-		CrashFiles.clear(new File(directory, "images"));
-		CrashFiles.clear(new File(directory, "result"));
-		final File log = new File(directory, "log");
-		log.delete();
-		if(mIsCopy)
-			CrashFiles.createDb4o(new File(recorded, WebOfTrust.DATABASE_FILENAME), size);
-		mTemplate = isKill ? new File(directory, "template.mv.db") : null;
-		if(mTemplate != null) {
+		mStart = new File(directory, "start");
+		CrashFiles.clear(mStart);
+		mTemplate = new File(directory, "template.mv.db");
+		if(!mIsCopy)
 			CrashFiles.createH2(mTemplate, size);
-			CrashFiles.copy(mTemplate, new File(recorded, CrashFiles.NAME));
+	}
+
+	private void useNewDatabase() throws IOException {
+		CrashFiles.clear(mStart);
+		mStartCommitted = mStartBegun = -1;
+		mFailuresInARow = 0;
+		mUsesTemplate = !mUsesTemplate || Integer.parseInt(mSize.split(",")[1]) > MAX_CREATED_TRUSTS;
+		if(mUsesTemplate && !mIsCopy) {
+			CrashFiles.copy(mTemplate, new File(mStart, CrashFiles.NAME));
+			mStartCommitted = mStartBegun = 0;
 		}
+	}
+
+	/** Starts {@link PowerFailureRecorder} with the files of {@link #mStart}. */
+	private void record(int transactions) throws Exception {
+		if(mFailuresInARow == 0)
+			useNewDatabase();
+		final File recorded = new File(mDirectory, "recorded");
+		CrashFiles.clear(recorded);
+		mOperations.clear();
+		mFileCount = 0;
+		mStartNames.clear();
+		for(File file : mStart.listFiles()) {
+			CrashFiles.copy(file, new File(recorded, file.getName()));
+			mStartNames.put(file.getName(), mFileCount++);
+		}
+		if(mIsCopy)
+			CrashFiles.createDb4o(new File(recorded, WebOfTrust.DATABASE_FILENAME), mSize);
+		final File log = new File(mDirectory, "log");
+		if(mLog != null)
+			mLog.close();
+		log.delete();
 
 		final ProcessBuilder builder = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-Xmx512m",
-			"-cp", System.getProperty("java.class.path"), PowerFailureRecorder.class.getName(), recorded.getPath(), size,
+			"-cp", System.getProperty("java.class.path"), PowerFailureRecorder.class.getName(), recorded.getPath(), mSize,
 			Integer.toString(transactions));
 		builder.environment().put("LD_PRELOAD", System.getProperty("filelog"));
 		builder.environment().put("FILELOG_DIR", recorded.getPath());
@@ -136,34 +190,11 @@ final class PowerFailureTest {
 			throw new IllegalStateException("Recording failed");
 		mLog = FileChannel.open(log.toPath());
 		readLog(log);
-		mKillTimes = isKill ? getKillTimes() : null;
-	}
-
-	private List<Integer> getKillTimes() {
-		final List<Integer> result = new ArrayList<Integer>();
-		final Map<Integer, Integer> commitsByWrites = new TreeMap<Integer, Integer>();
-		int writes = -1; // While no commit is running
-		for(int i = 0; i < mOperations.size(); ++i) {
-			final Operation operation = mOperations.get(i);
-			if(operation.mType == 'M' && operation.mText.equals("COMMIT"))
-				writes = 0;
-			else if(operation.mType == 'M' && writes >= 0) {
-				commitsByWrites.merge(writes, 1, Integer::sum);
-				writes = -1;
-			} else if(operation.mType == 'W' && writes >= 0) {
-				++writes;
-				result.add(i + 1);
-			}
-		}
-		System.out.println("Number of writes per commit = number of commits: " + commitsByWrites);
-		return result;
 	}
 
 	private void readLog(File log) throws IOException {
 		final Map<Long, Integer> files = new HashMap<Long, Integer>(); // Key = the number in the log
-		final Map<String, Integer> names = new HashMap<String, Integer>();
-		if(mTemplate != null)
-			names.put(CrashFiles.NAME, mFileCount++);
+		final Map<String, Integer> names = new HashMap<String, Integer>(mStartNames);
 		long position = 0;
 		try(DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(log.toPath()), 1 << 20))) {
 			final byte[] headerBytes = new byte[HEADER_SIZE];
@@ -243,16 +274,29 @@ final class PowerFailureTest {
 		return operation.mType == 'O' || operation.mType == 'R' || operation.mType == 'U';
 	}
 
+	/** @return For each kind of mark in the log: The numbers of operations after which a failure happens between this mark and the next one. */
+	private List<List<Integer>> getTimesByMoment() {
+		final Map<String, List<Integer>> result = new TreeMap<String, List<Integer>>();
+		String moment = "";
+		for(int i = 0; i < mOperations.size(); ++i) {
+			if(mOperations.get(i).mType == 'M')
+				moment = mOperations.get(i).mText.split(" ")[0];
+			result.computeIfAbsent(moment, key -> new ArrayList<Integer>()).add(i + 1);
+		}
+		return new ArrayList<List<Integer>>(result.values());
+	}
+
 	private void simulateBatch(long endTime) throws Exception {
 		final int[] times = new int[BATCH_SIZE]; // The number of operations before the failure
+		final List<List<Integer>> timesByMoment = getTimesByMoment();
 		for(int i = 0; i < times.length; ++i) {
-			if(mKillTimes != null) {
-				times[i] = mKillTimes.get(mRandom.nextInt(mKillTimes.size()));
+			if(mRandom.nextBoolean()) { // Otherwise most would happen in the few moments in which H2 writes much
+				final List<Integer> timesOfMoment = timesByMoment.get(mRandom.nextInt(timesByMoment.size()));
+				times[i] = timesOfMoment.get(mRandom.nextInt(timesOfMoment.size()));
 				continue;
 			}
 			times[i] = 1 + mRandom.nextInt(mOperations.size());
-			// Otherwise most would happen while H2 writes much, but few while it creates, renames and closes files.
-			if(mRandom.nextInt(3) == 0) {
+			if(mRandom.nextInt(3) == 0) { // While files are created, renamed or deleted
 				while(times[i] < mOperations.size() && !isNameOperation(mOperations.get(times[i])))
 					++times[i];
 				times[i] = Math.max(1, Math.min(mOperations.size(), times[i] + mRandom.nextInt(9) - 4));
@@ -261,14 +305,18 @@ final class PowerFailureTest {
 		Arrays.sort(times);
 
 		// What is on the disk for certain. Each file contains the operations before mDurable[file].
+		CrashFiles.clear(new File(mDirectory, "images"));
 		final RandomAccessFile[] images = new RandomAccessFile[mFileCount];
 		final int[] durable = new int[mFileCount];
-		for(int i = 0; i < mFileCount; ++i) {
-			getImage(i).delete();
-			if(i == 0 && mTemplate != null)
-				CrashFiles.copy(mTemplate, getImage(i));
+		for(Map.Entry<String, Integer> file : mStartNames.entrySet())
+			CrashFiles.copy(new File(mStart, file.getKey()), getImage(file.getValue()));
+		for(int i = 0; i < mFileCount; ++i)
 			images[i] = new RandomAccessFile(getImage(i), "rw");
-		}
+		final File nextStart = new File(mDirectory, "next-start");
+		CrashFiles.clear(nextStart);
+		int nextCommitted = -1;
+		int nextBegun = -1;
+		boolean hasNextStart = false;
 		final int[] lastSync = new int[mFileCount];
 		int durableNames = 0;
 		int next = 0;
@@ -282,7 +330,7 @@ final class PowerFailureTest {
 				if(operation.mType == 'F' || operation.mType == 'D')
 					durableNames = next;
 			}
-			if(mKillTimes != null) {
+			if(mIsKill) {
 				Arrays.fill(lastSync, time);
 				durableNames = time;
 			}
@@ -297,10 +345,34 @@ final class PowerFailureTest {
 			for(int file = 0; file < mFileCount; ++file)
 				durable[file] = Math.max(durable[file], lastSync[file]);
 
-			simulate(time, durable, durableNames);
+			final int[] range = simulate(time, durable, durableNames);
+			// Any of them, but the time may end before the last one
+			if(range != null && (!hasNextStart || mRandom.nextInt(5) == 0)) {
+				CrashFiles.clear(nextStart);
+				for(File file : getOriginals().listFiles())
+					CrashFiles.copy(file, new File(nextStart, file.getName()));
+				nextCommitted = range[0];
+				nextBegun = range[1];
+				hasNextStart = true;
+			}
 		}
 		for(RandomAccessFile image : images)
 			image.close();
+
+		if(!hasNextStart || ++mFailuresInARow >= MAX_FAILURES_IN_A_ROW || mIsCopy) {
+			mFailuresInARow = 0;
+			return;
+		}
+		CrashFiles.clear(mStart);
+		for(File file : nextStart.listFiles())
+			CrashFiles.copy(file, new File(mStart, file.getName()));
+		mStartCommitted = nextCommitted;
+		mStartBegun = nextBegun;
+	}
+
+	/** The files as they were after the simulated failure. Checking them changes them. */
+	private File getOriginals() {
+		return new File(mDirectory, "originals");
 	}
 
 	private File getImage(int file) {
@@ -332,15 +404,15 @@ final class PowerFailureTest {
 		}
 	}
 
-	private void simulate(int time, int[] durable, int durableNames) throws Exception {
+	/** @return The first and last transaction which the files can contain. Null if they are not correct. */
+	private int[] simulate(int time, int[] durable, int durableNames) throws Exception {
 		++mFailures;
 		final double probability = mRandom.nextInt(3) / 2.0;
-		final Map<String, Integer> names = new HashMap<String, Integer>();
+		final Map<String, Integer> names = new HashMap<String, Integer>(mStartNames);
 		boolean isNameLost = false;
-		int lastCommitted = mTemplate != null ? 0 : -1;
-		int lastBegun = lastCommitted;
-		if(mTemplate != null)
-			names.put(CrashFiles.NAME, 0);
+		int lastCommitted = mStartCommitted;
+		int lastBegun = mStartBegun;
+		String moment = "";
 		boolean isCopied = false;
 		for(int i = 0; i < time; ++i) {
 			final Operation operation = mOperations.get(i);
@@ -349,14 +421,17 @@ final class PowerFailureTest {
 				if(!isNameLost)
 					applyToNames(operation, names);
 			} else if(operation.mType == 'M') {
-				if(operation.mText.startsWith("COMMITTED "))
-					lastCommitted = Integer.parseInt(operation.mText.substring(10));
-				else if(operation.mText.startsWith("BEGIN "))
-					lastBegun = Integer.parseInt(operation.mText.substring(6));
-				else
+				final String[] words = operation.mText.split(" ");
+				moment = words[0];
+				if(moment.equals("COMMITTED") || moment.equals("COMPACT") || moment.equals("READ"))
+					lastCommitted = lastBegun = Integer.parseInt(words[1]);
+				else if(moment.equals("BEGIN"))
+					lastBegun = Integer.parseInt(words[1]);
+				else if(moment.equals("COPIED"))
 					isCopied = true;
 			}
 		}
+		mMoments.merge("after " + moment, 1, Integer::sum);
 
 		final File result = new File(mDirectory, "result");
 		CrashFiles.clear(result);
@@ -369,26 +444,37 @@ final class PowerFailureTest {
 					if((operation.mType == 'W' || operation.mType == 'T') && operation.mFile == entry.getValue() && probability > 0)
 						apply(operation, access, probability);
 				}
+				final Operation interrupted = time < mOperations.size() ? mOperations.get(time) : null;
+				if(mIsKill && interrupted != null && interrupted.mType == 'W' && interrupted.mFile == entry.getValue() && mRandom.nextBoolean()) {
+					// Linux can stop a write after each page if the process is killed.
+					final Operation begin = new Operation();
+					begin.mType = 'W';
+					begin.mPosition = interrupted.mPosition;
+					begin.mDataPosition = interrupted.mDataPosition;
+					begin.mLength = mRandom.nextInt((interrupted.mLength + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE;
+					apply(begin, access, 1);
+				}
 			}
 		}
 
-		// Checking changes the file.
+		CrashFiles.clear(getOriginals());
+		for(File file : result.listFiles())
+			CrashFiles.copy(file, new File(getOriginals(), file.getName()));
 		final File file = new File(result, CrashFiles.NAME);
-		final File original = new File(mDirectory, "original.mv.db");
-		if(file.exists())
-			CrashFiles.copy(file, original);
 		try {
 			if(mIsCopy)
 				checkCopy(file, isCopied);
 			else
 				checkTransactions(file, lastCommitted, lastBegun);
+			return new int[] { lastCommitted, lastBegun };
 		} catch(Exception | Error e) {
-			final String message = "Failure after operation " + time + ", probability " + probability + ": " + e;
+			final String message = "Failure after " + moment + ", " + mFailuresInARow + " earlier ones, after operation " + time + ", probability " + probability + ": " + e;
 			if(mAnomalies.isEmpty())
 				e.printStackTrace();
-			if(mAnomalies.size() < 10 && file.exists())
-				CrashFiles.copy(original, new File(mDirectory, "anomaly" + mFailures + ".mv.db"));
+			if(mAnomalies.size() < 5)
+				getOriginals().renameTo(new File(mDirectory, "anomaly" + mFailures));
 			mAnomalies.add(message);
+			return null;
 		}
 	}
 

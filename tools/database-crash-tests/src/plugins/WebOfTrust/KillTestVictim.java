@@ -54,7 +54,10 @@ final class KillTestVictim {
 	}
 
 	private static void write(File file, String size, int transactionCount) {
+		final int undoneCommits = CrashFiles.getUndoneCommits();
 		final Database database = CrashFiles.openH2(file);
+		if(CrashFiles.getUndoneCommits() > undoneCommits)
+			print("UNDONE");
 		final CrashModel model = new CrashModel(size, true);
 		final int read = model.read(database);
 		if(sLastCommitted != null && read != sLastCommitted)

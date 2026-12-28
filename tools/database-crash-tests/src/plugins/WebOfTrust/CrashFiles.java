@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.h2.H2BulkCopy;
@@ -16,10 +17,32 @@ import plugins.WebOfTrust.database.h2.H2Database;
 import com.db4o.Db4o;
 import com.db4o.reflect.jdk.JdkReflector;
 
+import freenet.support.Logger;
+import freenet.support.Logger.LogLevel;
+import freenet.support.LoggerHook;
+
 /** What the crash tests have in common. */
 final class CrashFiles {
 
 	static final String NAME = "WebOfTrust.mv.db";
+
+	private static final AtomicInteger sUndoneCommits = new AtomicInteger();
+
+	static {
+		Logger.globalAddHook(new LoggerHook(LogLevel.WARNING) {
+			@Override public void log(Object object, Class<?> source, String message, Throwable error, LogLevel priority) {
+				// The class is not visible here
+				if(source != null && source.getName().equals("plugins.WebOfTrust.database.h2.InterruptedCommit"))
+					sUndoneCommits.incrementAndGet();
+			}
+		});
+	}
+
+	/** @return How often a commit was interrupted so late that H2 needed help to undo it when this process opened the file. If this is 0, the
+	 *  transactions were too small to test that. */
+	static int getUndoneCommits() {
+		return sUndoneCommits.get();
+	}
 
 	static Database openH2(File file) {
 		return H2Database.open(file, PersistentClasses.CLASSES);

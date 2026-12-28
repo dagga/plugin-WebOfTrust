@@ -49,6 +49,9 @@ final class KillTest {
 
 	private int mTransactions = 0;
 
+	/** See {@link CrashFiles#getUndoneCommits()}. */
+	private int mUndoneCommits = 0;
+
 	private boolean mUsesTemplate = false;
 
 	private KillTest(File directory, long endTime, String size, long seed) {
@@ -86,12 +89,15 @@ final class KillTest {
 			thread.start();
 		}
 		int transactions = 0;
+		int undoneCommits = 0;
 		for(int i = 0; i < threads.size(); ++i) {
 			threads.get(i).join();
 			transactions += tests.get(i).mTransactions;
+			undoneCommits += tests.get(i).mUndoneCommits;
 		}
+		undoneCommits += CrashFiles.getUndoneCommits(); // The last check of each database is done by this process
 		System.out.println("Kill test (" + arguments[4] + "), size " + arguments[3] + ": kills " + sKills
-			+ (isCopy ? "" : ", committed transactions " + transactions) + ", ANOMALIES " + sAnomalies.size());
+			+ (isCopy ? "" : ", committed transactions " + transactions + ", interrupted commits which were undone " + undoneCommits) + ", ANOMALIES " + sAnomalies.size());
 		for(String anomaly : sAnomalies)
 			System.out.println("  " + anomaly);
 		System.exit(sAnomalies.isEmpty() ? 0 : 1);
@@ -225,6 +231,8 @@ final class KillTest {
 			}
 			final String anomaly = victim.getLast("ANOMALY");
 			final int firstRead = getFirstRead(victim);
+			if(victim.getLast("UNDONE") != null)
+				++mUndoneCommits;
 			if(anomaly != null || !victim.mWasKilled) {
 				reportAnomaly(task + ": " + (anomaly != null ? anomaly : "It ended: " + victim.mOutput));
 				useNewDatabase();
