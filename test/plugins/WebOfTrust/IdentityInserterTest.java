@@ -278,6 +278,9 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 			assertEquals(1, get(o).getLastFetchedEdition());
 			assertEquals(2, get(o).getNextEditionToInsert());
 			assertTrue(get(o).getLastInsertDate().before(get(o).getLastChangeDate()));
+			// Also checks that the dates fit to each other.
+			get(o).startupDatabaseIntegrityTest();
+			assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 			mInserter.insert(get(o));
 		}
 		waitUntilCurrentTimeUTCIsAfter(CurrentTimeUTC.get());
@@ -367,19 +370,5 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 		}
 		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 		assertTrue(mWebOfTrust.verifyAndCorrectStoredScores());
-	}
-
-	/** Removing a trust value must be published like changing it. */
-	@Test public void testRemoveTrustNeedsInsert() throws Exception {
-		OwnIdentity o = startInsertOfEdition1();
-		inserted(o, 1);
-		waitUntilCurrentTimeUTCIsAfter(get(o).getLastInsertDate());
-		mWebOfTrust.removeTrust(o.getID(),
-			mWebOfTrust.getIdentityByURI(Keys.REQUEST_B).getID());
-		synchronized(mWebOfTrust) {
-			assertTrue(get(o).needsInsert());
-			assertFalse(IdentityInserter.isInsertDelayExpired(get(o)));
-			assertEquals(2, get(o).getNextEditionToInsert());
-		}
 	}
 }

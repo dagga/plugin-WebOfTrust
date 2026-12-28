@@ -457,9 +457,23 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 		// The exportDate could be equal to the lastChangeDate as it is only precise to the
 		// millisecond.
 		mLastInsertDate = new Date(Math.min(exportDate.getTime(), lastChangeDate.getTime() - 1));
+		// Must not be after the lastChangeDate, see startupDatabaseIntegrityTest().
+		forceSetLastFetchedDate(mLastInsertDate);
 		forceSetLastChangeDate(lastChangeDate);
 		
 		assert(needsInsert());
+	}
+
+	/**
+	 * Marks an edition as fetched which we've exported ourselves at the given Date, for the case
+	 * that this OwnIdentity was changed since then. {@link #getLastChangeDate()} is kept so the
+	 * change will be inserted. */
+	final void onFetchedBeforeLastChange(long edition, Date exportDate) {
+		Date lastChangeDate = getLastChangeDate();
+		
+		// The fetch date must not be after the lastChangeDate, see startupDatabaseIntegrityTest().
+		onFetched(edition, true, exportDate.before(lastChangeDate) ? exportDate : lastChangeDate);
+		forceSetLastChangeDate(lastChangeDate);
 	}
 
 	/**

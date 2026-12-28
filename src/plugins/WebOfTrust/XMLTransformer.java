@@ -434,13 +434,11 @@ public final class XMLTransformer {
 	 *  You must hold the same locks as {@link #importIdentity(FreenetURI, InputStream)}, except for
 	 *  the one of the transaction. */
 	private void markAsFetchedWithoutImporting(OwnIdentity oldIdentity, OwnIdentity identity,
-			long edition) {
+			long edition, Date exportDate) {
 		
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
-				final Date lastChangeDate = identity.getLastChangeDate();
-				identity.onFetchedAndParsedSuccessfully(edition);
-				identity.forceSetLastChangeDate(lastChangeDate);
+				identity.onFetchedBeforeLastChange(edition, exportDate);
 				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(
 					oldIdentity, identity);
 				mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
@@ -572,16 +570,16 @@ public final class XMLTransformer {
 			// We're currently inserting this edition ourselves, or tried to, and the user has
 			// changed the OwnIdentity after we've exported it: Importing the edition would undo
 			// the change.
-			if(identity instanceof OwnIdentity
-				&& !((OwnIdentity)identity).isRestoreInProgress()
-				&& mWoT.getRunningInserts().getExportDateIfChangedSince(
-					identity.getID(), newEdition, identity.getLastChangeDate()) != null) {
+			final Date exportDate = mWoT.getRunningInserts().getExportDateIfChangedSince(
+				identity.getID(), newEdition, identity.getLastChangeDate());
+			if(exportDate != null && identity instanceof OwnIdentity
+				&& !((OwnIdentity)identity).isRestoreInProgress()) {
 				
 				Logger.normal(this, "Not importing our own edition as it is older than the last "
 					+ "change of the OwnIdentity, only marking it as fetched: " + identity);
 				
 				markAsFetchedWithoutImporting((OwnIdentity)oldIdentity, (OwnIdentity)identity,
-					newEdition);
+					newEdition, exportDate);
 				stats.mImportTime.stop();
 				return stats;
 			}
