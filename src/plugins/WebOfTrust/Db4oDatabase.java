@@ -3,7 +3,9 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.WebOfTrust;
 
+import java.lang.reflect.Field;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -12,17 +14,30 @@ import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.DatabaseListener;
 import plugins.WebOfTrust.database.ObjectSet;
 import plugins.WebOfTrust.database.Query;
+
+import com.db4o.Db4o;
+import com.db4o.ext.Db4oException;
 import com.db4o.ext.ExtObjectContainer;
 import com.db4o.ext.ObjectInfo;
+import com.db4o.reflect.jdk.JdkReflector;
+
+import freenet.support.Logger;
 
 
-/** A {@link Database} which is stored with db4o. Opening, upgrading and defragmenting the file is
- *  still done by class {@link WebOfTrust}, which passes the opened db4o database. */
-final class Db4oDatabase implements Database {
+/** A {@link Database} which is stored with db4o. All use of db4o is in this class and in
+ *  {@link Db4oDatabaseFile}, which opens the file. Together with {@link Db4oDatabaseUpgrade} they
+ *  can be deleted once databases of db4o do not have to be read anymore. */
+public final class Db4oDatabase implements Database {
 
 	private final ExtObjectContainer mContainer;
 
 	private final Collection<DatabaseListener> mListeners = new CopyOnWriteArrayList<DatabaseListener>();
+
+	private static transient volatile boolean logDEBUG = false;
+
+	static {
+		Logger.registerClass(Db4oDatabase.class);
+	}
 
 
 	Db4oDatabase(ExtObjectContainer container) {
@@ -30,7 +45,7 @@ final class Db4oDatabase implements Database {
 	}
 
 	/** Only for code which needs db4o itself. */
-	ExtObjectContainer getContainer() {
+	public ExtObjectContainer getContainer() {
 		return mContainer;
 	}
 
@@ -59,6 +74,19 @@ final class Db4oDatabase implements Database {
 
 	@Override public void activate(Object object, int depth) {
 		mContainer.activate(object, depth);
+	}
+
+	@Override public void refresh(Object object) {
+		if(!mContainer.isStored(object))
+			return;
+
+		if(object instanceof HashMap) {
+			// Workaround for a bug of db4o: The content of a HashMap can be missing if it was
+			// activated with a too low depth before. refresh() was not tested to help against that.
+			mContainer.deactivate(object);
+			mContainer.activate(object, 3);
+		} else
+			mContainer.refresh(object, Integer.MAX_VALUE);
 	}
 
 	@Override public boolean isStored(Object object) {
@@ -102,8 +130,73 @@ final class Db4oDatabase implements Database {
 		return mContainer.isClosed();
 	}
 
+	@Override public boolean isDatabaseFailure(Throwable error) {
+		return error instanceof Db4oException;
+	}
+
 	@Override public void addListener(DatabaseListener listener) {
 		mListeners.add(listener);
+	}
+
+
+	/** Must be used for each access to a database file: db4o can damage it if e.g. the indices differ. */
+	static com.db4o.config.Configuration getNewConfiguration(boolean readOnly) {
+		com.db4o.config.Configuration cfg = Db4o.newConfiguration();
+		
+		if(readOnly)
+			cfg.readOnly(true);
+		
+		// Required config options:
+		cfg.reflectWith(new JdkReflector(Db4oDatabase.class.getClassLoader()));
+		cfg.activationDepth(Persistent.DEFAULT_ACTIVATION_DEPTH);
+		cfg.updateDepth(1); // This must not be changed: We only activate(this, 1) before store(this).
+		Logger.normal(Db4oDatabase.class, "Default activation depth: " + cfg.activationDepth());
+		cfg.exceptionsOnNotStorable(true);
+        // The shutdown hook does auto-commit. We do NOT want auto-commit: if a transaction hasn't commit()ed, it's not safe to commit it.
+        cfg.automaticShutDown(false);
+        
+        // Performance config options:
+        cfg.callbacks(false); // We don't use callbacks yet. TODO: Investigate whether we might want to use them
+        cfg.classActivationDepthConfigurable(false);
+        
+        // Registration of indices (also performance)
+        
+        for(Class<? extends Persistent> clazz : PersistentClasses.CLASSES) {
+        	boolean classHasIndex = clazz.getAnnotation(Persistent.IndexedClass.class) != null;
+        	
+        	// TODO: We enable class indexes for all classes to make sure nothing breaks because it is the db4o default, check whether enabling
+        	// them only for the classes where we need them does not cause any harm.
+        	classHasIndex = true;
+        	
+        	if(logDEBUG) Logger.debug(Db4oDatabase.class, "Persistent class: " + clazz.getCanonicalName() + "; hasIndex==" + classHasIndex);
+        	
+        	// TODO: Make very sure that it has no negative side effects if we disable class indices for some classes
+        	// Maybe benchmark in comparison to a database which has class indices enabled for ALL classes.
+        	cfg.objectClass(clazz).indexed(classHasIndex);
+   
+        	// Check the class' fields for @IndexedField annotations
+        	for(Field field : clazz.getDeclaredFields()) {
+        		if(field.getAnnotation(Persistent.IndexedField.class) != null) {
+        			if(logDEBUG) Logger.debug(Db4oDatabase.class, "Registering indexed field " + clazz.getCanonicalName() + '.' + field.getName());
+        			cfg.objectClass(clazz).objectField(field.getName()).indexed(true);
+        		}
+        	}
+        	
+    		// Check whether the class itself has an @IndexedField annotation
+    		final Persistent.IndexedField annotation =  clazz.getAnnotation(Persistent.IndexedField.class);
+    		if(annotation != null) {
+        		for(String fieldName : annotation.names()) {
+        			if(logDEBUG) Logger.debug(Db4oDatabase.class, "Registering indexed field " + clazz.getCanonicalName() + '.' + fieldName);
+        			cfg.objectClass(clazz).objectField(fieldName).indexed(true);
+        		}
+    		}
+        }
+        
+        // TODO: We should check whether db4o inherits the indexed attribute to child classes, for example for this one:
+        // Unforunately, db4o does not provide any way to query the indexed() property of fields, you can only set it
+        // We might figure out whether inheritance works by writing a benchmark.
+        
+        return cfg;
 	}
 
 

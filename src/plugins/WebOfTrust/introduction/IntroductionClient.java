@@ -35,8 +35,7 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.TransferThread;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;

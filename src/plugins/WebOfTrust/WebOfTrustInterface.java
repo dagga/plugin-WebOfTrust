@@ -3,12 +3,10 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
-import java.util.List;
-
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation;
 import plugins.WebOfTrust.ui.fcp.FCPInterface;
-
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.pluginmanager.PluginRespirator;
 
@@ -51,16 +49,16 @@ public abstract class WebOfTrustInterface {
 		"USK@6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY,OSOT4OEeg4xyYnwcGECZUX6~lnmYrZsz05Km7G7bvOQ,AQACAAE/WebOfTrust/16903", // ArneBab
 	};
 	
-	abstract public List<Identity> getAllIdentities();
+	abstract public ObjectSet<Identity> getAllIdentities();
 	
-	abstract public List<Trust> getAllTrusts();
+	abstract public ObjectSet<Trust> getAllTrusts();
 	
-	abstract public List<Score> getAllScores();
+	abstract public ObjectSet<Score> getAllScores();
 	
 
 	abstract protected PluginRespirator getPluginRespirator();
 	
-	abstract protected ExtObjectContainer getDatabase();
+	abstract protected Database getDatabase();
 
 	abstract protected SubscriptionManager getSubscriptionManager();
 

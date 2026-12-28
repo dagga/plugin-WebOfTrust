@@ -366,6 +366,16 @@ public final class H2Database implements Database {
 		}
 	}
 
+	/** Does nothing for collections: They are read with the object to which they belong. */
+	@Override public synchronized void refresh(Object object) {
+		final StoredObject state = object instanceof Persistent ? getState((Persistent)object) : null;
+		if(state == null || !state.mStored)
+			return;
+
+		state.mActive = false;
+		readFields((Persistent)object, state);
+	}
+
 	private synchronized void readFields(Persistent object, StoredObject state) {
 		if(state.mActive || !state.mStored)
 			return;
@@ -500,6 +510,10 @@ public final class H2Database implements Database {
 
 	@Override public synchronized boolean isClosed() {
 		return mClosed;
+	}
+
+	@Override public boolean isDatabaseFailure(Throwable error) {
+		return error instanceof DatabaseException;
 	}
 
 	/**

@@ -24,8 +24,7 @@ import plugins.WebOfTrust.Score.ScoreID;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
-
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
 
 import freenet.support.Base64;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -400,7 +399,7 @@ public final class ScoreTest extends AbstractJUnit4BaseTest {
 		s.storeWithoutCommit();
 		
 		int objectID = identityHashCode(s);
-		long db4oID = wot.getDatabase().getObjectInfo(s).getInternalID();
+		long db4oID = wot.getDatabase().getID(s);
 		
 		String expected =
 			  "[Score: objectID: " + Integer.toHexString(objectID)
@@ -728,11 +727,11 @@ public final class ScoreTest extends AbstractJUnit4BaseTest {
 	}
 	
 	/** Tests {@link Score#activateFully()}. */
-	@Test public void testActivateFully() throws NotInTrustTreeException {
+	@Test public void testActivateFully() throws Exception {
 		// activateFully() is difficult to test:
 		// Intuitively we would use the following algorithm:
-		//    Check mWebOfTrust.getDatabase().isActive(score).
-		//    If yes, check isActive() for all member variables of Score.
+		//    Check whether the Score is active.
+		//    If yes, check the same for all member variables of Score.
 		//    If yes, check for members of members, and so on.
 		// Unfortunately, db4o has bugs such as HashMaps not being properly activated if you start
 		// activating them with a too low depth and then activate with a higher one afterwards.
@@ -788,7 +787,12 @@ public final class ScoreTest extends AbstractJUnit4BaseTest {
 		
 		Score score = mWebOfTrust.getScore(truster, truster);
 		score.activateFully();
-		assertTrue(mWebOfTrust.getDatabase().isActive(score));
+		// Read the fields directly: The getters would activate them.
+		for(String name : new String[] { "mID", "mTruster", "mTrustee", "mLastChangedDate" }) {
+			Field field = Score.class.getDeclaredField(name);
+			field.setAccessible(true);
+			assertNotNull(name, field.get(score));
+		}
 		assertEquals(expectedActivationDepth, score.getActivationDepth());
 	}
 
@@ -800,7 +804,7 @@ public final class ScoreTest extends AbstractJUnit4BaseTest {
 			throws NotInTrustTreeException, InterruptedException, UnknownIdentityException,
 			       MalformedURLException, InvalidParameterException {
 		
-		ExtObjectContainer db = mWebOfTrust.getDatabase();
+		Database db = mWebOfTrust.getDatabase();
 		
 		Score s = new Score(mWebOfTrust, truster, trustee, 100, 2, 16);
 		s.setVersionID(randomUUID()); // Remove when resolving fix request at Score.getVersionID()

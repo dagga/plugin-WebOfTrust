@@ -20,6 +20,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map.Entry;
 
 import plugins.WebOfTrust.Identity;
@@ -48,10 +49,9 @@ import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
@@ -277,7 +277,7 @@ public final class IdentityDownloaderSlow implements
 	 * our EditionHint queue and member variables without further locking. */
 	private final IdentityDownloaderController mLock;
 	
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 
 	/**
 	 * When we download an {@link Identity} the resulting {@link IdentityFile} is stored for
@@ -2333,8 +2333,8 @@ public final class IdentityDownloaderSlow implements
 		synchronized(mLock) {
 		// Check whether the download queue is sorted properly
 		
-		ObjectSet<EditionHint> queueSortedByDb4o = getQueue();
-		ArrayList<EditionHint> queueSortedWithReferenceImpl = new ArrayList<>(getAllEditionHints());
+		List<EditionHint> queueSortedByDatabase = getQueue().toList();
+		List<EditionHint> queueSortedWithReferenceImpl = getAllEditionHints().toList();
 		
 		sort(queueSortedWithReferenceImpl, new Comparator<EditionHint>() {
 			@Override public int compare(EditionHint h1, EditionHint h2) {
@@ -2343,13 +2343,10 @@ public final class IdentityDownloaderSlow implements
 		});
 		
 		// FIXME: This does fail in my test runs, debug the issue behind that!
-		if(!queueSortedWithReferenceImpl.equals(queueSortedByDb4o)) {
+		if(!queueSortedWithReferenceImpl.equals(queueSortedByDatabase)) {
 			Logger.error(this, "Sorting EditionHints by mPriority returns wrong order: ");
 			
-			// TODO: Performance: Don't re-query this from the database once the issue which caused
-			// this workaround is fixed: https://bugs.freenetproject.org/view.php?id=6646
-			queueSortedByDb4o = getQueue();
-			for(EditionHint h : queueSortedByDb4o)
+			for(EditionHint h : queueSortedByDatabase)
 				Logger.error(this, h.toString());
 		}
 		

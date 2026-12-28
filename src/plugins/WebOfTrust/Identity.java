@@ -1012,19 +1012,12 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	}
 	
 	private synchronized final void activateProperties() {
-		// We must not deactivate mProperties if it was already modified by a setter so we need this guard
+		// We must not refresh mProperties if it was already modified by a setter so we need this guard
 		if(mPropertiesActivated)
 			return;
 		
-		// TODO: As soon as the db4o bug with hashmaps is fixed, remove this workaround function & replace with:
-		// checkedActivate(1);
-		// checkedActivate(mProperties, 3);
 		checkedActivate(1);
-		
-		if(mDB.isStored(mProperties)) {
-			mDB.deactivate(mProperties);
-			checkedActivate(mProperties, 3);
-		}
+		mDB.refresh(mProperties);
 		
 		mPropertiesActivated = true;
 	}
@@ -1128,8 +1121,7 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	 */
 	protected final void setProperties(HashMap<String, String> newProperties) {
 		activateProperties();
-		if(mDB.isStored(mProperties)) // Prevent logging about deletion of non-stored object in clone()
-			checkedDelete(mProperties);
+		checkedDeleteCollection(mProperties);
 		mProperties = new HashMap<String, String>(newProperties.size() * 2);
 		
 		for (Entry<String, String> property : newProperties.entrySet()) {
@@ -1289,7 +1281,6 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 	protected void activateFully() {
 		// 4 is the maximal depth of all getter functions. You have to adjust this when introducing new member variables.
 		checkedActivate(4);
-		// Workaround for db4o bug
 		activateProperties();
 	}
 	
@@ -1328,8 +1319,8 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
 			// checkedStore(mLastChangedDate); /* Not stored because db4o considers it as a primitive and automatically stores it. */
 			// checkedStore(mNickname); /* Not stored because db4o considers it as a primitive and automatically stores it. */
 			// checkedStore(mDoesPublishTrustList); /* Not stored because db4o considers it as a primitive and automatically stores it. */
-			checkedStore(mProperties);
-			checkedStore(mContexts);
+			checkedStoreCollection(mProperties);
+			checkedStoreCollection(mContexts);
 			checkedStore();
 		}
 		catch(final RuntimeException e) {
@@ -1426,13 +1417,12 @@ public class Identity extends Persistent implements ReallyCloneable<Identity>, E
             /* String is a db4o primitive type, and thus automatically deleted. */
             // checkedDelete(mRequestURIString);
 
-			checkedDelete(mCurrentEditionFetchState); // TODO: Is this still necessary?
 			// checkedDelete(mLastFetchedDate); /* Not stored because db4o considers it as a primitive and automatically stores it. */
 			// checkedDelete(mLastChangedDate); /* Not stored because db4o considers it as a primitive and automatically stores it. */
 			// checkedDelete(mNickname); /* Not stored because db4o considers it as a primitive and automatically stores it. */
 			// checkedDelete(mDoesPublishTrustList); /* Not stored because db4o considers it as a primitive and automatically stores it. */
-			checkedDelete(mProperties);
-			checkedDelete(mContexts);
+			checkedDeleteCollection(mProperties);
+			checkedDeleteCollection(mContexts);
 			checkedDelete();
 		}
 		catch(RuntimeException e) {

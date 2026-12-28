@@ -14,8 +14,7 @@ import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Base64;

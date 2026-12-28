@@ -4,7 +4,6 @@
 package plugins.WebOfTrust.ui.web;
 
 import java.util.Date;
-import java.util.Iterator;
 import java.util.TreeMap;
 
 import plugins.WebOfTrust.Identity;
@@ -21,8 +20,7 @@ import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.clients.http.InfoboxNode;
 import freenet.clients.http.RedirectException;
@@ -267,7 +265,6 @@ public class KnownIdentitiesPage extends WebPageImpl {
 		
 		synchronized(mWebOfTrust) {
 		long currentTime = CurrentTimeUTC.getInMillis();
-		int indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
 		
 		// Re-query it instead of using mLoggedInOwnIdentity because mLoggedInOwnIdentity is a
 		// clone() and thus will not work with database queries on the WebOfTrust.
@@ -282,34 +279,14 @@ public class KnownIdentitiesPage extends WebPageImpl {
 		    return;
 		}
 		
-		ObjectSet<Identity> allIdentities
+		final ObjectSet<Identity> allIdentities
 		    = mWebOfTrust.getAllIdentitiesFilteredAndSorted(ownId, nickFilter, sortInstruction);
 		
-	    Iterator<Identity> identities;
-		try {
-		    identities = allIdentities.listIterator(indexOfFirstIdentity);
-		} catch(IndexOutOfBoundsException e) {
-		    // The user supplied a higher page index than there are pages. This can happen when the
-		    // user changes the search filters while not being on the first page.
-		    // We fall back to displaying the last page.
-		    // Notice: We intentionally do not prevent listIterator() from throwing by checking
-		    // the index for validity before calling listIterator(). This is because we would need
-		    // to call allIdentities.size() to check the index. This would force the database to
-		    // compute the full result set even though we only need the results up to the current
-		    // page if we are not on the last page.
-		    page = getPageCount(allIdentities.size()) - 1;
-		    indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
-		    
-		    // TODO: Performance: Don't re-query this from the database once the issue which caused
-		    // this workaround is fixed: https://bugs.freenetproject.org/view.php?id=6646
-		    allIdentities
-		    	= mWebOfTrust.getAllIdentitiesFilteredAndSorted(ownId, nickFilter, sortInstruction);
-		    
-		    identities = allIdentities.listIterator(indexOfFirstIdentity);
-		}
-		
-		for(int displayed = 0; displayed < IDENTITIES_PER_PAGE && identities.hasNext(); ++displayed) {
-			final Identity id = identities.next();
+		page = getExistingPage(page, allIdentities.size());
+		final int indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
+		final int end = Math.min(indexOfFirstIdentity + IDENTITIES_PER_PAGE, allIdentities.size());
+		for(int i = indexOfFirstIdentity; i < end; ++i) {
+			final Identity id = allIdentities.get(i);
 			
 			if(id == ownId) continue;
 
@@ -482,12 +459,25 @@ public class KnownIdentitiesPage extends WebPageImpl {
 	}
 	
 	/** @return Count of pages we would paginate into for the given total amount of identities. */
-    private static int getPageCount(final int identityCount) {
+    static int getPageCount(final int identityCount) {
        int result = identityCount / IDENTITIES_PER_PAGE;
        result    += ((identityCount % IDENTITIES_PER_PAGE > 0) ? 1 : 0);
        result     = (result == 0 ? 1 : result);
        return result;
     }
+
+	/**
+	 * The user can supply a higher page index than there are pages. This can happen when the user
+	 * changes the search filters while not being on the first page.
+	 *
+	 * @param page The index of a page, 0 is the first one.
+	 * @return The same index if it exists, otherwise the one of the last page. The page after a
+	 *     completely filled last one is accepted, too, it is empty. */
+	static int getExistingPage(final int page, final int identityCount) {
+		// long because the user can supply any int.
+		final long indexOfFirstIdentity = (long)page * IDENTITIES_PER_PAGE;
+		return indexOfFirstIdentity <= identityCount ? page : getPageCount(identityCount) - 1;
+	}
     
 	/**
 	 * Get a single entry in the link list to the pages of the known identities list.
