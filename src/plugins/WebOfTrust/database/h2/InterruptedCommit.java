@@ -11,6 +11,7 @@ import org.h2.Driver;
 import org.h2.engine.Database;
 import org.h2.engine.SessionLocal;
 import org.h2.jdbc.JdbcConnection;
+import org.h2.message.DbException;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
 import org.h2.mvstore.tx.Transaction;
@@ -81,9 +82,13 @@ final class InterruptedCommit {
 			if(result)
 				store.commit();
 			return result;
-		} catch(SQLException | RuntimeException e) {
+		} catch(SQLException e) {
 			connection.close();
 			throw e;
+		} catch(RuntimeException e) {
+			// Of the internal classes of H2, if it has closed the database meanwhile because of an error in another thread.
+			connection.close();
+			throw DbException.toSQLException(e);
 		}
 	}
 

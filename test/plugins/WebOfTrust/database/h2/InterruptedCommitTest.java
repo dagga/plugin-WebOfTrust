@@ -5,6 +5,7 @@ package plugins.WebOfTrust.database.h2;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -453,6 +454,23 @@ public final class InterruptedCommitTest {
 			}
 			assertEquals(isCommit ? mContentAfter : mContentBefore, recover(copy));
 		}
+	}
+
+	/** After a write error H2 closes the database. This can happen while another thread connects to
+	 *  read, which must get the same type of exception as if it had connected a moment later. */
+	@Test public void testDatabaseIsClosedWhileConnecting() throws Exception {
+		final File file = new File(mTempFolder.getRoot(), "closed.mv.db");
+		open(file).close();
+		final Driver driver = new Driver() {
+			@Override public Connection connect(String url, Properties login) throws SQLException {
+				final Connection result = super.connect(url, login);
+				InterruptedCommitTest.execute(result, "SHUTDOWN IMMEDIATELY");
+				return result;
+			}
+		};
+		assertThrows(SQLException.class,
+			() -> InterruptedCommit.connect(driver, getURL(file), getLogin()));
+		open(file).close();
 	}
 
 }
