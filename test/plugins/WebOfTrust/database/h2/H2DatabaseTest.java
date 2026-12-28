@@ -311,6 +311,28 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 		assertIDs("b", "c");
 	}
 
+	/** For example because the disk was removed. An empty database would seem to be the real one. */
+	@Test public void testMissingFileIsNotReplacedByAnEmptyOne() throws Exception {
+		storeIdentity("a");
+		mDatabase.commit();
+		crash();
+		final File moved = new File(mTempFolder.newFolder(), mFile.getName());
+		Files.move(mFile.toPath(), moved.toPath());
+		try {
+			mDatabase.openSnapshot();
+			fail();
+		} catch(DatabaseException e) { }
+		try {
+			mDatabase.rollback();
+			fail();
+		} catch(DatabaseException e) { }
+		assertEquals(0, mDirectory.list().length);
+
+		Files.move(moved.toPath(), mFile.toPath());
+		mDatabase.rollback();
+		assertIDs("a");
+	}
+
 	/** The write of a commit may have failed after it was complete, so it is not undone when the
 	 *  database is opened again. */
 	@Test public void testRollbackAfterACommitWhichWasWritten() throws Exception {
