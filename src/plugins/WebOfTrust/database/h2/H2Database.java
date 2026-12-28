@@ -102,6 +102,9 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	/** With this, the file is not much larger than its content while it is closed. This usually takes one or two seconds. */
 	private static final int MIN_USED_PERCENT_WHEN_CLOSED = 80;
 
+	/** More than possible, see {@link #closeConnection(int)}. */
+	private static final int ALWAYS_DEFRAGMENT = 101;
+
 	/** If the node was killed the file may be large, but opening it should not take longer than necessary. */
 	private static final int MIN_USED_PERCENT_WHEN_OPENED = 40;
 
@@ -451,16 +454,25 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		close(MIN_USED_PERCENT_WHEN_CLOSED);
 	}
 
-	/** @param minUsedPercent See {@link #closeConnection(int)}. */
-	synchronized void close(int minUsedPercent) {
+	/**
+	 * Like {@link #close()}, but always replaces the file by one without unused space. That can contain deleted objects otherwise.
+	 *
+	 * @return False if this failed, for example because the disk is full, or if the database was closed already. The content is not
+	 *     damaged then.
+	 */
+	public boolean closeAndDefragment() {
+		return close(ALWAYS_DEFRAGMENT);
+	}
+
+	private synchronized boolean close(int minUsedPercent) {
 		if(mClosed)
-			return;
+			return false;
 
 		mClosed = true;
 		mObjects.clear();
 		mSnapshots.close();
 		try {
-			closeConnection(minUsedPercent);
+			return closeConnection(minUsedPercent);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}
@@ -471,8 +483,11 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	 *
 	 * If less of the file is used, this copies the content to a new file, which then replaces it: If the node is killed meanwhile, the complete
 	 * old file is still there. Also see {@link SafeFilePath#moveTo(FilePath, boolean)}.
+	 *
+	 * @return False if this copying failed.
 	 */
-	private void closeConnection(int minUsedPercent) throws SQLException {
+	private boolean closeConnection(int minUsedPercent) throws SQLException {
+		boolean isSuccessful = true;
 		try {
 			mConnection.rollback(); // SHUTDOWN COMPACT would commit
 			if(mConnection.getFileCompactor().getUsedPercent() < minUsedPercent) {
@@ -483,8 +498,10 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			}
 		} catch(IOException | SQLException | RuntimeException e) {
 			Logger.error(this, "Making the file of the database smaller failed", e);
+			isSuccessful = false;
 		}
 		mConnection.close();
+		return isSuccessful;
 	}
 
 	/**

@@ -31,7 +31,7 @@ import freenet.support.codeshortification.IfNull;
 public final class Configuration extends Persistent {
 
 	/**
-	 * At startup, we defragment the db4o database after this interval has expired.
+	 * At startup, we defragment the database after this interval has expired.
 	 * TODO: Code quality: Make configurable.
 	 * 
 	 * ATTENTION: If it ever becomes possible to set this to "infinite", for example in a
@@ -64,7 +64,7 @@ public final class Configuration extends Persistent {
 	private int mDatabaseFormatVersion;
 
 	/**
-	 * The last time we defragmented the db4o database.
+	 * The last time we defragmented the database.
 	 * It's an expensive operation, and thus we only run it once per
 	 * {@link #DEFAULT_DEFRAG_INTERVAL}.
 	 */
@@ -238,6 +238,11 @@ public final class Configuration extends Persistent {
 		// checkedDelete(mLastDefragDate);
 		
 		mLastDefragDate = new Date(0);
+	}
+
+	/** @return True if {@link #DEFAULT_DEFRAG_INTERVAL} has expired, or after {@link #scheduleDefragmentationWithoutCommit()}. */
+	boolean isDefragmentationNeeded() {
+		return getLastDefragDate().getTime() + DEFAULT_DEFRAG_INTERVAL <= CurrentTimeUTC.getInMillis();
 	}
 
 	public void updateLastDefragDate() {

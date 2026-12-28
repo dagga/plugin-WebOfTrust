@@ -9,6 +9,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Date;
 import java.util.TreeSet;
 
 import org.junit.After;
@@ -94,6 +98,41 @@ public final class DatabaseMigrationAtStartupTest extends AbstractJUnit4BaseTest
 		assertTrue(mDb4oFile.delete());
 		close(open("h2", H2Database.class));
 		assertFiles("WebOfTrust.mv.db");
+	}
+
+	/** The deleted objects stay in the unused space of the file until it is defragmented. {@link WebOfTrust#deleteOwnIdentity(String)} shall
+	 *  cause that at the next start, see {@link Configuration#scheduleDefragmentationWithoutCommit()}. */
+	@Test public void testPrivateKeyOfDeletedIdentityIsRemovedFromFile() throws Exception {
+		final File file = DatabaseMigration.getFile(mDb4oFile);
+		WebOfTrust wot = open("h2", H2Database.class);
+		// So one deleted identity is not enough to make the file smaller anyway when it is closed.
+		for(int i = 0; i < 100; ++i)
+			wot.createOwnIdentity(getRandomInsertURI(), "other" + i, true, null);
+		final OwnIdentity identity = wot.createOwnIdentity(getRandomInsertURI(), "deleted", true, null);
+		final String id = identity.getID();
+		final String privateKey = identity.getInsertURI().toString().split("[@,]")[1];
+		close(wot);
+		assertTrue(contains(file, privateKey));
+
+		wot = open("h2", H2Database.class);
+		wot.deleteOwnIdentity(id);
+		assertEquals(new Date(0), wot.getConfig().getLastDefragDate());
+		final String content = close(wot);
+		wot = open("h2", H2Database.class);
+		assertFalse(contains(file, privateKey));
+		assertTrue(wot.getConfig().getLastDefragDate().after(new Date(0)));
+		assertEquals(content.replaceAll("mLastDefragDate.*", ""), close(wot).replaceAll("mLastDefragDate.*", ""));
+	}
+
+	/** @return True if the file contains a part of the key. H2 may have compressed the file, which splits the key. */
+	private static boolean contains(File file, String key) throws IOException {
+		final int partLength = 10;
+		final String content = new String(Files.readAllBytes(file.toPath()), StandardCharsets.ISO_8859_1);
+		for(int i = 0; i + partLength <= key.length(); ++i) {
+			if(content.contains(key.substring(i, i + partLength)))
+				return true;
+		}
+		return false;
 	}
 
 	/** For example by tools/wotutil. */

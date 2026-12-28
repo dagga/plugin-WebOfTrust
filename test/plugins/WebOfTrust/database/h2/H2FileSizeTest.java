@@ -9,6 +9,8 @@ import static plugins.WebOfTrust.database.h2.PersistentObjects.get;
 import static plugins.WebOfTrust.database.h2.PersistentObjects.set;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -117,6 +119,36 @@ public final class H2FileSizeTest extends AbstractJUnit4BaseTest {
 		for(Trust trust : query.<Trust>execute())
 			assertTrue(expected.remove(get(trust, "mID")));
 		assertEquals(0, expected.size());
+	}
+
+	/** The objects may contain private keys. */
+	@Test public void testDefragmentedFileDoesNotContainDeletedObjects() throws Exception {
+		final String id = "Deleted" + mRandom.nextLong();
+		set(mTrusts.get(0), "mID", id);
+		mDatabase.store(mTrusts.get(0));
+		mDatabase.commit();
+		mDatabase.close();
+		mDatabase = H2Database.open(mFile, PersistentObjects.CLASSES);
+		final Query query = mDatabase.query();
+		query.constrain(Trust.class);
+		query.descend("mID").constrain(id);
+		mDatabase.delete(query.<Trust>execute().next());
+		mDatabase.commit();
+		mDatabase.close();
+		assertTrue("This test needs a file from which it was not removed", contains(id));
+
+		mDatabase = H2Database.open(mFile, PersistentObjects.CLASSES);
+		assertTrue(mDatabase.closeAndDefragment());
+		assertTrue(mDatabase.isClosed());
+		assertFalse(contains(id));
+		mDatabase = H2Database.open(mFile, PersistentObjects.CLASSES);
+		final Query all = mDatabase.query();
+		all.constrain(Trust.class);
+		assertEquals(mTrusts.size() - 1, all.execute().size());
+	}
+
+	private boolean contains(String string) throws Exception {
+		return new String(Files.readAllBytes(mFile.toPath()), StandardCharsets.ISO_8859_1).contains(string);
 	}
 
 	/** Getting IDs for new objects made H2 write all changed pages, again and again. */

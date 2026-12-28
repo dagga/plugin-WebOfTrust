@@ -490,7 +490,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 */
 	private Database openH2Database(File db4oFile, boolean mayUpgrade) {
 		if(db4oFile.getName().endsWith(H2Database.FILE_EXTENSION)) // WOTUtil was started with the new file
-			return H2Database.open(db4oFile, PersistentClasses.CLASSES);
+			return openAndDefragmentH2Database(db4oFile);
 
 		final File file = DatabaseMigration.getFile(db4oFile);
 		if(DatabaseMigration.isCopyNeeded(db4oFile, file)) {
@@ -500,7 +500,37 @@ public final class WebOfTrust extends WebOfTrustInterface
 			if(!DatabaseMigration.copy(db4o, db4oFile, file).isSuccessful()) // Closes it, logs the error
 				return Db4oDatabaseFile.open(this, db4oFile, mayUpgrade);
 		}
-		return H2Database.open(file, PersistentClasses.CLASSES);
+		return openAndDefragmentH2Database(file);
+	}
+
+	/** Defragments it if {@link Configuration#isDefragmentationNeeded()}. */
+	private Database openAndDefragmentH2Database(File file) {
+		H2Database result = H2Database.open(file, PersistentClasses.CLASSES);
+		Configuration config = getConfig(result);
+		if(config == null || !config.isDefragmentationNeeded())
+			return result;
+
+		final boolean isSuccessful = result.closeAndDefragment();
+		result = H2Database.open(file, PersistentClasses.CLASSES);
+		if(isSuccessful) { // Otherwise try it again at the next start
+			config = getConfig(result);
+			config.updateLastDefragDate();
+			config.storeAndCommit();
+		}
+		return result;
+	}
+
+	/** @return Null if the database is new. */
+	private Configuration getConfig(Database database) {
+		final Query query = database.query();
+		query.constrain(Configuration.class);
+		final ObjectSet<Configuration> result = query.execute();
+		if(result.isEmpty())
+			return null;
+		final Configuration config = result.next();
+		config.initializeTransient(this, database);
+		config.checkedActivate(4); // For the HashMaps
+		return config;
 	}
 
 	/**
