@@ -1,0 +1,11 @@
+# O is deleted, the Scores are sorted here: 3
+Score O>O: value 2147483647, rank 0, capacity 100 -> none
+Score O>T: value 100, rank 1, capacity 40 -> none
+Identity O: OwnIdentity "O" edition 0 Fetched, trust list -> Identity "O" edition 0 Fetched, trust list
+
+# O is restored: 4
+Identity O: Identity "O" edition 0 Fetched, trust list -> OwnIdentity "O" edition 0 NotFetched, trust list
+Score O>O: none -> value 2147483647, rank 0, capacity 100
+Trust O>T: none -> 100 "" of edition 0
+Score O>T: none -> value 100, rank 1, capacity 40
+

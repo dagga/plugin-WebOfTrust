@@ -1,0 +1,14 @@
+# O is created, the Scores of the seed identities are sorted here: 12
+Identity O: none -> OwnIdentity "O" edition 0 Fetched, trust list
+Score O>O: none -> value 2147483647, rank 0, capacity 100
+Trust O>Seed1: none -> 100 "Automatically assigned trust to a seed identity." of edition 0
+Trust O>Seed2: none -> 100 "Automatically assigned trust to a seed identity." of edition 0
+Trust O>Seed3: none -> 100 "Automatically assigned trust to a seed identity." of edition 0
+Trust O>Seed4: none -> 100 "Automatically assigned trust to a seed identity." of edition 0
+Trust O>Seed5: none -> 100 "Automatically assigned trust to a seed identity." of edition 0
+Score O>Seed1: none -> value 100, rank 1, capacity 40
+Score O>Seed2: none -> value 100, rank 1, capacity 40
+Score O>Seed3: none -> value 100, rank 1, capacity 40
+Score O>Seed4: none -> value 100, rank 1, capacity 40
+Score O>Seed5: none -> value 100, rank 1, capacity 40
+

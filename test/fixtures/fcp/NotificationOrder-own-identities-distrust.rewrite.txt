@@ -1,0 +1,23 @@
+# H distrusts K, whom A trusts itself: 9
+Trust H>K: 100 "" of edition 1 -> -100 "" of edition 2
+Score B>K2: value 16, rank 3, capacity 6 -> none
+Score O>K1: value 16, rank 3, capacity 6 -> none
+Score O>K2: value 16, rank 3, capacity 6 -> none
+Score B>K1: value 16, rank 3, capacity 6 -> none
+Score B>K: value 40, rank 2, capacity 16 -> value -40, rank 2147483647, capacity 0
+Score O>K: value 40, rank 2, capacity 16 -> value -40, rank 2147483647, capacity 0
+Trust H>M: 100 "" of edition 1 -> 100 "" of edition 2
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, trust list
+
+# H removes its trust to M: 6
+Trust H>K: -100 "" of edition 2 -> -100 "" of edition 3
+Trust H>M: 100 "" of edition 2 -> none
+Score B>M: value 40, rank 2, capacity 16 -> none
+Score A>M: value 40, rank 2, capacity 16 -> none
+Score O>M: value 40, rank 2, capacity 16 -> none
+Identity H: Identity "Publisher" edition 2 Fetched, trust list -> Identity "Publisher" edition 3 Fetched, trust list
+
+# A distrusts H: 2
+Trust A>H: 100 "" of edition 0 -> -1 "" of edition 0
+Score A>H: value 100, rank 1, capacity 40 -> value -1, rank 2147483647, capacity 0
+
