@@ -1696,6 +1696,30 @@ public abstract class DatabaseContract {
 		assertEquals(map("key", "value"), getCollection(read, "mProperties"));
 	}
 
+	/** FCP replies contain the properties in the order of the HashMap. For entries in the same bucket, that is the order in which they were
+	 *  added, so the database must keep it. */
+	@Test public void testOrderOfMapIsKept() {
+		final String[][] keysInSameBucket = {
+			{ "IntroductionPuzzleCount", "Freetalk.Version" }, { "Freetalk.Version", "IntroductionPuzzleCount" },
+			{ "c3", "Sone.Name" }, { "Sone.Name", "c3" } };
+		final List<List<String>> expected = new ArrayList<List<String>>();
+		for(String[] keys : keysInSameBucket) {
+			final Identity identity = identity("identity" + expected.size());
+			final Map<String, String> properties = map(keys[0], "1", keys[1], "2");
+			assertEquals("Not in the same bucket", asList(keys), new ArrayList<String>(properties.keySet()));
+			set(identity, "mProperties", properties);
+			mDB.store(identity);
+			storeWithCollections(identity);
+			expected.add(asList(keys));
+		}
+
+		commitAndReopen();
+		for(int i = 0; i < expected.size(); ++i) {
+			final Map<?, ?> read = (Map<?, ?>)getCollection(byNickname("identity" + i), "mProperties");
+			assertEquals(expected.get(i), new ArrayList<Object>(read.keySet()));
+		}
+	}
+
 	@Test public void testChangedCollectionsAreStored() {
 		final Identity identity = identity("a");
 		identity.mContexts.clear();

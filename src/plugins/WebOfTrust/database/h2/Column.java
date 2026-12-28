@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.OwnIdentity;
@@ -360,7 +359,8 @@ abstract class Column {
 			if(value == null)
 				return null;
 			final List<String> result = new ArrayList<String>();
-			for(Map.Entry<?, ?> entry : new TreeMap<Object, Object>((Map<?, ?>)value).entrySet()) { // Sorted: Same map = same content
+			// In the order of the map: FCP replies contain it, and it depends on the order in which the entries are added again.
+			for(Map.Entry<?, ?> entry : ((Map<?, ?>)value).entrySet()) {
 				result.add((String)entry.getKey());
 				result.add(entry.getValue() != null ? entry.getValue().toString() : null);
 			}
