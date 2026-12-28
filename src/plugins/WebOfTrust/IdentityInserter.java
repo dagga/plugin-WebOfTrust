@@ -18,8 +18,7 @@ import plugins.WebOfTrust.network.input.IdentityDownloader;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.TransferThread;
-
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
 
 import freenet.client.FetchException;
 import freenet.client.FetchResult;
@@ -74,7 +73,7 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 	
 	private SubscriptionManager mSubscriptionManager;
 	
-	private ExtObjectContainer mDB;
+	private Database mDB;
 
 	/** Random number generator */
 	private Random mRandom;
@@ -229,7 +228,7 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 			InsertContext ictx = mClient.getInsertContext(true);
 			
 			ClientPutter pu = mClient.insert(
-			    ib, null, false, ictx, this, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
+			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
 			addInsert(pu);
 			tempB = null;
 			

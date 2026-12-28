@@ -516,18 +516,18 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		new IdentityXml("A2", true).trust(URI_B, 5, 100, "").importAs(mWoT, URI_A2, 1);
 		assertEquals(list("A->B@3", "A2->B@5"), queue());
 		synchronized(mWoT) {
-			assertEquals(5, mSlow.getHighestEditionHint(identity(URI_B)));
-			assertEquals(-1, mSlow.getHighestEditionHint(mA));
+			assertEquals(5, mSlow.getHighestEditionHint(getWebOfTrust(), identity(URI_B)));
+			assertEquals(-1, mSlow.getHighestEditionHint(getWebOfTrust(), mA));
 		}
 		
 		new IdentityXml("B", true).importAs(mWoT, URI_B, 4);
 		synchronized(mWoT) {
-			assertEquals(5, mSlow.getHighestEditionHint(identity(URI_B)));
+			assertEquals(5, mSlow.getHighestEditionHint(getWebOfTrust(), identity(URI_B)));
 		}
 		
 		new IdentityXml("B", true).importAs(mWoT, URI_B, 5);
 		synchronized(mWoT) {
-			assertEquals(-1, mSlow.getHighestEditionHint(identity(URI_B)));
+			assertEquals(-1, mSlow.getHighestEditionHint(getWebOfTrust(), identity(URI_B)));
 		}
 		assertNoErrorsLogged();
 	}

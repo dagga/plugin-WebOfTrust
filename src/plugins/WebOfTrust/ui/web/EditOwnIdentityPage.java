@@ -51,9 +51,11 @@ public class EditOwnIdentityPage extends WebPageImpl {
                     // OwnIdentity has been been resolved. If we didn't clone it, the database would
                     // apply the updates to it as it would be the same object as was updated by the
                     // above setPublish...()
-                    synchronized (mWebOfTrust) {
-                        mIdentity = mWebOfTrust.getOwnIdentityByID(mIdentity.getID()).clone();
-                    }
+                    mIdentity = mWebOfTrust.read(wot -> {
+                        synchronized(wot) {
+                            return wot.getOwnIdentityByID(mIdentity.getID()).clone();
+                        }
+                    });
 
 		            HTMLNode aBox = addContentBox(l10n().getString("EditOwnIdentityPage.SettingsSaved.Header"));
 		            aBox.addChild("p", l10n().getString("EditOwnIdentityPage.SettingsSaved.Text"));

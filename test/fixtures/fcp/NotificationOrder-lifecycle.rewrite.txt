@@ -1,0 +1,31 @@
+# O is created: 2
+Identity O: none -> OwnIdentity "O" edition 0 Fetched, trust list
+Score O>O: none -> value 2147483647, rank 0, capacity 100
+
+# O is deleted, the Scores are sorted here: 7
+Score O>O: value 2147483647, rank 0, capacity 100 -> none
+Score O>T1: value 50, rank 1, capacity 40 -> none
+Score O>T2: value 50, rank 1, capacity 40 -> none
+Score O>T3: value 50, rank 1, capacity 40 -> none
+Score O>T4: value 50, rank 1, capacity 40 -> none
+Score O>T5: value 50, rank 1, capacity 40 -> none
+Identity O: OwnIdentity "O" edition 0 Fetched, trust list -> Identity "O" edition 0 Fetched, trust list
+
+# O is restored: 12
+Identity O: Identity "O" edition 0 Fetched, trust list -> OwnIdentity "O" edition 0 NotFetched, trust list
+Score O>O: none -> value 2147483647, rank 0, capacity 100
+Trust O>T1: none -> 50 "" of edition 0
+Score O>T1: none -> value 50, rank 1, capacity 40
+Trust O>T2: none -> 50 "" of edition 0
+Score O>T2: none -> value 50, rank 1, capacity 40
+Trust O>T3: none -> 50 "" of edition 0
+Score O>T3: none -> value 50, rank 1, capacity 40
+Trust O>T4: none -> 50 "" of edition 0
+Score O>T4: none -> value 50, rank 1, capacity 40
+Trust O>T5: none -> 50 "" of edition 0
+Score O>T5: none -> value 50, rank 1, capacity 40
+
+# A is restored, which was not known: 2
+Identity A: none -> OwnIdentity edition 0 NotFetched, no trust list
+Score A>A: none -> value 2147483647, rank 0, capacity 100
+

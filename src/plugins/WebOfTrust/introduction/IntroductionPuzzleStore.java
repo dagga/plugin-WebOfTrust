@@ -8,17 +8,18 @@ import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.exceptions.DuplicatePuzzleException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.exceptions.UnknownPuzzleException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.RequestClient;
+import freenet.node.RequestClientBuilder;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Logger;
 import freenet.support.TimeUtil;
@@ -55,9 +56,9 @@ import freenet.support.TimeUtil;
  */
 public final class IntroductionPuzzleStore {
 
-	private final WebOfTrust mWoT;
+	private final WebOfTrustQueries mWoT;
 	
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 	
 	/** @see #getRequestClient() */
 	private final RequestClient mRequestClient;
@@ -72,22 +73,11 @@ public final class IntroductionPuzzleStore {
 	}
 	
 	
-	public IntroductionPuzzleStore(final WebOfTrust myWoT) {
+	public IntroductionPuzzleStore(final WebOfTrustQueries myWoT) {
 		mWoT = myWoT;
 		mDB = myWoT.getDatabase();
-		mRequestClient = new RequestClient() {
-			
-			@Override
-			public boolean persistent() {
-				return false;
-			}
-
-			@Override
-			public boolean realTimeFlag() {
-				return false;
-			}
-			
-		};
+		// Not an anonymous class, for the same reason as at WebOfTrust.runPlugin().
+		mRequestClient = new RequestClientBuilder().build();
 		
 		
 		verifyDatabaseIntegrity();
@@ -97,7 +87,7 @@ public final class IntroductionPuzzleStore {
 		// TODO: Implement.
 	}
 	
-	public WebOfTrust getWebOfTrust() {
+	public WebOfTrustQueries getWebOfTrust() {
 		return mWoT;
 	}
 

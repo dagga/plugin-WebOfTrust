@@ -1,0 +1,57 @@
+# H does not publish its trust list anymore: 25
+Trust H>T1: 50 "" of edition 1 -> none
+Score O>T1: value 20, rank 2, capacity 16 -> none
+Trust H>T2: 50 "" of edition 1 -> none
+Score O>T2: value 20, rank 2, capacity 16 -> none
+Trust H>T3: 50 "" of edition 1 -> none
+Score O>T3: value 20, rank 2, capacity 16 -> none
+Trust H>T4: 50 "" of edition 1 -> none
+Score O>T4: value 20, rank 2, capacity 16 -> none
+Trust H>T5: 50 "" of edition 1 -> none
+Score O>T5: value 20, rank 2, capacity 16 -> none
+Trust H>T6: 50 "" of edition 1 -> none
+Score O>T6: value 20, rank 2, capacity 16 -> none
+Trust H>T7: 50 "" of edition 1 -> none
+Score O>T7: value 20, rank 2, capacity 16 -> none
+Trust H>T8: 50 "" of edition 1 -> none
+Score O>T8: value 20, rank 2, capacity 16 -> none
+Trust H>T9: 50 "" of edition 1 -> none
+Score O>T9: value 20, rank 2, capacity 16 -> none
+Trust H>T10: 50 "" of edition 1 -> none
+Score O>T10: value 20, rank 2, capacity 16 -> none
+Trust H>T11: 50 "" of edition 1 -> none
+Score O>T11: value 20, rank 2, capacity 16 -> none
+Trust H>T12: 50 "" of edition 1 -> none
+Score O>T12: value 20, rank 2, capacity 16 -> none
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, no trust list
+
+# The next edition without trust list: 1
+Identity H: Identity "Publisher" edition 2 Fetched, no trust list -> Identity "Publisher" edition 3 Fetched, no trust list
+
+# H publishes the same trust list again: 25
+Trust H>T1: none -> 50 "" of edition 4
+Score O>T1: none -> value 20, rank 2, capacity 16
+Trust H>T2: none -> 50 "" of edition 4
+Score O>T2: none -> value 20, rank 2, capacity 16
+Trust H>T3: none -> 50 "" of edition 4
+Score O>T3: none -> value 20, rank 2, capacity 16
+Trust H>T4: none -> 50 "" of edition 4
+Score O>T4: none -> value 20, rank 2, capacity 16
+Trust H>T5: none -> 50 "" of edition 4
+Score O>T5: none -> value 20, rank 2, capacity 16
+Trust H>T6: none -> 50 "" of edition 4
+Score O>T6: none -> value 20, rank 2, capacity 16
+Trust H>T7: none -> 50 "" of edition 4
+Score O>T7: none -> value 20, rank 2, capacity 16
+Trust H>T8: none -> 50 "" of edition 4
+Score O>T8: none -> value 20, rank 2, capacity 16
+Trust H>T9: none -> 50 "" of edition 4
+Score O>T9: none -> value 20, rank 2, capacity 16
+Trust H>T10: none -> 50 "" of edition 4
+Score O>T10: none -> value 20, rank 2, capacity 16
+Trust H>T11: none -> 50 "" of edition 4
+Score O>T11: none -> value 20, rank 2, capacity 16
+Trust H>T12: none -> 50 "" of edition 4
+Score O>T12: none -> value 20, rank 2, capacity 16
+Identity H: Identity "Publisher" edition 3 Fetched, no trust list -> Identity "Publisher" edition 4 Fetched, trust list
+

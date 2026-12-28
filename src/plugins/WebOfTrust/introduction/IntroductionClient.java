@@ -25,6 +25,7 @@ import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
@@ -35,8 +36,7 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.TransferThread;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
@@ -255,15 +255,33 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 	        final String ownIdentityID, final PuzzleType puzzleType, final int count)
 	            throws UnknownIdentityException {
 	    
+		final List<IntroductionPuzzle> result
+			= mWoT.read(wot -> getPuzzles(wot, ownIdentityID, puzzleType, count));
+		
+        // TODO: Performance: iterate() not only deals with downloading more puzzles but
+        // also with inserts, deleting expired puzzles, etc. Instead we should have an
+        // event-driven loop for each and only trigger the one for downloading
+        // new puzzles here.
+		nextIteration();
+		
+		return result;
+	}
+
+	/** Does not wait for a running import, see {@link WebOfTrust#read}. */
+	private static List<IntroductionPuzzle> getPuzzles(final WebOfTrustQueries wot,
+			final String ownIdentityID, final PuzzleType puzzleType, final int count)
+				throws UnknownIdentityException {
+		
+		final IntroductionPuzzleStore puzzleStore = wot.getIntroductionPuzzleStore();
 		final ArrayList<IntroductionPuzzle> result = new ArrayList<IntroductionPuzzle>(count + 1);
 		
 		/* Deadlocks could occur without the lock on WoT because the loop calls functions which lock the WoT - if something else started to
 		 * execute (while we have already locked the puzzle store) which locks the WoT and waits for the puzzle store to become available
 		 * until it releases the WoT. */
-		synchronized(mWoT) {
-		synchronized(mPuzzleStore) {
-		    final OwnIdentity user = mWoT.getOwnIdentityByID(ownIdentityID);
-			final ObjectSet<IntroductionPuzzle> puzzles = mPuzzleStore.getUnsolvedPuzzles(puzzleType);
+		synchronized(wot) {
+		synchronized(puzzleStore) {
+		    final OwnIdentity user = wot.getOwnIdentityByID(ownIdentityID);
+			final ObjectSet<IntroductionPuzzle> puzzles = puzzleStore.getUnsolvedPuzzles(puzzleType);
 			final IdentifierHashSet<Identity> resultHasPuzzleFrom
 			    = new IdentifierHashSet<Identity>(count * 2 /* It will grow at 75% load -> Make it larger */);
 
@@ -271,11 +289,11 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 				try {
 					/* TODO: Maybe also check whether the user has already solved puzzles of the identity which inserted this one */ 
 					if(!resultHasPuzzleFrom.contains(puzzle.getInserter())) { 
-						final int score = mWoT.getScore(user, puzzle.getInserter()).getScore();
+						final int score = wot.getScore(user, puzzle.getInserter()).getScore();
 						
 						if(score >= MINIMUM_SCORE_FOR_PUZZLE_DOWNLOAD) {
 							try {
-								mWoT.getTrust(puzzle.getInserter(), user);
+								wot.getTrust(puzzle.getInserter(), user);
 								/* We are already on this identity's trust list so there is no use in solving another puzzle from it */
 							}
 							catch(NotTrustedException e) {
@@ -293,12 +311,6 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 			}
 		}
 		}
-		
-        // TODO: Performance: iterate() not only deals with downloading more puzzles but
-        // also with inserts, deleting expired puzzles, etc. Instead we should have an
-        // event-driven loop for each and only trigger the one for downloading
-        // new puzzles here.
-		nextIteration();
 		
 		return result;
 	}
@@ -503,7 +515,7 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 			final InsertContext ictx = mClient.getInsertContext(true);
 			
 			final ClientPutter pu = mClient.insert(
-			    ib, null, false, ictx, this, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
+			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
 			addInsert(pu); // Takes care of mBeingInsertedPuzleSolutions for us.
 			tempB = null;
 			
@@ -598,7 +610,7 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 		// is subscribed.
 		final short fetchPriority = puzzleStoreIsTooEmpty() ? RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS : RequestStarter.UPDATE_PRIORITY_CLASS;
 		final ClientGetter g = mClient.fetch(uri, XMLTransformer.MAX_INTRODUCTIONPUZZLE_BYTE_SIZE,
-				this, fetchContext, fetchPriority);
+				mCallback, fetchContext, fetchPriority);
 		addFetch(g);
 		
 		// Not necessary because it's not a HashSet but a fixed-length queue so the identity will get removed sometime anyway.

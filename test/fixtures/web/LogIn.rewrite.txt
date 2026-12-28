@@ -1,0 +1,94 @@
+## Two own identities
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Welcome to Web of Trust
+</div>
+<div class="infobox-content">
+<p>Web of Trust is a decentralized system for creation of so-called &quot;identities&quot;. Identities are like accounts for Freenet services which use Web of Trust. However, unlike regular Internet accounts, WoT is based on Freenet to ensure that your identities are
+<strong>anonymous</strong>.</p>
+<p>WoT allows rating other user&#39;s identities for spam filtering. Identities publish lists of other known identities. There they assign ratings of trustworthiness. Identities with low ratings are ignored by WoT and the programs built upon it. Negative ratings shall be assigned for sending spam - but
+<strong>not due to differences of opinions!</strong></p>
+<p>If you create multiple identities, they will appear towards the public as if they were different persons. But watch out to not post anything which links your identities with each other.
+<strong>Also, an attacker may be able to associate identities if they&#39;re always online at the same time. This is especially the case if your Freenet is not constantly online.</strong> This is because while your Freenet is not running, WoT cannot update any of your identities, which gives them shared behavior.</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Log in
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="LogIn" action="/WebOfTrust/LogIn" id="LogIn" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<select name="OwnIdentityID">
+<option value="sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg</option>
+<option value="uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">Alice@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg</option></select>
+<input name="redirect-target" type="hidden" value="/WebOfTrust" />
+<input type="submit" value="Log in" />
+<p>Please ensure your browser accepts cookies. They are necessary to log in, and expire after one hour.</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Switch to a new identity
+</div>
+<div class="infobox-content">
+<a href="/WebOfTrust/CreateOwnIdentity?redirect-target=/WebOfTrust">You can create a new identity here</a>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## With a target
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Welcome to Web of Trust
+</div>
+<div class="infobox-content">
+<p>Web of Trust is a decentralized system for creation of so-called &quot;identities&quot;. Identities are like accounts for Freenet services which use Web of Trust. However, unlike regular Internet accounts, WoT is based on Freenet to ensure that your identities are
+<strong>anonymous</strong>.</p>
+<p>WoT allows rating other user&#39;s identities for spam filtering. Identities publish lists of other known identities. There they assign ratings of trustworthiness. Identities with low ratings are ignored by WoT and the programs built upon it. Negative ratings shall be assigned for sending spam - but
+<strong>not due to differences of opinions!</strong></p>
+<p>If you create multiple identities, they will appear towards the public as if they were different persons. But watch out to not post anything which links your identities with each other.
+<strong>Also, an attacker may be able to associate identities if they&#39;re always online at the same time. This is especially the case if your Freenet is not constantly online.</strong> This is because while your Freenet is not running, WoT cannot update any of your identities, which gives them shared behavior.</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Log in
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="LogIn" action="/WebOfTrust/LogIn" id="LogIn" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<select name="OwnIdentityID">
+<option value="sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg</option>
+<option value="uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">Alice@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg</option></select>
+<input name="redirect-target" type="hidden" value="/Sone/" />
+<input type="submit" value="Log in" />
+<p>Please ensure your browser accepts cookies. They are necessary to log in, and expire after one hour.</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Switch to a new identity
+</div>
+<div class="infobox-content">
+<a href="/WebOfTrust/CreateOwnIdentity?redirect-target=/Sone/">You can create a new identity here</a>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Unknown identity
+302 Found
+Location: /WebOfTrust/LogIn
+## Log in
+302 Found
+Location: /Sone/?a=b

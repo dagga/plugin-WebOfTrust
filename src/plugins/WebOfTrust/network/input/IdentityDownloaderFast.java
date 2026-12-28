@@ -35,16 +35,15 @@ import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
+import plugins.WebOfTrust.util.DetachableClientCallback;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.Db4oException;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchResult;
@@ -202,7 +201,7 @@ public final class IdentityDownloaderFast implements
 	 * mLock. */
 	private final IdentityDownloaderController mLock;
 
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 
 	/**
 	 * When we download an {@link Identity} the resulting {@link IdentityFile} is stored for
@@ -242,6 +241,9 @@ public final class IdentityDownloaderFast implements
 	 * 
 	 * Concurrent read/write access to the HashMap is guarded by {@link #mLock}. */
 	private final HashMap<String, USKRetriever> mDownloads = new HashMap<>();
+
+	/** Is given to fred instead of this for all {@link #mDownloads}. */
+	private final DetachableClientCallback mCallback = new DetachableClientCallback(this);
 
 	/**
 	 * See {@link IdentityDownloaderFastStatistics#mDownloadedEditions}.
@@ -531,6 +533,7 @@ public final class IdentityDownloaderFast implements
 		} finally {
 			mOnFoundLock.writeLock().unlock();
 		}
+		mCallback.detach();
 		
 		Logger.normal(this, "stop() finished.");
 	}
@@ -1181,7 +1184,7 @@ public final class IdentityDownloaderFast implements
 							
 							// We shouldn't want to reach the point of committing the transaction
 							// if the database told us it had a problem, that may corrupt it.
-							if(e instanceof Db4oException)
+							if(mDB.isDatabaseFailure(e))
 								throw e;
 						}
 						
@@ -1199,7 +1202,7 @@ public final class IdentityDownloaderFast implements
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
-							if(e instanceof Db4oException)
+							if(mDB.isDatabaseFailure(e))
 								throw e;
 						}
 						
@@ -1341,7 +1344,7 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "startDownload(): Downloading by USK subscription: " + i
 		                  + "; Using URI: " + usk);
 
-		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, this));
+		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, mCallback));
 
 		existingDownload = mDownloads.put(i.getID(), download);
 		assert(existingDownload == null);

@@ -52,6 +52,9 @@ public abstract class TransferThread implements
      * execution state. See {@link #start()} and {@link #terminate()}. */
     private final DelayedBackgroundJob mJob;
 	
+	/** Must be given to the node instead of this for all fetches and inserts. */
+	protected final DetachableClientCallback mCallback = new DetachableClientCallback(this);
+
 	private final Collection<ClientGetter> mFetches = createFetchStorage();
 	private final Collection<BaseClientPutter> mInserts = createInsertStorage();
 	
@@ -230,6 +233,7 @@ public abstract class TransferThread implements
 		catch(RuntimeException e) {
 			Logger.error(this, "Aborting all transfers failed", e);
 		}
+		mCallback.detach();
 		Logger.debug(this, "Terminated.");
 	}
 	

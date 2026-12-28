@@ -543,6 +543,7 @@ public abstract class AbstractMultiNodeTest
             /* node.exit("JUnit tearDown()"); */
             
             WebOfTrust wot = getWebOfTrust(node);
+            assertSnapshotsAreClosed(wot);
             File database = wot.getDatabaseFile();
             node.getPluginManager().killPlugin(wot, Long.MAX_VALUE);
             

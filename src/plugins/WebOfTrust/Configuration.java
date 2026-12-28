@@ -31,7 +31,7 @@ import freenet.support.codeshortification.IfNull;
 public final class Configuration extends Persistent {
 
 	/**
-	 * At startup, we defragment the db4o database after this interval has expired.
+	 * At startup, we defragment the database after this interval has expired.
 	 * TODO: Code quality: Make configurable.
 	 * 
 	 * ATTENTION: If it ever becomes possible to set this to "infinite", for example in a
@@ -64,7 +64,7 @@ public final class Configuration extends Persistent {
 	private int mDatabaseFormatVersion;
 
 	/**
-	 * The last time we defragmented the db4o database.
+	 * The last time we defragmented the database.
 	 * It's an expensive operation, and thus we only run it once per
 	 * {@link #DEFAULT_DEFRAG_INTERVAL}.
 	 */
@@ -130,51 +130,28 @@ public final class Configuration extends Persistent {
 	protected void activateFully() {
 		// 4 is the maximal depth of all getter functions. You have to adjust this when introducing new member variables.
 		checkedActivate(4);
-		// Workaround for db4o bug
 		activateStringParams();
 		activateIntParams();
 	}
 	
-	/**
-	 * Workaround function for db4o HashMap activation bug
-	 * 
-	 * TODO: As soon as the db4o bug is fixed, remove this workaround function & replace with:
-	 * checkedActivate(1);
-	 * checkedActivate(mStringParams, 3);
-	 */
 	private synchronized final void activateStringParams() {
-		// We must not deactivate the HashMaps if they were already modified by a setter so we need this guard
+		// We must not refresh the HashMaps if they were already modified by a setter so we need this guard
 		if(mStringParamsActivated)
 			return;
 
 		checkedActivate(1);
-		
-		if(mDB.isStored(mStringParams)) {
-			mDB.deactivate(mStringParams);
-			checkedActivate(mStringParams, 3);
-		}
+		mDB.refresh(mStringParams);
 		
 		mStringParamsActivated = true;
 	}
 
-	/**
-	 * Workaround function for db4o HashMap activation bug
-	 * 
-	 * TODO: As soon as the db4o bug is fixed, remove this workaround function & replace with:
-	 * checkedActivate(1);
-	 * checkedActivate(mIntParams, 3);
-	 */
 	private synchronized final void activateIntParams() {
-		// We must not deactivate the HashMaps if they were already modified by a setter so we need this guard
+		// We must not refresh the HashMaps if they were already modified by a setter so we need this guard
 		if(mIntParamsActivated)
 			return;
 
 		checkedActivate(1);
-		
-		if(mDB.isStored(mIntParams)) {
-			mDB.deactivate(mIntParams);
-			checkedActivate(mIntParams, 3);
-		}
+		mDB.refresh(mIntParams);
 		
 		mIntParamsActivated = true;
 	}
@@ -208,8 +185,8 @@ public final class Configuration extends Persistent {
 	@Override protected void storeWithoutCommit() {
 		activateFully();
 		
-		checkedStore(mStringParams);
-		checkedStore(mIntParams);
+		checkedStoreCollection(mStringParams);
+		checkedStoreCollection(mIntParams);
 		
 		checkedStore(this);
 	}
@@ -222,8 +199,8 @@ public final class Configuration extends Persistent {
 	protected void deleteWithoutCommit() {
 		try {
 			activateFully();
-			checkedDelete(mStringParams);
-			checkedDelete(mIntParams);
+			checkedDeleteCollection(mStringParams);
+			checkedDeleteCollection(mIntParams);
 			checkedDelete();
 		}
 		catch(RuntimeException e) {
@@ -261,6 +238,11 @@ public final class Configuration extends Persistent {
 		// checkedDelete(mLastDefragDate);
 		
 		mLastDefragDate = new Date(0);
+	}
+
+	/** @return True if {@link #DEFAULT_DEFRAG_INTERVAL} has expired, or after {@link #scheduleDefragmentationWithoutCommit()}. */
+	boolean isDefragmentationNeeded() {
+		return getLastDefragDate().getTime() + DEFAULT_DEFRAG_INTERVAL <= CurrentTimeUTC.getInMillis();
 	}
 
 	public void updateLastDefragDate() {

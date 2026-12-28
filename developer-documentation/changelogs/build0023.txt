@@ -1,0 +1,94 @@
+Web of Trust Version 0.5.2 build0023
+------------------------------------------------------------------------
+
+DRAFT
+
+SUMMARY
+
+WoT now stores its data with the H2 database instead of db4o. db4o has
+not been maintained for many years.
+
+For the clients of WoT (Freetalk, Sone, Freemail, ...) nothing changes:
+The FCP replies, the Scores and the notifications are the same as with
+build0022.
+
+BEFORE YOU UPGRADE
+
+- Java 11 or later is needed. build0022 still worked with Java 8.
+- Free disk space: about twice the size of "WebOfTrust.db4o" in the
+  directory "WebOfTrust" of your node, plus 32 MiB. If there is less, WoT
+  continues to use db4o and tries again at the next start.
+- Like always, make a backup of the directory "WebOfTrust". It contains
+  the private keys of your identities, so do not give it to anyone.
+
+WHAT HAPPENS AT THE FIRST START
+
+- WoT copies "WebOfTrust.db4o" to the new file "WebOfTrust.mv.db", and
+  compares all objects of both. This took 27 seconds for a database with
+  21 000 identities and 367 000 trusts, with 512 MB of memory for Java.
+- "WebOfTrust.db4o" is not changed or deleted. It is your backup, and it
+  is not used anymore. When you are sure that you do not want to go back
+  you may move it away. It still contains the private keys of all
+  identities which you had then, also of those which you delete later.
+- Restart your node after the upgrade: build0022 stays in memory after it
+  was unloaded, see below. Clients which are still connected to it get
+  errors such as "zip file closed" until they are reloaded.
+- If copying fails, nothing is lost: WoT continues with db4o, and tries
+  again at the next start. The reason is in the log file of the node.
+- If your database is still the one of build0021, it is first upgraded
+  like build0022 did, and copied at the next start.
+
+GOING BACK TO BUILD0022
+
+Unload WoT and load the JAR of build0022. It uses "WebOfTrust.db4o"
+again, which has the state from before the upgrade: Everything which
+happened since then is not in it, for example trust values which you
+have assigned and identities which you have created. So make a backup of
+"WebOfTrust.mv.db" first.
+
+If you then load build0023 again, it notices that build0022 has changed
+"WebOfTrust.db4o" and copies it again. The previous "WebOfTrust.mv.db"
+is kept as "WebOfTrust.mv.db.replaced".
+
+CHANGELOG
+
+- Issue #45: Use the H2 database instead of db4o. For the database
+  mentioned above the file is 119 MB instead of 173 MB after the copy.
+
+- Issue #45: Everything which was committed is still there after the
+  node was killed, after a power failure or with a full disk. This was
+  tested by causing these failures several thousand times.
+
+- Issue #45, #40: Requests of clients which only read, such as
+  GetIdentity, and most pages of the web interface do not wait anymore
+  until a downloaded trust list is imported. They show the state from
+  before the import then. With 21 000 identities, GetIdentity took 0.1 ms
+  during imports instead of 78 ms, and at most 9 ms instead of 2.9 s.
+  GetIdentitiesByScore takes longer: 0.44 s instead of 0.3 s.
+  The Statistics page still waits.
+
+- Issue #46: H2 can lose a part of a large transaction if the node is
+  killed while it is committed. WoT notices this when it opens the
+  database, and undoes the whole transaction.
+
+- The database file keeps the permissions of the old one.
+
+- After an own identity was deleted, the next start removes what is left
+  of it from the unused space of the file, like with db4o.
+
+- WoT can be removed from the memory after it was unloaded. Clients such
+  as HyphaGames only notice then that they must connect to the new
+  version. Previously the homepage of the web interface stayed registered
+  at the node, and requests which had finished also referred to WoT.
+
+- tools/wotutil works with the file "WebOfTrust.mv.db".
+
+FOR DEVELOPERS
+
+- WoT accesses its database by the interface
+  plugins.WebOfTrust.database.Database. H2 is in the package
+  "database.h2", db4o is only used to copy the old database.
+- "./gradlew test -PtestDatabase=db4o" runs the unit tests with db4o.
+- tools/database-crash-tests/ contains the tests with killed processes,
+  power failures and full disks. They must be repeated before H2 is
+  updated.

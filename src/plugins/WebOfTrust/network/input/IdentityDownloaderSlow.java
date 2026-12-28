@@ -20,6 +20,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map.Entry;
 
 import plugins.WebOfTrust.Identity;
@@ -38,20 +39,21 @@ import plugins.WebOfTrust.SubscriptionManager;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownEditionHintException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.ui.web.StatisticsPage;
+import plugins.WebOfTrust.util.DetachableClientCallback;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;
@@ -277,7 +279,7 @@ public final class IdentityDownloaderSlow implements
 	 * our EditionHint queue and member variables without further locking. */
 	private final IdentityDownloaderController mLock;
 	
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 
 	/**
 	 * When we download an {@link Identity} the resulting {@link IdentityFile} is stored for
@@ -310,6 +312,9 @@ public final class IdentityDownloaderSlow implements
 		= MockDelayedBackgroundJob.DEFAULT;
 
 	private final HashMap<FreenetURI, ClientGetter> mDownloads;
+
+	/** Is given to fred instead of this for all {@link #mDownloads}. */
+	private final DetachableClientCallback mCallback = new DetachableClientCallback(this);
 
 	/**
 	 * Downloads which fred has finished by calling {@link #onSuccess(FetchResult, ClientGetter)}
@@ -604,6 +609,7 @@ public final class IdentityDownloaderSlow implements
 			}
 		}
 		
+		mCallback.detach();
 		Logger.normal(this, "stop() finished.");
 	}
 
@@ -1056,7 +1062,7 @@ public final class IdentityDownloaderSlow implements
 		ClientGetter getter = mHighLevelSimpleClient.fetch(
 			fetchURI,
 			fetchContext.maxOutputLength,
-			this,
+			mCallback,
 			fetchContext,
 			fetchPriority);
 		
@@ -2263,10 +2269,16 @@ public final class IdentityDownloaderSlow implements
 
 	/** You must synchronize upon {@link #mWoT} and {@link #mLock} when using this! */
 	private ObjectSet<EditionHint> getEditionHintsByTargetIdentity(Identity identity) {
-		Query q = mDB.query();
+		return getEditionHintsByTargetIdentity(mWoT, identity);
+	}
+
+	private static ObjectSet<EditionHint> getEditionHintsByTargetIdentity(WebOfTrustQueries wot,
+			Identity identity) {
+		
+		Query q = wot.getDatabase().query();
 		q.constrain(EditionHint.class);
 		q.descend("mTargetIdentity").constrain(identity).identity();
-		return new InitializingObjectSet<>(mWoT, q);
+		return new InitializingObjectSet<>(wot, q);
 	}
 
 	/**
@@ -2279,15 +2291,16 @@ public final class IdentityDownloaderSlow implements
 	 * {@link Identity#getLatestEditionHint()}, which is not updated by trust list imports
 	 * anymore.
 	 * 
-	 * You must synchronize upon {@link #mWoT} when using this. */
-	public long getHighestEditionHint(Identity identity) {
-		synchronized(mLock) {
-			long result = -1;
-			// Uses the index on EditionHint.mTargetIdentity. There is one hint per truster at most.
-			for(EditionHint h : getEditionHintsByTargetIdentity(identity))
-				result = Math.max(result, h.getEdition());
-			return result;
-		}
+	 * You must synchronize upon the given WebOfTrustQueries when using this. That suffices: All
+	 * code which changes hints also holds the lock of {@link #mWoT}, not only {@link #mLock}.
+	 * 
+	 * @param wot Where the Identity was queried from, see {@link WebOfTrust#read}. */
+	public long getHighestEditionHint(WebOfTrustQueries wot, Identity identity) {
+		long result = -1;
+		// Uses the index on EditionHint.mTargetIdentity. There is one hint per truster at most.
+		for(EditionHint h : getEditionHintsByTargetIdentity(wot, identity))
+			result = Math.max(result, h.getEdition());
+		return result;
 	}
 
 	/** You must synchronize upon {@link #mWoT} and {@link #mLock} when using this! */
@@ -2333,8 +2346,8 @@ public final class IdentityDownloaderSlow implements
 		synchronized(mLock) {
 		// Check whether the download queue is sorted properly
 		
-		ObjectSet<EditionHint> queueSortedByDb4o = getQueue();
-		ArrayList<EditionHint> queueSortedWithReferenceImpl = new ArrayList<>(getAllEditionHints());
+		List<EditionHint> queueSortedByDatabase = getQueue().toList();
+		List<EditionHint> queueSortedWithReferenceImpl = getAllEditionHints().toList();
 		
 		sort(queueSortedWithReferenceImpl, new Comparator<EditionHint>() {
 			@Override public int compare(EditionHint h1, EditionHint h2) {
@@ -2343,13 +2356,10 @@ public final class IdentityDownloaderSlow implements
 		});
 		
 		// FIXME: This does fail in my test runs, debug the issue behind that!
-		if(!queueSortedWithReferenceImpl.equals(queueSortedByDb4o)) {
+		if(!queueSortedWithReferenceImpl.equals(queueSortedByDatabase)) {
 			Logger.error(this, "Sorting EditionHints by mPriority returns wrong order: ");
 			
-			// TODO: Performance: Don't re-query this from the database once the issue which caused
-			// this workaround is fixed: https://bugs.freenetproject.org/view.php?id=6646
-			queueSortedByDb4o = getQueue();
-			for(EditionHint h : queueSortedByDb4o)
+			for(EditionHint h : queueSortedByDatabase)
 				Logger.error(this, h.toString());
 		}
 		

@@ -24,9 +24,8 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzleFactory;
 import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
 import plugins.WebOfTrust.introduction.OwnIntroductionPuzzle;
 import plugins.WebOfTrust.introduction.captcha.CaptchaFactory1;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -382,7 +381,7 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * Test whether the same scores are calculated if trust lists are fetched in different order.
 	 */
 	public void testStability() throws Exception {
-		ExtObjectContainer db = mWoT.getDatabase();
+		Database db = mWoT.getDatabase();
 			
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner
 		Identity s = new Identity(mWoT, requestUriS, "S", true); s.storeAndCommit(); // Seed identity
@@ -473,7 +472,7 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 */
 	public void testRemoveTrust2() throws Exception {
 		//same setup routine as testStability
-		ExtObjectContainer db = mWoT.getDatabase();
+		Database db = mWoT.getDatabase();
 			
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner
 		Identity s = new Identity(mWoT, requestUriS, "S", true); s.storeAndCommit(); // Seed identity
@@ -720,7 +719,7 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 * Test whether the algorithm is stable.
 	 */
 	public void testStability2() throws Exception {
-		ExtObjectContainer db = mWoT.getDatabase();
+		Database db = mWoT.getDatabase();
 		
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner
 		Identity s = new Identity(mWoT, requestUriS, "S", true); s.storeAndCommit(); // Seed identity
@@ -777,7 +776,7 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	 */
 	public void testMalicious2() throws Exception {
 		//same setup routine as testStability
-		ExtObjectContainer db = mWoT.getDatabase();
+		Database db = mWoT.getDatabase();
 			
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner
 		Identity s = new Identity(mWoT, requestUriS, "S", true); s.storeAndCommit(); // Seed identity
@@ -821,7 +820,7 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 	/** Another test of resistance to malicious identities.
 	  */
 	public void testMalicious3() throws Exception {
-		ExtObjectContainer db = mWoT.getDatabase();
+		Database db = mWoT.getDatabase();
 			
 		OwnIdentity o = mWoT.createOwnIdentity(new FreenetURI(insertUriO), "O", true, "Test"); // Tree owner		
 		Identity s = new Identity(mWoT, requestUriS, "S", true); s.storeAndCommit(); // Seed identity

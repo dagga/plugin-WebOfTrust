@@ -6,6 +6,7 @@ package plugins.WebOfTrust.tnr;
 import static java.util.Arrays.asList;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -15,7 +16,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,11 +24,6 @@ import java.util.List;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
-import com.db4o.Db4o;
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Logger;
@@ -41,6 +36,9 @@ import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.h2.H2Database;
+import plugins.WebOfTrust.database.Query;
 import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
 import plugins.WebOfTrust.tnr.dbfixture.Format7FixtureGenerator;
 
@@ -88,6 +86,31 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 
 	@Test public void testUpgradeFromFormat4() throws Exception {
 		assertUpgradedLikeFormat7(4);
+	}
+
+	/** The first start only upgrades the db4o database, the second one copies it to H2. */
+	@Test public void testUpgradeFromFormat4ThenCopyToH2() throws Exception {
+		final String property = "WOT_test_database";
+		final String previousValue = System.getProperty(property);
+		System.setProperty(property, "h2");
+		try {
+			WebOfTrust wot = loadWoTWithDatabase(createDatabaseOfFormat(4, false), 4);
+			assertFalse(wot.getDatabase() instanceof H2Database);
+			unloadWoT();
+
+			wot = loadWoT();
+			assertTrue(wot.getDatabase() instanceof H2Database);
+			GoldenFiles.assertMatches(DatabaseUpgradeFromFormat7Test.GOLDEN_DUMP,
+				DatabaseUpgradeFromFormat7Test.dump(wot));
+			assertTrue(wot.verifyDatabaseIntegrity());
+			assertTrue(wot.verifyAndCorrectStoredScores());
+			assertNoErrorLogged();
+		} finally {
+			if(previousValue != null)
+				System.setProperty(property, previousValue);
+			else
+				System.clearProperty(property);
+		}
 	}
 
 	/** GitHub issue #12: The upgrade code of format 3 and older was removed. */
@@ -237,7 +260,7 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 
 	private void assertUpgradedContent(WebOfTrust wot, String golden) throws Exception {
 		GoldenFiles.assertMatches(golden, DatabaseUpgradeFromFormat7Test.dump(wot));
-		ExtObjectContainer db = wot.getDatabase();
+		Database db = wot.getDatabase();
 		// The upgrade of format 5 converts all FreenetURI objects to String.
 		assertEquals(0,
 			DatabaseContentDump.countStoredInstances(db, FreenetURI.class.getName()));
@@ -273,7 +296,8 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 		List<String> errors = new ArrayList<String>();
 		for(String e : mErrors.takeMessages()) {
 			if(e.contains(DatabaseUpgradeFromFormat7Test.WRONG_FETCHER_STATE_ERROR)
-					|| e.startsWith("WebOfTrust: ") || e.startsWith("IdentityDownloader"))
+					|| e.startsWith("WebOfTrust: ")
+					|| e.startsWith("Db4oDatabase") || e.startsWith("IdentityDownloader"))
 				errors.add(e);
 		}
 		return errors;
@@ -292,15 +316,10 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 		File source = GoldenFiles.getFile(DatabaseUpgradeFromFormat7Test.FIXTURE_BUILD0021);
 		File database = DatabaseContentDump.copy(source, mTempFolder.newFolder());
 
-		// A WebOfTrust which is not started, only for the configuration of db4o, and as the
-		// WebOfTrustInterface of the duplicate Identity.
+		// A WebOfTrust which is not started, only as the WebOfTrustInterface of the duplicate
+		// Identity.
 		WebOfTrust wot = new WebOfTrust();
-		Method getConfiguration = WebOfTrust.class.getDeclaredMethod(
-			"getNewDatabaseConfiguration", boolean.class);
-		getConfiguration.setAccessible(true);
-		com.db4o.config.Configuration config
-			= (com.db4o.config.Configuration) getConfiguration.invoke(wot, false);
-		ExtObjectContainer db = Db4o.openFile(config, database.getAbsolutePath()).ext();
+		Database db = openDb4oDatabase(database);
 		try {
 			setField(wot, WebOfTrust.class, "mDB", db);
 
@@ -361,17 +380,16 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 		setField(o, c, stringField, null);
 	}
 
-	private static <T> T querySingle(ExtObjectContainer db, Class<T> c) {
+	private static <T> T querySingle(Database db, Class<T> c) {
 		List<T> result = queryAll(db, c);
 		assertEquals(1, result.size());
 		return result.get(0);
 	}
 
-	@SuppressWarnings("unchecked")
-	private static <T> List<T> queryAll(ExtObjectContainer db, Class<T> c) {
+	private static <T> List<T> queryAll(Database db, Class<T> c) {
 		Query q = db.query();
 		q.constrain(c);
-		return new ArrayList<T>((ObjectSet<T>) q.execute());
+		return q.<T>execute().toList();
 	}
 
 	private static Object getField(Object o, Class<?> c, String name) throws Exception {

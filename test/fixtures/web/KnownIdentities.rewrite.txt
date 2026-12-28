@@ -1,0 +1,1654 @@
+## Default order
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Known identities
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="Filters" action="/WebOfTrust/KnownIdentities" id="Filters" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<p>
+<input name="page" type="hidden" value="1" />
+<div class="infobox">
+<div class="infobox-header">
+Filters and sorting
+</div>
+<div class="infobox-content">
+Show only names containing :
+<input size="15" name="nickfilter" type="text" value="" />
+Sort identities by :
+<select name="sortby" id="sortby">
+<option value="Edition">Edition</option>
+<option value="LocalTrust">Own trust</option>
+<option value="Nickname" selected="selected">Name</option>
+<option value="Score">Computed trust</option></select>
+<select name="sorttype" id="sorttype">
+<option value="Ascending" selected="selected">Ascending</option>
+<option value="Descending">Descending</option></select>
+<input type="submit" value="OK" />
+</div>
+</div>
+<table border="0">
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE,7Cyi6MgbnwnQmXQcLdl8y~snFUtrEle3bghkqwNLoMw,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">
+<span class="alert-error">Not downloaded yet@-wFZ6...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="checkbox" value="-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">0</a>
+</td>
+<td align="center">
+7068
+</td>
+<td align="center">
+7070
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY,OSOT4OEeg4xyYnwcGECZUX6~lnmYrZsz05Km7G7bvOQ,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">
+<span class="alert-error">Not downloaded yet@6~ZDY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="checkbox" value="6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">0</a>
+</td>
+<td align="center">
+16901
+</td>
+<td align="center">
+16903
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94,blTuIOwf7k9p1R2GCfJSPSaOFzsuXLrFujOnV1Irjag,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">
+<span class="alert-error">Not downloaded yet@8AEGo...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="checkbox" value="8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">0</a>
+</td>
+<td align="center">
+11819
+</td>
+<td align="center">
+11821
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">
+<span class="alert-error">Not downloaded yet@9c57T...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ffff00;" align="center">
+0 (None)
+</td>
+<td>
+<input size="4" maxlength="4" name="Value9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+<input size="50" maxlength="256" name="Comment9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOf9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="checkbox" value="9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+2
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">
+<span class="alert-error">Not downloaded yet@Nd-hk...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td>
+None
+</td>
+<td>
+<input size="4" maxlength="4" name="ValueNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="" />
+<input size="50" maxlength="256" name="CommentNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE,OjEywGD063La2H-IihD7iYtZm3rC0BP6UTvvwyF5Zh4,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">
+<span class="alert-error">Not downloaded yet@QeTBV...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValueQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="100" />
+<input size="50" maxlength="256" name="CommentQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="checkbox" value="QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">0</a>
+</td>
+<td align="center">
+1613
+</td>
+<td align="center">
+1615
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">
+<span class="alert-error">Not downloaded yet@XoOIY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ff0000;" align="center">
+-100 (None)
+</td>
+<td style="background-color:#ff0000;">
+<input size="4" maxlength="4" name="ValueXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="-100" />
+<input size="50" maxlength="256" name="CommentXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="Spammer" />
+</td>
+<td>
+<input name="SetTrustOfXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="checkbox" value="XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValuehAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="100" />
+<input size="50" maxlength="256" name="CommenthAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="S is good" />
+</td>
+<td>
+<input name="SetTrustOfhAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="checkbox" value="hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">4</a>
+</td>
+<td align="center">
+3
+</td>
+<td align="center">
+3
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg,X~vTpL2LSyKvwQoYBx~eleI2RF6QzYJpzuenfcKDKBM,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">
+<span class="alert-error">Not downloaded yet@o2~q8...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Valueo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="100" />
+<input size="50" maxlength="256" name="Commento2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="checkbox" value="o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">0</a>
+</td>
+<td align="center">
+24096
+</td>
+<td align="center">
+24098
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#80ff00;" align="center">
+50 (1)
+</td>
+<td style="background-color:#80ff00;">
+<input size="4" maxlength="4" name="Valueqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="50" />
+<input size="50" maxlength="256" name="Commentqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="Carol is ok" />
+</td>
+<td>
+<input name="SetTrustOfqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">3</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+1
+</td>
+<td align="center">
+1
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">
+<span class="alert-error">Not downloaded yet@rhiNE...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#d7ff00;" align="center">
+16 (2)
+</td>
+<td>
+<input size="4" maxlength="4" name="ValuerhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+<input size="50" maxlength="256" name="CommentrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="checkbox" value="rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+5
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">Alice@uKbou...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td>
+None
+</td>
+<td>
+<input size="4" maxlength="4" name="ValueuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="text" value="" />
+<input size="50" maxlength="256" name="CommentuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="checkbox" value="uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">0</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">7</a>
+</td>
+<td align="center">
+0
+</td>
+<td align="center">
+0
+</td>
+</tr>
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+</table>
+<div>
+</div>
+</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Add identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="AddIdentity" action="/WebOfTrust/KnownIdentities" id="AddIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span style="border-bottom: 1px dotted; cursor: help;" title="This must be a valid Freenet URI.">Address of identity: </span>
+<input size="70" name="IdentityURI" type="text" />
+<br />
+<input name="SetTrust" type="hidden" value="true" />
+<input name="SetTrustOf" type="hidden" value="void" />
+<span>Trust:
+<input size="4" name="Value" type="text" value="" />
+</span>
+<span> Comment:
+<input size="20" name="Comment" type="text" value="" />
+</span>
+<br />
+<input name="AddIdentity" type="submit" value="Add" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## By score, highest first
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Known identities
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="Filters" action="/WebOfTrust/KnownIdentities" id="Filters" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<p>
+<input name="page" type="hidden" value="1" />
+<div class="infobox">
+<div class="infobox-header">
+Filters and sorting
+</div>
+<div class="infobox-content">
+Show only names containing :
+<input size="15" name="nickfilter" type="text" value="" />
+Sort identities by :
+<select name="sortby" id="sortby">
+<option value="Edition">Edition</option>
+<option value="LocalTrust">Own trust</option>
+<option value="Nickname">Name</option>
+<option value="Score" selected="selected">Computed trust</option></select>
+<select name="sorttype" id="sorttype">
+<option value="Ascending">Ascending</option>
+<option value="Descending" selected="selected">Descending</option></select>
+<input type="submit" value="OK" />
+</div>
+</div>
+<table border="0">
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE,7Cyi6MgbnwnQmXQcLdl8y~snFUtrEle3bghkqwNLoMw,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">
+<span class="alert-error">Not downloaded yet@-wFZ6...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="checkbox" value="-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">0</a>
+</td>
+<td align="center">
+7068
+</td>
+<td align="center">
+7070
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY,OSOT4OEeg4xyYnwcGECZUX6~lnmYrZsz05Km7G7bvOQ,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">
+<span class="alert-error">Not downloaded yet@6~ZDY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="checkbox" value="6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">0</a>
+</td>
+<td align="center">
+16901
+</td>
+<td align="center">
+16903
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94,blTuIOwf7k9p1R2GCfJSPSaOFzsuXLrFujOnV1Irjag,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">
+<span class="alert-error">Not downloaded yet@8AEGo...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="checkbox" value="8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">0</a>
+</td>
+<td align="center">
+11819
+</td>
+<td align="center">
+11821
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">
+<span class="alert-error">Not downloaded yet@9c57T...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ffff00;" align="center">
+0 (None)
+</td>
+<td>
+<input size="4" maxlength="4" name="Value9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+<input size="50" maxlength="256" name="Comment9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOf9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="checkbox" value="9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+2
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE,OjEywGD063La2H-IihD7iYtZm3rC0BP6UTvvwyF5Zh4,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">
+<span class="alert-error">Not downloaded yet@QeTBV...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValueQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="100" />
+<input size="50" maxlength="256" name="CommentQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="checkbox" value="QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">0</a>
+</td>
+<td align="center">
+1613
+</td>
+<td align="center">
+1615
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">
+<span class="alert-error">Not downloaded yet@XoOIY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ff0000;" align="center">
+-100 (None)
+</td>
+<td style="background-color:#ff0000;">
+<input size="4" maxlength="4" name="ValueXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="-100" />
+<input size="50" maxlength="256" name="CommentXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="Spammer" />
+</td>
+<td>
+<input name="SetTrustOfXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="checkbox" value="XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValuehAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="100" />
+<input size="50" maxlength="256" name="CommenthAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="S is good" />
+</td>
+<td>
+<input name="SetTrustOfhAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="checkbox" value="hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">4</a>
+</td>
+<td align="center">
+3
+</td>
+<td align="center">
+3
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg,X~vTpL2LSyKvwQoYBx~eleI2RF6QzYJpzuenfcKDKBM,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">
+<span class="alert-error">Not downloaded yet@o2~q8...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Valueo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="100" />
+<input size="50" maxlength="256" name="Commento2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="checkbox" value="o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">0</a>
+</td>
+<td align="center">
+24096
+</td>
+<td align="center">
+24098
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#80ff00;" align="center">
+50 (1)
+</td>
+<td style="background-color:#80ff00;">
+<input size="4" maxlength="4" name="Valueqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="50" />
+<input size="50" maxlength="256" name="Commentqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="Carol is ok" />
+</td>
+<td>
+<input name="SetTrustOfqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">3</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+1
+</td>
+<td align="center">
+1
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">
+<span class="alert-error">Not downloaded yet@rhiNE...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#d7ff00;" align="center">
+16 (2)
+</td>
+<td>
+<input size="4" maxlength="4" name="ValuerhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+<input size="50" maxlength="256" name="CommentrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="checkbox" value="rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+5
+</td>
+</tr>
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+</table>
+<div>
+</div>
+</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Add identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="AddIdentity" action="/WebOfTrust/KnownIdentities" id="AddIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span style="border-bottom: 1px dotted; cursor: help;" title="This must be a valid Freenet URI.">Address of identity: </span>
+<input size="70" name="IdentityURI" type="text" />
+<br />
+<input name="SetTrust" type="hidden" value="true" />
+<input name="SetTrustOf" type="hidden" value="void" />
+<span>Trust:
+<input size="4" name="Value" type="text" value="" />
+</span>
+<span> Comment:
+<input size="20" name="Comment" type="text" value="" />
+</span>
+<br />
+<input name="AddIdentity" type="submit" value="Add" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Only some nicknames
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Known identities
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="Filters" action="/WebOfTrust/KnownIdentities" id="Filters" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<p>
+<input name="page" type="hidden" value="1" />
+<div class="infobox">
+<div class="infobox-header">
+Filters and sorting
+</div>
+<div class="infobox-content">
+Show only names containing :
+<input size="15" name="nickfilter" type="text" value="ar" />
+Sort identities by :
+<select name="sortby" id="sortby">
+<option value="Edition">Edition</option>
+<option value="LocalTrust">Own trust</option>
+<option value="Nickname" selected="selected">Name</option>
+<option value="Score">Computed trust</option></select>
+<select name="sorttype" id="sorttype">
+<option value="Ascending" selected="selected">Ascending</option>
+<option value="Descending">Descending</option></select>
+<input type="submit" value="OK" />
+</div>
+</div>
+<table border="0">
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#80ff00;" align="center">
+50 (1)
+</td>
+<td style="background-color:#80ff00;">
+<input size="4" maxlength="4" name="Valueqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="50" />
+<input size="50" maxlength="256" name="Commentqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="Carol is ok" />
+</td>
+<td>
+<input name="SetTrustOfqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">3</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+1
+</td>
+<td align="center">
+1
+</td>
+</tr>
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+</table>
+<div>
+</div>
+</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Add identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="AddIdentity" action="/WebOfTrust/KnownIdentities" id="AddIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span style="border-bottom: 1px dotted; cursor: help;" title="This must be a valid Freenet URI.">Address of identity: </span>
+<input size="70" name="IdentityURI" type="text" />
+<br />
+<input name="SetTrust" type="hidden" value="true" />
+<input name="SetTrustOf" type="hidden" value="void" />
+<span>Trust:
+<input size="4" name="Value" type="text" value="" />
+</span>
+<span> Comment:
+<input size="20" name="Comment" type="text" value="" />
+</span>
+<br />
+<input name="AddIdentity" type="submit" value="Add" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Page which does not exist
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Known identities
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="Filters" action="/WebOfTrust/KnownIdentities" id="Filters" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<p>
+<input name="page" type="hidden" value="7" />
+<div class="infobox">
+<div class="infobox-header">
+Filters and sorting
+</div>
+<div class="infobox-content">
+Show only names containing :
+<input size="15" name="nickfilter" type="text" value="" />
+Sort identities by :
+<select name="sortby" id="sortby">
+<option value="Edition">Edition</option>
+<option value="LocalTrust">Own trust</option>
+<option value="Nickname" selected="selected">Name</option>
+<option value="Score">Computed trust</option></select>
+<select name="sorttype" id="sorttype">
+<option value="Ascending" selected="selected">Ascending</option>
+<option value="Descending">Descending</option></select>
+<input type="submit" value="OK" />
+</div>
+</div>
+<table border="0">
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE,7Cyi6MgbnwnQmXQcLdl8y~snFUtrEle3bghkqwNLoMw,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">
+<span class="alert-error">Not downloaded yet@-wFZ6...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" type="checkbox" value="-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">0</a>
+</td>
+<td align="center">
+7068
+</td>
+<td align="center">
+7070
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY,OSOT4OEeg4xyYnwcGECZUX6~lnmYrZsz05Km7G7bvOQ,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">
+<span class="alert-error">Not downloaded yet@6~ZDY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" type="checkbox" value="6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">0</a>
+</td>
+<td align="center">
+16901
+</td>
+<td align="center">
+16903
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94,blTuIOwf7k9p1R2GCfJSPSaOFzsuXLrFujOnV1Irjag,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">
+<span class="alert-error">Not downloaded yet@8AEGo...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Value8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="100" />
+<input size="50" maxlength="256" name="Comment8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOf8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" type="checkbox" value="8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">0</a>
+</td>
+<td align="center">
+11819
+</td>
+<td align="center">
+11821
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI,anOcB7Z05g55oViCa3LcClrXNcQcmR3SBooN4qssuPs,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">
+<span class="alert-error">Not downloaded yet@9c57T...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ffff00;" align="center">
+0 (None)
+</td>
+<td>
+<input size="4" maxlength="4" name="Value9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+<input size="50" maxlength="256" name="Comment9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOf9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" type="checkbox" value="9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+2
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">
+<span class="alert-error">Not downloaded yet@Nd-hk...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td>
+None
+</td>
+<td>
+<input size="4" maxlength="4" name="ValueNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="" />
+<input size="50" maxlength="256" name="CommentNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfNd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=Nd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE,OjEywGD063La2H-IihD7iYtZm3rC0BP6UTvvwyF5Zh4,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">
+<span class="alert-error">Not downloaded yet@QeTBV...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValueQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="100" />
+<input size="50" maxlength="256" name="CommentQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfQeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" type="checkbox" value="QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">0</a>
+</td>
+<td align="center">
+1613
+</td>
+<td align="center">
+1615
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">
+<span class="alert-error">Not downloaded yet@XoOIY...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#ff0000;" align="center">
+-100 (None)
+</td>
+<td style="background-color:#ff0000;">
+<input size="4" maxlength="4" name="ValueXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="-100" />
+<input size="50" maxlength="256" name="CommentXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="text" value="Spammer" />
+</td>
+<td>
+<input name="SetTrustOfXoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" type="checkbox" value="XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="ValuehAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="100" />
+<input size="50" maxlength="256" name="CommenthAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="text" value="S is good" />
+</td>
+<td>
+<input name="SetTrustOfhAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" type="checkbox" value="hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">4</a>
+</td>
+<td align="center">
+3
+</td>
+<td align="center">
+3
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg,X~vTpL2LSyKvwQoYBx~eleI2RF6QzYJpzuenfcKDKBM,AQACAAE/WebOfTrust/(edition)">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">
+<span class="alert-error">Not downloaded yet@o2~q8...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+Yes
+</td>
+<td style="background-color:#00ff00;" align="center">
+100 (1)
+</td>
+<td style="background-color:#00ff00;">
+<input size="4" maxlength="4" name="Valueo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="100" />
+<input size="50" maxlength="256" name="Commento2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="text" value="Automatically assigned trust to a seed identity." />
+</td>
+<td>
+<input name="SetTrustOfo2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" type="checkbox" value="o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">0</a>
+</td>
+<td align="center">
+24096
+</td>
+<td align="center">
+24098
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g,xTFOV9ddCQQk6vQ6G~jfL6IzRUgmfMcZJ6nuySu~NUc,AQACAAE/WebOfTrust/1">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#80ff00;" align="center">
+50 (1)
+</td>
+<td style="background-color:#80ff00;">
+<input size="4" maxlength="4" name="Valueqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="50" />
+<input size="50" maxlength="256" name="Commentqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="text" value="Carol is ok" />
+</td>
+<td>
+<input name="SetTrustOfqd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" type="checkbox" value="qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">3</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">0</a>
+</td>
+<td align="center">
+1
+</td>
+<td align="center">
+1
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">
+<span class="alert-error">Not downloaded yet@rhiNE...</span></a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+Never
+</td>
+<td align="center">
+No
+</td>
+<td style="background-color:#d7ff00;" align="center">
+16 (2)
+</td>
+<td>
+<input size="4" maxlength="4" name="ValuerhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+<input size="50" maxlength="256" name="CommentrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfrhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" type="checkbox" value="rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">1</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">0</a>
+</td>
+<td align="center">
+</td>
+<td align="center">
+5
+</td>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg,yz5HdAA36MBOlmumfEFukNPwP1vHjwiWGy-GCMTIuT8,AQACAAE/WebOfTrust/0">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">Alice@uKbou...</a>
+</td>
+<td>
+(duration) ago
+</td>
+<td>
+(duration) ago
+</td>
+<td align="center">
+No
+</td>
+<td>
+None
+</td>
+<td>
+<input size="4" maxlength="4" name="ValueuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="text" value="" />
+<input size="50" maxlength="256" name="CommentuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="text" value="" />
+</td>
+<td>
+<input name="SetTrustOfuKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" type="checkbox" value="uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg" />
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">0</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">7</a>
+</td>
+<td align="center">
+0
+</td>
+<td align="center">
+0
+</td>
+</tr>
+<tr>
+<th>Name</th>
+<th>Discovered</th>
+<th>Last update</th>
+<th>Publishes trust values</th>
+<th>Computed trust (rank)</th>
+<th>Own trust / own comment</th>
+<th>
+<input name="SetTrust" type="submit" value="Save" />
+</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Edition</th>
+<th>Edition hint</th>
+</tr>
+</table>
+<div>
+</div>
+</p>
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Add identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="AddIdentity" action="/WebOfTrust/KnownIdentities" id="AddIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span style="border-bottom: 1px dotted; cursor: help;" title="This must be a valid Freenet URI.">Address of identity: </span>
+<input size="70" name="IdentityURI" type="text" />
+<br />
+<input name="SetTrust" type="hidden" value="true" />
+<input name="SetTrustOf" type="hidden" value="void" />
+<span>Trust:
+<input size="4" name="Value" type="text" value="" />
+</span>
+<span> Comment:
+<input size="20" name="Comment" type="text" value="" />
+</span>
+<br />
+<input name="AddIdentity" type="submit" value="Add" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>

@@ -114,6 +114,11 @@ public abstract class AbstractDatabaseFileNodeTest extends AbstractMultiNodeTest
 		assertFalse(getNode().getPluginManager().isPluginLoaded(WebOfTrust.class.getName()));
 	}
 
+	/** Opens the database without checks of its format version, and without upgrading it. */
+	protected static final Db4oDatabase openDb4oDatabase(File file) {
+		return new Db4oDatabase(Db4oDatabaseFile.openContainer(file, false));
+	}
+
 	/**
 	 * Unloads WoT, then opens its database with the unit test constructor and checks its
 	 * integrity, like {@link AbstractMultiNodeTest#testDatabaseIntegrityAfterTermination()}.

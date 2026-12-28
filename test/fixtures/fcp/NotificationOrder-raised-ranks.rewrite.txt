@@ -1,0 +1,21 @@
+# The rank of S changes from 3 to 2: 9
+Trust H>S: none -> 100 "" of edition 1
+Score O>S: value 16, rank 3, capacity 6 -> value 56, rank 2, capacity 16
+Score O>T1: value 6, rank 4, capacity 2 -> value 16, rank 3, capacity 6
+Score O>T2: value 6, rank 4, capacity 2 -> value 16, rank 3, capacity 6
+Score O>T3: value 6, rank 4, capacity 2 -> value 16, rank 3, capacity 6
+Score O>T4: value 6, rank 4, capacity 2 -> value 16, rank 3, capacity 6
+Score O>Z: value 8, rank 5, capacity 1 -> value 24, rank 4, capacity 2
+Score O>Z1: value 1, rank 6, capacity 1 -> value 2, rank 5, capacity 1
+Identity H: Identity edition 0 NotFetched, no trust list -> Identity "Publisher" edition 1 Fetched, trust list
+
+# The rank of S changes from 2 to 1: 8
+Trust O>S: none -> 90 "" of edition 0
+Score O>S: value 56, rank 2, capacity 16 -> value 90, rank 1, capacity 40
+Score O>T1: value 16, rank 3, capacity 6 -> value 40, rank 2, capacity 16
+Score O>T2: value 16, rank 3, capacity 6 -> value 40, rank 2, capacity 16
+Score O>T3: value 16, rank 3, capacity 6 -> value 40, rank 2, capacity 16
+Score O>T4: value 16, rank 3, capacity 6 -> value 40, rank 2, capacity 16
+Score O>Z: value 24, rank 4, capacity 2 -> value 64, rank 3, capacity 6
+Score O>Z1: value 2, rank 5, capacity 1 -> value 6, rank 4, capacity 2
+

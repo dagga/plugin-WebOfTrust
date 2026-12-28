@@ -3,6 +3,7 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.junit.Assert.*;
 import static plugins.WebOfTrust.util.MathUtil.equalsApprox;
 
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import org.junit.After;
 import org.junit.Before;
@@ -25,7 +27,8 @@ import org.junit.Rule;
 import org.junit.rules.TemporaryFolder;
 import org.junit.rules.TestName;
 
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.h2.H2Database;
 
 import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.exceptions.DuplicateTrustException;
@@ -120,6 +123,19 @@ public abstract class AbstractJUnit4BaseTest {
     	}
     }
 
+    /** Whoever forgets to close a snapshot makes the database file grow, see
+     *  {@link WebOfTrust#read(WebOfTrustQueries.Reader)}. */
+    protected static final void assertSnapshotsAreClosed(WebOfTrust wot) {
+        if(!(wot.getDatabase() instanceof H2Database)) // Has none
+            return;
+        
+        H2Database db = (H2Database)wot.getDatabase();
+        // Other threads may still be answering requests.
+        for(int i = 0; i < 100 && db.getOpenSnapshotAmount() > 0; ++i)
+            LockSupport.parkNanos(MILLISECONDS.toNanos(100));
+        assertEquals("Snapshots which were not closed", 0, db.getOpenSnapshotAmount());
+    }
+
     /**
      * Based on {@link AbstractMultiNodeTest#testDatabaseIntegrityAfterTermination()}, please
      * apply changes there as well. */
@@ -128,6 +144,7 @@ public abstract class AbstractJUnit4BaseTest {
         if(wot == null) // For testSetupUncaughtExceptionHandler() for example.
             return;
         
+        assertSnapshotsAreClosed(wot);
         File database = wot.getDatabaseFile();
         wot.terminate();
         assertTrue(wot.isTerminated());
@@ -485,21 +502,21 @@ public abstract class AbstractJUnit4BaseTest {
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Identity> getAllIdentities() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllIdentities());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllIdentities().toList());
     }
 
     /**
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Trust> getAllTrusts() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllTrusts());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllTrusts().toList());
     }
 
     /**
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Score> getAllScores() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllScores());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllScores().toList());
     }
 
     /** Calls {@link #listToSetWithDuplicateCheck(List, boolean)} with returnClones = false */
@@ -589,7 +606,7 @@ public abstract class AbstractJUnit4BaseTest {
 		System.runFinalization();
 		WebOfTrust wot = getWebOfTrust();
 		if(wot != null) {
-			ExtObjectContainer db = wot.getDatabase();
+			Database db = wot.getDatabase();
 			Persistent.checkedRollback(db, this, null);
 			db.purge();
 		}
@@ -619,6 +636,13 @@ public abstract class AbstractJUnit4BaseTest {
 		
 		for(Field field : clazz.getDeclaredFields()) {
 			field.setAccessible(true);
+			
+			// The clone is not stored in the database, so it must not have a state there.
+			if(field.getDeclaringClass() == Persistent.class && field.getName().equals("mDatabaseState")) {
+				assertNull(field.get(clone));
+				continue;
+			}
+			
 			if(!field.getType().isArray()) {
 				assertEquals(field.toGenericString(), field.get(original), field.get(clone));
 			} else { // We need to check it deeply if it is an array

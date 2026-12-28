@@ -27,10 +27,9 @@ import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchResult;
@@ -106,7 +105,7 @@ public final class IdentityFetcher implements
 	
 	private final IdentityDownloaderController mLock;
 
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 	
 	private final USKManager mUSKManager;
 
@@ -698,9 +697,9 @@ public final class IdentityFetcher implements
 	
 	private void scheduleCommandProcessing() {
 	    // We do not do the following commented out assert() because:
-	    // 1) WebOfTrust.upgradeDB() can rightfully cause this function to be called before start()
+	    // 1) Db4oDatabaseUpgrade can rightfully cause this function to be called before start()
 	    //    (in case it calls functions which create commands):
-	    //    upgradeDB()'s job is to update outdated databases to a new database format. No
+	    //    Db4oDatabaseUpgrade's job is to update outdated databases to a new database format. No
 	    //    subsystem of WOT which accesses the database should be start()ed before the database
 	    //    has been converted to the current format, including the IdentityFetcher.
 	    // 2) It doesn't matter if we don't process commands which were created before start():

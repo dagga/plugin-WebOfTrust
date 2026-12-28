@@ -4,7 +4,6 @@
 package plugins.WebOfTrust.ui.web;
 
 import java.util.Date;
-import java.util.Iterator;
 import java.util.TreeMap;
 
 import plugins.WebOfTrust.Identity;
@@ -14,6 +13,7 @@ import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.exceptions.DuplicateTrustException;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
@@ -21,8 +21,7 @@ import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.clients.http.InfoboxNode;
 import freenet.clients.http.RedirectException;
@@ -208,7 +207,7 @@ public class KnownIdentitiesPage extends WebPageImpl {
 	 */
 	private void makeKnownIdentitiesList() {
 
-		String nickFilter = mRequest.getPartAsStringFailsafe("nickfilter", 100).trim();
+		final String nickFilter = mRequest.getPartAsStringFailsafe("nickfilter", 100).trim();
 		String sortBy = mRequest.isPartSet("sortby") ? mRequest.getPartAsStringFailsafe("sortby", 100).trim() : "Nickname";
 		String sortType = mRequest.isPartSet("sorttype") ? mRequest.getPartAsStringFailsafe("sorttype", 100).trim() : "Ascending";
 		
@@ -216,8 +215,9 @@ public class KnownIdentitiesPage extends WebPageImpl {
 		page = page - 1; // What we get passed is the user-friendly page number counting from 1, not 0.
 		page = Math.max(0, page); // In case no page part was set, it would be -1
 		
-		HTMLNode knownIdentitiesBox = addContentBox(l10n().getString("KnownIdentitiesPage.KnownIdentities.Header"));
-		knownIdentitiesBox = pr.addFormChild(knownIdentitiesBox, uri.toString(), "Filters").addChild("p");
+		final HTMLNode knownIdentitiesBox = pr.addFormChild(
+			addContentBox(l10n().getString("KnownIdentitiesPage.KnownIdentities.Header")),
+			 uri.toString(), "Filters").addChild("p");
 		knownIdentitiesBox.addChild("input",
 		                            new String[] { "type",   "name", "value" },
 		                            new String[] { "hidden", "page", Integer.toString(page + 1)});
@@ -260,14 +260,27 @@ public class KnownIdentitiesPage extends WebPageImpl {
 		}
 
 		// Display the list of known identities
-		HTMLNode identitiesTable = knownIdentitiesBox.addChild("table", "border", "0");
+		final HTMLNode identitiesTable = knownIdentitiesBox.addChild("table", "border", "0");
 		identitiesTable.addChild(getKnownIdentitiesListTableHeader());
 		
-		WebOfTrust.SortOrder sortInstruction = WebOfTrust.SortOrder.valueOf("By" + sortBy + sortType);
+		WebOfTrustQueries.SortOrder sortInstruction
+			= WebOfTrustQueries.SortOrder.valueOf("By" + sortBy + sortType);
 		
-		synchronized(mWebOfTrust) {
+		final int requestedPage = page;
+		mWebOfTrust.readMuch(wot -> {
+			makeKnownIdentitiesTable(wot, knownIdentitiesBox, identitiesTable, nickFilter,
+				sortInstruction, requestedPage);
+			return null;
+		});
+	}
+
+	/** Adds the rows of the given page to the table, and the links to other pages below of it. */
+	private void makeKnownIdentitiesTable(final WebOfTrustQueries wot,
+			final HTMLNode knownIdentitiesBox, final HTMLNode identitiesTable,
+			final String nickFilter, final WebOfTrustQueries.SortOrder sortInstruction, int page) {
+
+		synchronized(wot) {
 		long currentTime = CurrentTimeUTC.getInMillis();
-		int indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
 		
 		// Re-query it instead of using mLoggedInOwnIdentity because mLoggedInOwnIdentity is a
 		// clone() and thus will not work with database queries on the WebOfTrust.
@@ -276,40 +289,20 @@ public class KnownIdentitiesPage extends WebPageImpl {
 		// OwnIdentity has been been resolved.
 		final OwnIdentity ownId;
 		try {
-		    ownId = mWebOfTrust.getOwnIdentityByID(mLoggedInOwnIdentity.getID());
+		    ownId = wot.getOwnIdentityByID(mLoggedInOwnIdentity.getID());
 		} catch(UnknownIdentityException e) {
 		    new ErrorPage(mToadlet, mRequest, mContext, e).addToPage(this);
 		    return;
 		}
 		
-		ObjectSet<Identity> allIdentities
-		    = mWebOfTrust.getAllIdentitiesFilteredAndSorted(ownId, nickFilter, sortInstruction);
+		final ObjectSet<Identity> allIdentities
+		    = wot.getAllIdentitiesFilteredAndSorted(ownId, nickFilter, sortInstruction);
 		
-	    Iterator<Identity> identities;
-		try {
-		    identities = allIdentities.listIterator(indexOfFirstIdentity);
-		} catch(IndexOutOfBoundsException e) {
-		    // The user supplied a higher page index than there are pages. This can happen when the
-		    // user changes the search filters while not being on the first page.
-		    // We fall back to displaying the last page.
-		    // Notice: We intentionally do not prevent listIterator() from throwing by checking
-		    // the index for validity before calling listIterator(). This is because we would need
-		    // to call allIdentities.size() to check the index. This would force the database to
-		    // compute the full result set even though we only need the results up to the current
-		    // page if we are not on the last page.
-		    page = getPageCount(allIdentities.size()) - 1;
-		    indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
-		    
-		    // TODO: Performance: Don't re-query this from the database once the issue which caused
-		    // this workaround is fixed: https://bugs.freenetproject.org/view.php?id=6646
-		    allIdentities
-		    	= mWebOfTrust.getAllIdentitiesFilteredAndSorted(ownId, nickFilter, sortInstruction);
-		    
-		    identities = allIdentities.listIterator(indexOfFirstIdentity);
-		}
-		
-		for(int displayed = 0; displayed < IDENTITIES_PER_PAGE && identities.hasNext(); ++displayed) {
-			final Identity id = identities.next();
+		page = getExistingPage(page, allIdentities.size());
+		final int indexOfFirstIdentity = page * IDENTITIES_PER_PAGE;
+		final int end = Math.min(indexOfFirstIdentity + IDENTITIES_PER_PAGE, allIdentities.size());
+		for(int i = indexOfFirstIdentity; i < end; ++i) {
+			final Identity id = allIdentities.get(i);
 			
 			if(id == ownId) continue;
 
@@ -338,7 +331,7 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			
 			//Score
 			try {
-				final Score score = mWebOfTrust.getScore(ownId, id);
+				final Score score = wot.getScore(ownId, id);
 				final int scoreValue = score.getScore();
 				final int rank = score.getRank();
 				
@@ -353,7 +346,7 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			}
 			
 			// Own Trust
-			row.addChild(getReceivedTrustCell(ownId, id));
+			row.addChild(getReceivedTrustCell(wot, ownId, id));
 			
 			// Checkbox
 			row.addChild(getSetTrustCell(id));
@@ -362,13 +355,13 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			// TODO: Do a direct link to the received-trusts part of the linked page
 			HTMLNode trustersCell = row.addChild("td", new String[] { "align" }, new String[] { "center" });
 			trustersCell.addChild(new HTMLNode("a", "href", IdentityPage.getURI(mWebInterface, id.getID()).toString(),
-					Long.toString(mWebOfTrust.getReceivedTrusts(id).size())));
+					Long.toString(wot.getReceivedTrusts(id).size())));
 			
 			// Nb Trustees
 			// TODO: Do a direct link to the given-trusts part of the linked page
 			HTMLNode trusteesCell = row.addChild("td", new String[] { "align" }, new String[] { "center" });
 			trusteesCell.addChild(new HTMLNode("a", "href", IdentityPage.getURI(mWebInterface, id.getID()).toString(),
-					Long.toString(mWebOfTrust.getGivenTrusts(id).size())));
+					Long.toString(wot.getGivenTrusts(id).size())));
 			
 			// TODO: Show in advanced mode only once someone finally fixes the "Switch to advanced mode" link on FProxy to work on ALL pages.
 			
@@ -379,7 +372,7 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			// If no newer edition is announced then show the downloaded one, so the column shows
 			// the newest edition known to exist. Hints are deleted once their edition is fetched,
 			// so a pending hint is always above the downloaded edition.
-			long editionHint = Math.max(getEditionHint(id), edition);
+			long editionHint = Math.max(getEditionHint(wot, id), edition);
 			row.addChild("td", "align", "center",
 				editionHint >= 0 ? Long.toString(editionHint) : "");
 	    }
@@ -397,15 +390,15 @@ public class KnownIdentitiesPage extends WebPageImpl {
 	 * {@link Identity#getLatestEditionHint()} is only updated by the legacy
 	 * {@link IdentityFetcher} anymore, so it is only used if that is enabled.
 	 * 
-	 * You must synchronize upon {@link #mWebOfTrust} when using this. */
-	private long getEditionHint(Identity identity) {
+	 * You must synchronize upon the given WebOfTrustQueries when using this. */
+	private long getEditionHint(WebOfTrustQueries wot, Identity identity) {
 		IdentityDownloaderSlow slow
 			= mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderSlow();
 		
 		if(slow == null) // IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION
 			return identity.getLatestEditionHint();
 		
-		return slow.getHighestEditionHint(identity);
+		return slow.getHighestEditionHint(wot, identity);
 	}
 
 	private HTMLNode getKnownIdentitiesListTableHeader() {
@@ -482,12 +475,25 @@ public class KnownIdentitiesPage extends WebPageImpl {
 	}
 	
 	/** @return Count of pages we would paginate into for the given total amount of identities. */
-    private static int getPageCount(final int identityCount) {
+    static int getPageCount(final int identityCount) {
        int result = identityCount / IDENTITIES_PER_PAGE;
        result    += ((identityCount % IDENTITIES_PER_PAGE > 0) ? 1 : 0);
        result     = (result == 0 ? 1 : result);
        return result;
     }
+
+	/**
+	 * The user can supply a higher page index than there are pages. This can happen when the user
+	 * changes the search filters while not being on the first page.
+	 *
+	 * @param page The index of a page, 0 is the first one.
+	 * @return The same index if it exists, otherwise the one of the last page. The page after a
+	 *     completely filled last one is accepted, too, it is empty. */
+	static int getExistingPage(final int page, final int identityCount) {
+		// long because the user can supply any int.
+		final long indexOfFirstIdentity = (long)page * IDENTITIES_PER_PAGE;
+		return indexOfFirstIdentity <= identityCount ? page : getPageCount(identityCount) - 1;
+	}
     
 	/**
 	 * Get a single entry in the link list to the pages of the known identities list.
@@ -509,14 +515,14 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			return new HTMLNode("b", desiredPageString);
 	}
 	
-	private HTMLNode getReceivedTrustCell (OwnIdentity truster, Identity trustee) throws DuplicateTrustException {
+	private HTMLNode getReceivedTrustCell(WebOfTrustQueries wot, OwnIdentity truster, Identity trustee) throws DuplicateTrustException {
 
 		String trustValue = "";
 		String trustComment = "";
 		Trust trust;
 		
 		try {
-			trust = mWebOfTrust.getTrust(truster, trustee);
+			trust = wot.getTrust(truster, trustee);
 			trustValue = String.valueOf(trust.getValue());
 			trustComment = trust.getComment();
 		}
