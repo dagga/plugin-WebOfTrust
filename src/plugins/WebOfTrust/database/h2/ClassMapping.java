@@ -27,6 +27,9 @@ final class ClassMapping {
 	/** Those of {@link #mColumns} which refer to persistent objects. */
 	final List<Column> mReferences;
 
+	/** Those of {@link #mColumns} which contain a collection. */
+	final List<Column> mCollections;
+
 	/** Parameter: The ID. */
 	final String mSelectSQL;
 
@@ -53,11 +56,15 @@ final class ClassMapping {
 		mColumns = columns;
 
 		final List<Column> references = new ArrayList<Column>();
+		final List<Column> collections = new ArrayList<Column>();
 		for(Column column : columns) {
 			if(column.isReference())
 				references.add(column);
+			if(column.isCollection())
+				collections.add(column);
 		}
 		mReferences = Collections.unmodifiableList(references);
+		mCollections = Collections.unmodifiableList(collections);
 
 		try {
 			mConstructor = ReflectionFactory.getReflectionFactory()

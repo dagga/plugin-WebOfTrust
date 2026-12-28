@@ -40,11 +40,9 @@ import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.Db4oException;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchResult;
@@ -202,7 +200,7 @@ public final class IdentityDownloaderFast implements
 	 * mLock. */
 	private final IdentityDownloaderController mLock;
 
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 
 	/**
 	 * When we download an {@link Identity} the resulting {@link IdentityFile} is stored for
@@ -1181,7 +1179,7 @@ public final class IdentityDownloaderFast implements
 							
 							// We shouldn't want to reach the point of committing the transaction
 							// if the database told us it had a problem, that may corrupt it.
-							if(e instanceof Db4oException)
+							if(mDB.isDatabaseFailure(e))
 								throw e;
 						}
 						
@@ -1199,7 +1197,7 @@ public final class IdentityDownloaderFast implements
 							Logger.error(this, "Processing failed for (will retry): " + c, e);
 							mDownloadSchedulerThread.triggerExecution(MINUTES.toMillis(1));
 							
-							if(e instanceof Db4oException)
+							if(mDB.isDatabaseFailure(e))
 								throw e;
 						}
 						

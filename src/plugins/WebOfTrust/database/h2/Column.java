@@ -87,6 +87,21 @@ abstract class Column {
 		return false;
 	}
 
+	/** @return True if the value of the field is a list or a map. */
+	boolean isCollection() {
+		return false;
+	}
+
+	/**
+	 * Replaces the content of a collection which is the value of the field. Does not change it if it is
+	 * the same, because other threads may be reading it.
+	 *
+	 * @param content Returned by {@link #fromSQL(H2Session, Object)}. Null means empty.
+	 */
+	void setContent(Object collection, Object content) {
+		throw new UnsupportedOperationException("Not a collection: " + mFieldName);
+	}
+
 	/**
 	 * @return True if a value which {@link #read(ResultSet, int)} returned is the same as the one which
 	 *     {@link #toSQL(H2Session, Object)} returned.
@@ -308,6 +323,20 @@ abstract class Column {
 				result.add((String)element);
 			return result;
 		}
+
+		@Override boolean isCollection() {
+			return true;
+		}
+
+		@SuppressWarnings("unchecked")
+		@Override void setContent(Object collection, Object content) {
+			if(collection.equals(content))
+				return;
+			final List<String> list = (List<String>)collection;
+			list.clear();
+			if(content != null)
+				list.addAll((List<String>)content);
+		}
 	}
 
 
@@ -343,6 +372,20 @@ abstract class Column {
 				result.put((String)values[i], mValuesAreIntegers && entry != null ? Integer.valueOf(entry) : entry);
 			}
 			return result;
+		}
+
+		@Override boolean isCollection() {
+			return true;
+		}
+
+		@SuppressWarnings("unchecked")
+		@Override void setContent(Object collection, Object content) {
+			if(collection.equals(content))
+				return;
+			final Map<String, Object> map = (Map<String, Object>)collection;
+			map.clear();
+			if(content != null)
+				map.putAll((Map<String, Object>)content);
 		}
 	}
 

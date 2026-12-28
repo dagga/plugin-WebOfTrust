@@ -384,9 +384,9 @@ public final class IntroductionPuzzleStoreTest extends AbstractJUnit3BaseTest {
 		flushCaches();
 		
 		List<IntroductionPuzzle> query0
-			= (List)mPuzzleStore.getUninsertedOwnPuzzlesByInserter(mOwnIdentities.get(0));
+			= (List)mPuzzleStore.getUninsertedOwnPuzzlesByInserter(mOwnIdentities.get(0)).toList();
 		List<IntroductionPuzzle> query1
-			= (List)mPuzzleStore.getUninsertedOwnPuzzlesByInserter(mOwnIdentities.get(1));
+			= (List)mPuzzleStore.getUninsertedOwnPuzzlesByInserter(mOwnIdentities.get(1)).toList();
 		
 		assertEquals(listToSetWithDuplicateCheck(uninsertedPuzzles0),
 		             listToSetWithDuplicateCheck(query0));
@@ -421,9 +421,9 @@ public final class IntroductionPuzzleStoreTest extends AbstractJUnit3BaseTest {
 		flushCaches();
 		
 		List<IntroductionPuzzle> query0
-			= (List)mPuzzleStore.getUnsolvedByInserter(mOwnIdentities.get(0));
+			= (List)mPuzzleStore.getUnsolvedByInserter(mOwnIdentities.get(0)).toList();
 		List<IntroductionPuzzle> query1
-			= (List)mPuzzleStore.getUnsolvedByInserter(mOwnIdentities.get(1));
+			= (List)mPuzzleStore.getUnsolvedByInserter(mOwnIdentities.get(1)).toList();
 		
 		assertEquals(listToSetWithDuplicateCheck(unsolvedPuzzles0),
 		             listToSetWithDuplicateCheck(query0));
@@ -449,7 +449,7 @@ public final class IntroductionPuzzleStoreTest extends AbstractJUnit3BaseTest {
 		
 		flushCaches();
 		
-		List<IntroductionPuzzle> query = mPuzzleStore.getOfTodayByInserter(mOwnIdentities.get(0));
+		List<IntroductionPuzzle> query = mPuzzleStore.getOfTodayByInserter(mOwnIdentities.get(0)).toList();
 		
 		assertEquals(listToSetWithDuplicateCheck(ofToday),
 		             listToSetWithDuplicateCheck(query));
@@ -567,7 +567,7 @@ public final class IntroductionPuzzleStoreTest extends AbstractJUnit3BaseTest {
 		flushCaches();
 
 		// TODO: As soon as we have more puzzle types, test them here
-		List<IntroductionPuzzle> query = mPuzzleStore.getUnsolvedPuzzles(PuzzleType.Captcha);
+		List<IntroductionPuzzle> query = mPuzzleStore.getUnsolvedPuzzles(PuzzleType.Captcha).toList();
 		
 		assertEquals(listToSetWithDuplicateCheck(unsolvedPuzzles),
 		             listToSetWithDuplicateCheck(query));
@@ -604,7 +604,7 @@ public final class IntroductionPuzzleStoreTest extends AbstractJUnit3BaseTest {
 		flushCaches();
 		// TODO: As soon as we have more puzzle types, test them here
 		assertEquals(listToSetWithDuplicateCheck(uninsertedSolvedPuzzles),
-		             listToSetWithDuplicateCheck(mPuzzleStore.getUninsertedSolvedPuzzles()));
+		             listToSetWithDuplicateCheck(mPuzzleStore.getUninsertedSolvedPuzzles().toList()));
 	}
 
 	public void testGetOwnCatpchaAmount() throws IOException {

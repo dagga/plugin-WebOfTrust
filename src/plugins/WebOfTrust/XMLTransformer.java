@@ -47,8 +47,7 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.util.StopWatch;
-
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
 
 import freenet.keys.FreenetURI;
 import freenet.support.Base64;
@@ -116,7 +115,7 @@ public final class XMLTransformer {
 	 */
 	private final SubscriptionManager mSubscriptionManager; 
 	
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 	
 	/* TODO: Check with a profiler how much memory this takes, do not cache it if it is too much */
 	/** Used for parsing the identity XML when decoding identities*/
@@ -837,9 +836,7 @@ public final class XMLTransformer {
 					// marking it as ParsingFailed and the edition and the attributes of the failed
 					// file could be stored by any later storeWithoutCommit() of the Identity.
 					// So we restore the object from the database.
-					// (Identity objects don't reference other Persistent objects, so the depth
-					// only covers the contexts and properties.)
-					mDB.refresh(identity, Integer.MAX_VALUE);
+					mDB.refresh(identity);
 					
 					// It is critically important to throw the throwable out: This makes the outer
 					// catch() mark the edition as ParsingFailed so it won't be downloaded again and

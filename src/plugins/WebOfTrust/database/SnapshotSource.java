@@ -11,7 +11,8 @@ public interface SnapshotSource {
 	 * another thread nor makes that wait, no matter how long either takes. The uncommitted changes are
 	 * not visible, also not those of the calling thread.
 	 *
-	 * @throws IllegalStateException If the database is closed.
+	 * Throws an exception for which {@link Database#isDatabaseFailure(Throwable)} returns true if the
+	 * database is closed.
 	 */
 	DatabaseSnapshot openSnapshot();
 

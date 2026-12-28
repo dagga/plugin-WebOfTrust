@@ -4,7 +4,6 @@
 package plugins.WebOfTrust;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
@@ -17,10 +16,9 @@ import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.node.PrioRunnable;
 import freenet.pluginmanager.FredPluginFCPMessageHandler;
@@ -527,7 +525,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 		 * 
          * <b>Thread safety:</b><br>
 		 * This must be called while locking upon the {@link WebOfTrust}, the SubscriptionManager
-		 * and the {@link Persistent#transactionLock(ExtObjectContainer)}.<br>
+		 * and the {@link Persistent#transactionLock(Database)}.<br>
 		 * Therefore it may perform database queries on the WebOfTrust to obtain the dataset.
 		 */
 		protected final void storeSynchronizationWithoutCommit() {
@@ -577,7 +575,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
          *         of this function. Its JavaDoc also explains what a "synchronization" is in more
          *         detail.
 		 */
-		abstract List<EventType> getSynchronization();
+		abstract ObjectSet<EventType> getSynchronization();
 
         /**
          * Shall store a {@link ObjectChangedNotification} constructed via
@@ -1061,7 +1059,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 
 
 		/** {@inheritDoc} */
-        @Override List<Identity> getSynchronization() {
+        @Override ObjectSet<Identity> getSynchronization() {
             return mWebOfTrust.getAllIdentities();
         }
 
@@ -1128,7 +1126,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 		}
 
         /** {@inheritDoc} */
-        @Override List<Trust> getSynchronization() {
+        @Override ObjectSet<Trust> getSynchronization() {
             return mWebOfTrust.getAllTrusts();
         }
 
@@ -1190,7 +1188,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 		}
 
         /** {@inheritDoc} */
-        @Override List<Score> getSynchronization() {
+        @Override ObjectSet<Score> getSynchronization() {
             return mWebOfTrust.getAllScores();
         }
 
@@ -1261,7 +1259,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 	 * The database in which to store {@link Client}, {@link Subscription} and {@link Notification} objects.
 	 * Same as <code>mWoT.getDatabase();</code>
 	 */
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 
 	/**
 	 * The SubscriptionManager schedules execution of its notification deployment thread
@@ -1402,7 +1400,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 	 * 
 	 * <b>Thread safety:</b><br>
 	 * This must be called while locking upon the {@link WebOfTrust}, the SubscriptionManager
-	 * and the {@link Persistent#transactionLock(ExtObjectContainer)}.<br>
+	 * and the {@link Persistent#transactionLock(Database)}.<br>
 	 * You must take care of transaction management.<br>
 	 * 
 	 * @throws SubscriptionExistsAlreadyException
@@ -1848,7 +1846,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
      * pass object such as clones which must not be stored in the database for consistency reasons
      * (= not duplicating the objects in the main tables).<br><br>
 	 * 
-	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(ExtObjectContainer)} when calling this function!
+	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(Database)} when calling this function!
 	 * 
 	 * @param oldIdentity A {@link Identity#clone()} of the {@link Identity} BEFORE the changes happened. In other words the old version of it.
 	 * @param newIdentity The new version of the {@link Identity} as stored in the database now. 
@@ -1881,7 +1879,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
      * pass object such as clones which must not be stored in the database for consistency reasons
      * (= not duplicating the objects in the main tables).<br><br>
 	 * 
-	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(ExtObjectContainer)} when calling this function!
+	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(Database)} when calling this function!
 	 * 
 	 * @param oldTrust A {@link Trust#clone()} of the {@link Trust} BEFORE the changes happened. In other words the old version of it.
 	 * @param newTrust The new version of the {@link Trust} as stored in the database now.
@@ -1911,7 +1909,7 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
      * pass object such as clones which must not be stored in the database for consistency reasons
      * (= not duplicating the objects in the main tables).<br><br>
 	 * 
-	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(ExtObjectContainer)} when calling this function!
+	 * You must synchronize on this {@link SubscriptionManager} and the {@link Persistent#transactionLock(Database)} when calling this function!
 	 * 
 	 * @param oldScore A {@link Score#clone()} of the {@link Score} BEFORE the changes happened. In other words the old version of it.
 	 * @param newScore The new version of the {@link Score} as stored in the database now.
@@ -1993,9 +1991,9 @@ public final class SubscriptionManager implements Daemon, PrioRunnable {
 	 */
 	private void scheduleNotificationProcessing() {
         // We do not do the following commented out assert() because:
-        // 1) WebOfTrust.upgradeDB() can rightfully cause this function to be called before start()
+        // 1) Db4oDatabaseUpgrade can rightfully cause this function to be called before start()
         //    (in case it calls functions which create Notifications):
-        //    upgradeDB()'s job is to update outdated databases to a new database format. No
+        //    Db4oDatabaseUpgrade's job is to update outdated databases to a new database format. No
         //    subsystem of WOT which accesses the database should be start()ed before the database
         //    has been converted to the current format, including the SubscriptionManager.
         // 2) It doesn't matter if we don't process Notifications which were queued before start():

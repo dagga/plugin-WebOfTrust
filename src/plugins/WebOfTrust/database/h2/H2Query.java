@@ -205,7 +205,7 @@ final class H2Query implements Query {
 	private abstract class H2Constraint implements Constraint {
 
 		/**
-		 * Adds a condition which is either true or false, but not unknown.
+		 * Adds a condition. If it is unknown because a field is null, the constraint does not match.
 		 *
 		 * @param table The one of the objects which have the constraints.
 		 */
@@ -231,17 +231,19 @@ final class H2Query implements Query {
 
 		private final H2Constraint mSecond;
 
+		private boolean mNot = false;
+
 		OrConstraint(H2Constraint first, H2Constraint second) {
 			mFirst = first;
 			mSecond = second;
 		}
 
 		@Override void appendSQL(Table table, StringBuilder sql, List<Object> parameters) {
-			sql.append('(');
+			sql.append(mNot ? "NOT COALESCE(" : "(");
 			mFirst.appendSQL(table, sql, parameters);
 			sql.append(" OR ");
 			mSecond.appendSQL(table, sql, parameters);
-			sql.append(')');
+			sql.append(mNot ? ", FALSE)" : ")");
 		}
 
 		@Override public Constraint identity() {
@@ -257,7 +259,8 @@ final class H2Query implements Query {
 		}
 
 		@Override public Constraint not() {
-			throw newException();
+			mNot = !mNot;
+			return this;
 		}
 
 		@Override public Constraint like() {

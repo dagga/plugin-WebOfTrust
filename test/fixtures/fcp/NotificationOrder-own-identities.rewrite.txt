@@ -1,0 +1,21 @@
+# H trusts K more, M, T1 and T2 are new: 19
+Identity T2: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T2: none -> 100 "" of edition 2
+Score O1>T2: none -> value 40, rank 2, capacity 16
+Score O2>T2: none -> value 40, rank 2, capacity 16
+Score O3>T2: none -> value 40, rank 2, capacity 16
+Trust H>K: 10 "" of edition 1 -> 60 "" of edition 2
+Score O1>K: value 4, rank 2, capacity 16 -> value 24, rank 2, capacity 16
+Score O2>K: value 4, rank 2, capacity 16 -> value 24, rank 2, capacity 16
+Score O3>K: value 4, rank 2, capacity 16 -> value 24, rank 2, capacity 16
+Identity T1: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T1: none -> -1 "" of edition 2
+Score O1>T1: none -> value 0, rank 2147483647, capacity 0
+Score O2>T1: none -> value 0, rank 2147483647, capacity 0
+Score O3>T1: none -> value 0, rank 2147483647, capacity 0
+Trust H>M: none -> 0 "" of edition 2
+Score O1>M: none -> value 0, rank 2147483647, capacity 0
+Score O2>M: none -> value 0, rank 2147483647, capacity 0
+Score O3>M: none -> value 0, rank 2147483647, capacity 0
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, trust list
+

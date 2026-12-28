@@ -8,23 +8,12 @@ import static java.lang.Math.max;
 import static java.util.Arrays.copyOfRange;
 import static java.util.Arrays.sort;
 import static plugins.WebOfTrust.DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMPUTATION;
-import static plugins.WebOfTrust.XMLTransformer.MAX_IDENTITY_XML_TRUSTEE_AMOUNT;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.lang.reflect.Field;
 import java.net.MalformedURLException;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,11 +38,14 @@ import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
+import plugins.WebOfTrust.database.h2.H2Database;
 import plugins.WebOfTrust.introduction.IntroductionClient;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
 import plugins.WebOfTrust.introduction.IntroductionServer;
-import plugins.WebOfTrust.introduction.OwnIntroductionPuzzle;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloader;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
@@ -65,14 +57,6 @@ import plugins.WebOfTrust.ui.web.WebInterface;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.StopWatch;
 
-import com.db4o.Db4o;
-import com.db4o.ObjectContainer;
-import com.db4o.ObjectSet;
-import com.db4o.defragment.Defragment;
-import com.db4o.defragment.DefragmentConfig;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
-import com.db4o.reflect.jdk.JdkReflector;
 
 import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
@@ -98,9 +82,7 @@ import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;
 import freenet.support.PooledExecutor;
 import freenet.support.SimpleFieldSet;
-import freenet.support.SizeUtil;
 import freenet.support.api.Bucket;
-import freenet.support.io.FileUtil;
 
 /**
  * A web of trust plugin based on Freenet.
@@ -127,57 +109,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public static final int DATABASE_FORMAT_VERSION = 8;
 
 	/**
-	 * The oldest database format version which {@link #openDatabase(File, boolean)} accepts. It
-	 * refuses existing databases of older formats before writing anything to them, see
-	 * {@link #getTooOldDatabaseFormatMessage(int, File)}.
-	 * 
-	 * 1 is the first format. The upgrade code of the formats 1 to 3 was removed, see
-	 * https://bugs.freenetproject.org/view.php?id=6129: The one of format 3 deleted all
-	 * {@link FreenetURI} objects which were not referenced by the classes which existed in 2013,
-	 * which is dangerous for any newer code. Release build0021 can still upgrade them to format 7.
-	 * Databases of an older format than {@link #DATABASE_FORMAT_VERSION} are copied to a backup
-	 * file before being upgraded, see {@link #backupDatabaseBeforeUpgrade(File, int)}. */
-	static final int OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION = 4;
-
-	/**
-	 * Before {@link #upgradeDB()} upgrades a database of an older format,
-	 * {@link #openDatabase(File, boolean)} copies the database file to a file of the same name
-	 * plus this suffix plus the old format version, e.g. "WebOfTrust.db4o.backup-format7", see
-	 * {@link #backupDatabaseBeforeUpgrade(File, int)}.
-	 * 
-	 * ATTENTION: The name must differ from the ".backup" file of
-	 * {@link #defragmentDatabase(File)}, which deletes it after a successful defragmentation. */
-	static final String DATABASE_UPGRADE_BACKUP_SUFFIX = ".backup-format";
-
-	/**
-	 * {@link #backupDatabaseBeforeUpgrade(File, int)} never overwrites an existing backup, it
-	 * appends "-2", "-3", etc. to the name instead. It refuses to create more than this number
-	 * of backups of the same format version, which would e.g. happen if the upgrade failed at
-	 * every startup: Each backup is as large as the database. */
-	static final int DATABASE_UPGRADE_BACKUP_MAX_COUNT = 10;
-
-	/**
-	 * The Java heap which the upgrade of a database to format 8 needs, besides
-	 * {@link #UPGRADE_HEAP_PER_TRUST} per {@link Trust}: upgradeDatabaseFormatVersion7() changes
-	 * all Trusts in a single transaction, so they all stay in memory until it commits.
-	 * {@link #openDatabase(File, boolean)} refuses to upgrade if the heap is smaller than that,
-	 * see {@link #checkHeapForUpgrade(long, long, int)}: Running out of memory during the upgrade
-	 * also broke other parts of the node, e.g. FProxy, and every restart would try again.
-	 *
-	 * Measured in a node on a database of 21146 identities and 369136 Trusts (GitHub issue #7):
-	 * With -Xmx512m, i.e. a {@link Runtime#maxMemory()} of 494 MiB, the upgrade succeeded and
-	 * the live heap reached 405 MiB. With -Xmx384m it ran out of memory. The values here require
-	 * 451 MiB for that database. */
-	static final long UPGRADE_HEAP_BASE = 64L * 1024 * 1024;
-
-	/** @see #UPGRADE_HEAP_BASE */
-	static final long UPGRADE_HEAP_PER_TRUST = 1100;
-
-	/**
-	 * For unit tests only: If this system property is set, {@link #checkHeapForUpgrade(long,
-	 * long, int)} uses its value as the maximal heap instead of {@link Runtime#maxMemory()}.
-	 * A system property because the tests load WoT from its JAR, with a class loader of its own. */
-	static final String UPGRADE_MAX_HEAP_TEST_PROPERTY = "WOT_test_upgradeMaxHeap";
+	 * For unit tests only: This system property chooses the database, "db4o" or "h2", see
+	 * {@link #openDatabase(File, boolean)}. A system property because some tests load WoT from its
+	 * JAR, with a class loader of its own. */
+	private static final String TEST_DATABASE_PROPERTY = "WOT_test_database";
 
 	/* References from the node */
 	
@@ -190,7 +125,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	
 	/* Database & configuration of the plugin */
 	private File mDatabaseFile;
-	private ExtObjectContainer mDB;
+	private Database mDB;
 	private Configuration mConfig;
 	private IntroductionPuzzleStore mPuzzleStore;
 	
@@ -274,7 +209,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 	private final HashMap<String, FetchStateBeforeScoreChange> mFetchStatesBeforeScoreChange
 		= new HashMap<>();
 	
-	private boolean mTrustListImportInProgress = false;
+	/** Not private because {@link Db4oDatabaseUpgrade} also needs it. */
+	boolean mTrustListImportInProgress = false;
 	
 	
 	/* User interfaces */
@@ -314,7 +250,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		try {
 			// This used to throw unconditionally to prevent half-finished database formats from
 			// getting into the wild. Databases of older formats are now copied to a backup by
-			// openDatabase() and then upgraded by upgradeDB().
+			// openDatabase() and then upgraded by Db4oDatabaseUpgrade.
 			
 			Logger.normal(this, "Web Of Trust plugin version " + Version.getMarketingVersion() + " starting up...");
 			
@@ -322,10 +258,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 			System.setProperty("java.awt.headless", "true"); 
 	
 			mPR = myPR;
-			
-			/* TODO: This can be used for clean copies of the database to get rid of corrupted internal db4o structures. 
-			/* We should provide an option on the web interface to run this once during next startup and switch to the cloned database */
-			// cloneDatabase(getDatabaseFile(), new File(getUserDataDirectory(), DATABASE_FILENAME + ".clone"));
 			
 			mDB = openDatabase(getDatabaseFile(), true);
 			
@@ -365,7 +297,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 
 
 			// Please ensure that no threads are using the IntroductionPuzzleStore / IdentityFetcher / SubscriptionManager while this is executing.
-			upgradeDB();
+			new Db4oDatabaseUpgrade(this).upgradeIfNecessary();
 
 			
 			mInserter = new IdentityInserter(this);
@@ -399,9 +331,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 						
 			// Database is up now, integrity is checked. We can start to actually do stuff
 			
-			// TODO: This can be used for doing backups. Implement auto backup, maybe once a week or month
-			//backupDatabase(new File(getUserDataDirectory(), DATABASE_FILENAME + ".backup"));
-
 			mSubscriptionManager.start();
 			
 			
@@ -530,813 +459,26 @@ public final class WebOfTrust extends WebOfTrustInterface
         return wotDirectory;
 	}
 
-	/** Same as {@link #getNewDatabaseConfiguration(boolean)} with parameter readOnly = false. */
-	private com.db4o.config.Configuration getNewDatabaseConfiguration() {
-		return getNewDatabaseConfiguration(false);
-	}
-
-	private com.db4o.config.Configuration getNewDatabaseConfiguration(boolean readOnly) {
-		com.db4o.config.Configuration cfg = Db4o.newConfiguration();
-		
-		if(readOnly)
-			cfg.readOnly(true);
-		
-		// Required config options:
-		cfg.reflectWith(new JdkReflector(getPluginClassLoader()));
-		cfg.activationDepth(Persistent.DEFAULT_ACTIVATION_DEPTH);
-		cfg.updateDepth(1); // This must not be changed: We only activate(this, 1) before store(this).
-		Logger.normal(this, "Default activation depth: " + cfg.activationDepth());
-		cfg.exceptionsOnNotStorable(true);
-        // The shutdown hook does auto-commit. We do NOT want auto-commit: if a transaction hasn't commit()ed, it's not safe to commit it.
-        cfg.automaticShutDown(false);
-        
-        // Performance config options:
-        cfg.callbacks(false); // We don't use callbacks yet. TODO: Investigate whether we might want to use them
-        cfg.classActivationDepthConfigurable(false);
-        
-        // Registration of indices (also performance)
-        
-        // ATTENTION: Also update cloneDatabase() when adding new classes!
-        @SuppressWarnings("unchecked")
-		final Class<? extends Persistent>[] persistentClasses = new Class[] {
-        	Configuration.class,
-        	Identity.class,
-        	OwnIdentity.class,
-        	Trust.class,
-        	Score.class,
-        	IdentityDownloaderFast.DownloadSchedulerCommand.class,
-        	IdentityDownloaderFast.StartDownloadCommand.class,
-        	IdentityDownloaderFast.StopDownloadCommand.class,
-        	IdentityFetcher.IdentityFetcherCommand.class,
-        	IdentityFetcher.AbortFetchCommand.class,
-        	IdentityFetcher.StartFetchCommand.class,
-        	IdentityFetcher.UpdateEditionHintCommand.class,
-        	SubscriptionManager.Client.class,
-        	SubscriptionManager.Subscription.class,
-        	SubscriptionManager.IdentitiesSubscription.class,
-        	SubscriptionManager.ScoresSubscription.class,
-        	SubscriptionManager.TrustsSubscription.class,
-        	SubscriptionManager.Notification.class,
-        	SubscriptionManager.ObjectChangedNotification.class,
-        	SubscriptionManager.BeginSynchronizationNotification.class,
-        	SubscriptionManager.EndSynchronizationNotification.class,
-        	SubscriptionManager.IdentityChangedNotification.class,
-        	SubscriptionManager.ScoreChangedNotification.class,
-        	SubscriptionManager.TrustChangedNotification.class,
-        	EditionHint.class,
-        	IntroductionPuzzle.class,
-        	OwnIntroductionPuzzle.class
-        };
-        
-        for(Class<? extends Persistent> clazz : persistentClasses) {
-        	boolean classHasIndex = clazz.getAnnotation(Persistent.IndexedClass.class) != null;
-        	
-        	// TODO: We enable class indexes for all classes to make sure nothing breaks because it is the db4o default, check whether enabling
-        	// them only for the classes where we need them does not cause any harm.
-        	classHasIndex = true;
-        	
-        	if(logDEBUG) Logger.debug(this, "Persistent class: " + clazz.getCanonicalName() + "; hasIndex==" + classHasIndex);
-        	
-        	// TODO: Make very sure that it has no negative side effects if we disable class indices for some classes
-        	// Maybe benchmark in comparison to a database which has class indices enabled for ALL classes.
-        	cfg.objectClass(clazz).indexed(classHasIndex);
-   
-        	// Check the class' fields for @IndexedField annotations
-        	for(Field field : clazz.getDeclaredFields()) {
-        		if(field.getAnnotation(Persistent.IndexedField.class) != null) {
-        			if(logDEBUG) Logger.debug(this, "Registering indexed field " + clazz.getCanonicalName() + '.' + field.getName());
-        			cfg.objectClass(clazz).objectField(field.getName()).indexed(true);
-        		}
-        	}
-        	
-    		// Check whether the class itself has an @IndexedField annotation
-    		final Persistent.IndexedField annotation =  clazz.getAnnotation(Persistent.IndexedField.class);
-    		if(annotation != null) {
-        		for(String fieldName : annotation.names()) {
-        			if(logDEBUG) Logger.debug(this, "Registering indexed field " + clazz.getCanonicalName() + '.' + fieldName);
-        			cfg.objectClass(clazz).objectField(fieldName).indexed(true);
-        		}
-    		}
-        }
-        
-        // TODO: We should check whether db4o inherits the indexed attribute to child classes, for example for this one:
-        // Unforunately, db4o does not provide any way to query the indexed() property of fields, you can only set it
-        // We might figure out whether inheritance works by writing a benchmark.
-        
-        return cfg;
-	}
-	
-	private synchronized void restoreDatabaseBackup(File databaseFile, File backupFile) throws IOException {
-		Logger.warning(this, "Trying to restore database backup: " + backupFile.getAbsolutePath());
-		
+	/**
+	 * Opens the database, creates it if it does not exist. This is the only place which decides
+	 * which implementation of {@link Database} is used.
+	 *
+	 * @param mayUpgrade See {@link Db4oDatabaseFile#open(WebOfTrust, File, boolean)}.
+	 */
+	private synchronized Database openDatabase(File file, boolean mayUpgrade) {
 		if(mDB != null)
 			throw new RuntimeException("Database is opened already!");
-		
-		if(backupFile.exists()) {
-			try {
-				FileUtil.secureDelete(databaseFile);
-			} catch(IOException e) {
-				Logger.warning(this, "Deleting of the database failed: " + databaseFile.getAbsolutePath());
-			}
-			
-			if(backupFile.renameTo(databaseFile)) {
-				Logger.warning(this, "Backup restored!");
-			} else {
-				throw new IOException("Unable to rename backup file back to database file: " + databaseFile.getAbsolutePath());
-			}
 
-		} else {
-			throw new IOException("Cannot restore backup, it does not exist!");
-		}
-	}
-
-	private synchronized void defragmentDatabase(File databaseFile) throws IOException {
-		Logger.normal(this, "Defragmenting database ...");
-		
-		if(mDB != null) 
-			throw new RuntimeException("Database is opened already!");
-		
-		if(mPR == null) {
-			Logger.normal(this, "No PluginRespirator found, probably running as unit test, not defragmenting.");
-			return;
-		}
-		
-
-		final File backupFile = new File(databaseFile.getAbsolutePath() + ".backup");
-		
-		if(backupFile.exists()) {
-			if(!databaseFile.exists() || databaseFile.length() == 0) {
-				Logger.warning(this, "Backup file exists while main database file does not or is empty, maybe the node was shot during defrag. Restoring backup...");
-				restoreDatabaseBackup(databaseFile, backupFile);			
-			} else {
-				Logger.error(this, "Not defragmenting database: Backup AND main database exist, maybe the node was shot during defrag: " + backupFile.getAbsolutePath());
-				return;
-			}
-		}	
-		
-		// Open it first, because defrag will throw if it needs to upgrade the file.
-		{
-			// Db4o will throw during defragmentation if new fields were added to classes and we didn't initialize their values on existing
-			// objects before defragmenting. So we just don't defragment if the database format version has changed.
-			final boolean canDefragment = peekDatabaseFormatVersion(databaseFile) == WebOfTrust.DATABASE_FORMAT_VERSION;
-
-			if(!canDefragment) {
-				Logger.normal(this, "Not defragmenting, database format version changed!");
-				return;
-			}
-			
-			final ObjectContainer database = Db4o.openFile(getNewDatabaseConfiguration(), databaseFile.getAbsolutePath());
-
-			// Check whether the minimal delay between defragmentations is expired
-			// TODO: Code quality: Only update last defrag date if defragmentation actually succeeds
-			boolean mayDefrag = tryUpdateLastDefragDate(this, database.ext());
-			
-			while(!database.close());
-
-			if(!mayDefrag) {
-				Logger.normal(this, "Not defragmenting, minimal delay not expired.");
-				return;
-			}
-			
-			if(!databaseFile.exists()) {
-				Logger.error(this, "Database file does not exist after openFile: " + databaseFile.getAbsolutePath());
-				return;
-			}
-		}
-
-		final File tmpFile = new File(databaseFile.getAbsolutePath() + ".temp");
-		FileUtil.secureDelete(tmpFile);
-
-		/* As opposed to the default, BTreeIDMapping uses an on-disk file instead of in-memory for mapping IDs. 
-		/* Reduces memory usage during defragmentation while being slower.
-		/* However as of db4o 7.4.63.11890, it is bugged and prevents defragmentation from succeeding for my database, so we don't use it for now. */
-		final DefragmentConfig config = new DefragmentConfig(databaseFile.getAbsolutePath(), 
-																backupFile.getAbsolutePath()
-															//	,new BTreeIDMapping(tmpFile.getAbsolutePath())
-															);
-		
-		/* Delete classes which are not known to the classloader anymore - We do NOT do this because:
-		/* - It is buggy and causes exceptions often as of db4o 7.4.63.11890
-		/* - WOT has always had proper database upgrade code (function upgradeDB()) and does not rely on automatic schema evolution.
-		/*   If we need to get rid of certain objects we should do it in the database upgrade code, */
-		// config.storedClassFilter(new AvailableClassFilter());
-		
-		config.db4oConfig(getNewDatabaseConfiguration());
-		
-		try {
-			Defragment.defrag(config);
-		} catch (Exception e) {
-			Logger.error(this, "Defragment failed", e);
-			
-			try {
-				restoreDatabaseBackup(databaseFile, backupFile);
-				return;
-			} catch(IOException e2) {
-				Logger.error(this, "Unable to restore backup", e2);
-				throw new IOException(e);
-			}
-		}
-
-		final long oldSize = backupFile.length();
-		final long newSize = databaseFile.length();
-
-		if(newSize <= 0) {
-			Logger.error(this, "Defrag produced an empty file! Trying to restore old database file...");
-			
-			databaseFile.delete();
-			try {
-				restoreDatabaseBackup(databaseFile, backupFile);
-			} catch(IOException e2) {
-				Logger.error(this, "Unable to restore backup", e2);
-				throw new IOException(e2);
-			}
-		} else {
-			final double change = 100.0 * (((double)(oldSize - newSize)) / ((double)oldSize));
-			FileUtil.secureDelete(tmpFile);
-			FileUtil.secureDelete(backupFile);
-			Logger.normal(this, "Defragment completed. "+SizeUtil.formatSize(oldSize)+" ("+oldSize+") -> "
-					+SizeUtil.formatSize(newSize)+" ("+newSize+") ("+(int)change+"% shrink)");
-		}
-
-	}
-
-	
-	/**
-	 * ATTENTION: This function is duplicated in the Freetalk plugin, please backport any changes.
-	 * 
-	 * Initializes the plugin's db4o database.
-	 *
-	 * If the database is of an older format than {@link #DATABASE_FORMAT_VERSION}, i.e. if
-	 * {@link #upgradeDB()} will upgrade it, it is first copied to a backup file by
-	 * {@link #backupDatabaseBeforeUpgrade(File, int)}: The upgrade only works in one direction,
-	 * older versions of WoT refuse an upgraded database. The copy is taken before anything opens
-	 * the database for writing. If it fails, this throws without having modified the database.
-	 *
-	 * @param mayUpgrade
-	 *     If false, databases of an older format are refused without modifying them, and without
-	 *     a backup. For the unit test constructor {@link #WebOfTrust(String)}, which cannot
-	 *     upgrade them as {@link #upgradeDB()} needs the subsystems which it doesn't create.
-	 */
-	private synchronized ExtObjectContainer openDatabase(File file, boolean mayUpgrade) {
-		Logger.normal(this, "Opening database using db4o " + Db4o.version());
-		
-		// Opens the database read-only, so it is safe to call before the below checks.
-		final int formatVersion = peekDatabaseFormatVersion(file);
-		
-		if(formatVersion > WebOfTrust.DATABASE_FORMAT_VERSION) {
-			throw new RuntimeException(
-			    "The format of your WoT database is newer than the WoT plugin you tried to load. "
-			  + "Please upgrade to the latest version of the WoT plugin!");
-		}
-		
-		// -1 means that the database doesn't exist yet or contains no Configuration, so it will
-		// be created with the current format.
-		if(formatVersion != -1 && formatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
-			throw new UnsupportedOperationException(
-				getTooOldDatabaseFormatMessage(formatVersion, file));
-		}
-		
-		if(mDB != null) 
-			throw new RuntimeException("Database is opened already!");
-
-		if(formatVersion != -1 && formatVersion < WebOfTrust.DATABASE_FORMAT_VERSION) {
-			if(!mayUpgrade) {
-				throw new UnsupportedOperationException(
-				    "The format version of the WoT database is " + formatVersion + ", expected: "
-				  + WebOfTrust.DATABASE_FORMAT_VERSION + ". The unit test constructor does not "
-				  + "upgrade databases, the database was not changed: " + file);
-			}
-
-			// Before the backup: Otherwise each refused attempt would leave one behind.
-			checkHeapForUpgrade(peekTrustCount(file),
-				Long.getLong(UPGRADE_MAX_HEAP_TEST_PROPERTY, Runtime.getRuntime().maxMemory()),
-				formatVersion);
-
-			try {
-				File backup = backupDatabaseBeforeUpgrade(file, formatVersion);
-				Logger.warning(this, "Your WoT database will now be upgraded from format version "
-				    + formatVersion + " to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Older "
-				    + "versions of WoT cannot use the upgraded database. A copy of the database "
-				    + "before the upgrade was stored in: " + backup.getAbsolutePath());
-			} catch(IOException e) {
-				throw new RuntimeException(
-				    "The format version of your WoT database is " + formatVersion + " and must "
-				  + "be upgraded to " + WebOfTrust.DATABASE_FORMAT_VERSION + ". Before that, "
-				  + "WoT copies the database file, but copying failed: " + e.getMessage()
-				  + " The database was not changed. Please make sure there is enough free disk "
-				  + "space and that the directory is writable: " + file.getParentFile(), e);
-			}
-		}
-		
-		try {
-			defragmentDatabase(file);
-		} catch (IOException e) {
-			throw new RuntimeException(e);
-		}
-
-		return Db4o.openFile(getNewDatabaseConfiguration(), file.getAbsolutePath()).ext();
-	}
-
-	/** @return The Java heap which upgrading a database with the given number of {@link Trust}s
-	 *      to format 8 needs, see {@link #UPGRADE_HEAP_BASE}. */
-	static long getHeapNeededForUpgrade(long trustCount) {
-		return UPGRADE_HEAP_BASE + trustCount * UPGRADE_HEAP_PER_TRUST;
-	}
-
-	/**
-	 * Refuses to upgrade a database with the given number of {@link Trust}s if the given maximal
-	 * Java heap is smaller than {@link #getHeapNeededForUpgrade(long)}.
-	 *
-	 * @param maxHeap {@link Runtime#maxMemory()}, {@link Long#MAX_VALUE} if there is no limit.
-	 * @throws UnsupportedOperationException With a message for the user, which the node shows as
-	 *     the reason why the plugin could not be loaded. */
-	static void checkHeapForUpgrade(long trustCount, long maxHeap, int formatVersion) {
-		final long needed = getHeapNeededForUpgrade(trustCount);
-		if(maxHeap >= needed)
-			return;
-
-		final long mebibyte = 1024 * 1024;
-		// Runtime.maxMemory() is smaller than -Xmx, e.g. 494 MiB for -Xmx512m, so this asks for
-		// some more, rounded up to a multiple of 128 MiB.
-		final long recommended = ((needed * 11 / 10) / (128 * mebibyte) + 1) * 128;
-		throw new UnsupportedOperationException(
-			"The format version of your WoT database is " + formatVersion + " and must be "
-		  + "upgraded to " + DATABASE_FORMAT_VERSION + ", but Java may not use enough memory for "
-		  + "that: The database contains " + trustCount + " trust values, the upgrade needs about "
-		  + (needed / mebibyte) + " MiB of memory, the maximum is " + (maxHeap / mebibyte)
-		  + " MiB. The database was not changed. Please allow Freenet to use at least "
-		  + recommended + " MiB of memory and restart it: In the file wrapper.conf in the "
-		  + "Freenet directory, set wrapper.java.maxmemory=" + recommended + ".");
-	}
-
-	/**
-	 * @return The message with which {@link #openDatabase(File, boolean)} refuses a database of
-	 *     a format older than {@link #OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION}. The node shows
-	 *     it to the user as the reason why the plugin could not be loaded. */
-	static String getTooOldDatabaseFormatMessage(int formatVersion, File file) {
-		return "The format version of your WoT database is " + formatVersion + ". It is too old: "
-			+ "This version of the WoT plugin can only upgrade format version "
-			+ OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION + " and newer. The database was not "
-			+ "changed. To keep your identities and trust values, load WoT 0.4.5 build0021 "
-			+ "once, which upgrades the database to format version 7, then load this version. "
-			+ "Or move the database file away to start with a new database: " + file;
-	}
-
-	/**
-	 * Copies the given database file to a new backup file next to it, before
-	 * {@link #upgradeDB()} upgrades the database from the given old format version.
-	 * The name of the backup is the name of the database file plus
-	 * {@link #DATABASE_UPGRADE_BACKUP_SUFFIX} plus the format version, e.g.
-	 * "WebOfTrust.db4o.backup-format7". An existing file is never overwritten: If the name is
-	 * taken, e.g. by the backup of a previous attempt to upgrade, "-2", "-3", ... is appended,
-	 * up to {@link #DATABASE_UPGRADE_BACKUP_MAX_COUNT}.
-	 *
-	 * The copy is first written to a temporary file in the same directory, flushed to disk,
-	 * compared against the database file, and only then renamed to the name of the backup. If
-	 * anything fails the temporary file is deleted, so no partial backup is left behind.
-	 * The database file is only read, never modified.
-	 *
-	 * ATTENTION: The database must not be open for writing while this runs, also not by db4o's
-	 * read-only {@link #peekDatabaseFormatVersion(File)}, which closes it before returning.
-	 *
-	 * @return The backup file.
-	 * @throws IOException If the copy could not be created, e.g. because the disk is full, the
-	 *     directory is not writable, or all names of backups are taken. */
-	static File backupDatabaseBeforeUpgrade(File databaseFile, int formatVersion)
-			throws IOException {
-
-		final File directory = databaseFile.getAbsoluteFile().getParentFile();
-		final String backupName
-			= databaseFile.getName() + DATABASE_UPGRADE_BACKUP_SUFFIX + formatVersion;
-
-		if(!databaseFile.isFile())
-			throw new IOException("Database file does not exist: " + databaseFile);
-
-		final long length = databaseFile.length();
-
-		// Not necessary as writing would fail anyway, but gives a clearer error message.
-		final long usableSpace = directory.getUsableSpace();
-		if(usableSpace > 0 && usableSpace < length) {
-			throw new IOException("Not enough free disk space for a copy of the database: "
-				+ "needed: " + length + " bytes; available: " + usableSpace + " bytes.");
-		}
-
-		File temporary = null;
-		try {
-			temporary = File.createTempFile(backupName + "-", ".tmp", directory);
-
-			final byte[] databaseHash = copyAndHash(databaseFile, temporary);
-
-			// Paranoid check: Read the copy back from the disk and compare it.
-			if(temporary.length() != length || !Arrays.equals(databaseHash, hash(temporary)))
-				throw new IOException("The copy differs from the database file: " + temporary);
-
-			for(int i = 1; i <= DATABASE_UPGRADE_BACKUP_MAX_COUNT; ++i) {
-				final File backup = new File(directory, i == 1 ? backupName : backupName + "-" + i);
-				if(backup.exists())
-					continue;
-
-				try {
-					// Without REPLACE_EXISTING this refuses to overwrite a file which was created
-					// in the meantime.
-					Files.move(temporary.toPath(), backup.toPath());
-				} catch(FileAlreadyExistsException e) {
-					continue;
-				}
-				temporary = null;
-				return backup;
-			}
-
-			throw new IOException("Too many backups of the database exist already: "
-				+ new File(directory, backupName) + " and the files with the suffixes -2 to -"
-				+ DATABASE_UPGRADE_BACKUP_MAX_COUNT + ". Please move them away.");
-		} finally {
-			if(temporary != null && temporary.exists() && !temporary.delete()) {
-				Logger.error(WebOfTrust.class,
-					"Cannot delete temporary copy of the database: " + temporary);
-			}
-		}
-	}
-
-	/**
-	 * Copies source to target and flushes target to the disk.
-	 * @return The SHA-256 hash of the copied data. */
-	private static byte[] copyAndHash(File source, File target) throws IOException {
-		final MessageDigest digest = newSHA256();
-		final FileInputStream in = new FileInputStream(source);
-		try {
-			final FileOutputStream out = new FileOutputStream(target);
-			try {
-				final byte[] buffer = new byte[64 * 1024];
-				int read;
-				while((read = in.read(buffer)) > 0) {
-					digest.update(buffer, 0, read);
-					out.write(buffer, 0, read);
-				}
-				out.flush();
-				out.getFD().sync();
-			} finally {
-				out.close();
-			}
-		} finally {
-			in.close();
-		}
-		return digest.digest();
-	}
-
-	/** @return The SHA-256 hash of the content of the given file. */
-	private static byte[] hash(File file) throws IOException {
-		final MessageDigest digest = newSHA256();
-		final FileInputStream in = new FileInputStream(file);
-		try {
-			final byte[] buffer = new byte[64 * 1024];
-			int read;
-			while((read = in.read(buffer)) > 0)
-				digest.update(buffer, 0, read);
-		} finally {
-			in.close();
-		}
-		return digest.digest();
-	}
-
-	private static MessageDigest newSHA256() {
-		try {
-			return MessageDigest.getInstance("SHA-256");
-		} catch(NoSuchAlgorithmException e) {
-			// Every implementation of Java must support SHA-256.
-			throw new RuntimeException(e);
-		}
-	}
-	
-	/**
-	 * ATTENTION: Please ensure that no threads are using the IntroductionPuzzleStore / IdentityFetcher / SubscriptionManager while this is executing.
-	 * It doesn't synchronize on the IntroductionPuzzleStore / IdentityFetcher / SubscriptionManager because it assumes that they are not being used yet.
-	 * (I didn't upgrade this function to do the locking because it would be much work to test the changes for little benefit)
-	 * 
-	 * ATTENTION: After having written upgrade code, it is a good idea to set the log level to DEBUG (see developer-documentation/Debugging.txt)
-	 * and check whether the startup database integrity test {@link #verifyDatabaseIntegrity()}y succeeds.
-	 */
-	private synchronized void upgradeDB() {
-		int databaseFormatVersion = mConfig.getDatabaseFormatVersion();
-		
-		if(databaseFormatVersion == WebOfTrust.DATABASE_FORMAT_VERSION)
-			return;
-		
-		// openDatabase() refuses them before, this is only a safety net.
-		if(databaseFormatVersion < OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION) {
-			throw new UnsupportedOperationException(
-				getTooOldDatabaseFormatMessage(databaseFormatVersion, getDatabaseFile()));
-		}
-	
-		Logger.normal(this, "Upgrading database format version " + databaseFormatVersion);
-		
-		//synchronized(this) { // Already done at function level
-		synchronized(mPuzzleStore) { // For deleteWithoutCommit(Identity) / restoreOwnIdentityWithoutCommit()
-		synchronized(mFetcher) { // For deleteWithoutCommit(Identity) / restoreOwnIdentityWithoutCommit()
-		synchronized(mSubscriptionManager) { // For deleteWithoutCommit(Identity) / restoreOwnIdentityWithoutCommit()
-		synchronized(Persistent.transactionLock(mDB)) {
-			try {
-				// Initializes Configuration.getConstantRandomPad(), which format 8 added, i.e.
-				// it belongs to upgradeDatabaseFormatVersion7(). But it must be done before all
-				// upgrade functions: EditionHint objects need it, and
-				// upgradeDatabaseFormatVersion4() creates them by restoreOwnIdentityWithoutCommit().
-				if(databaseFormatVersion < 8)
-					mConfig.upgradeDatabaseFormatVersion7();
-
-                // upgradeDatabaseFormatVersion12345() must be called before the individual upgrade
-                // functions. See its JavaDoc.
-                // Notice: The below switch() might call it again. That won't break anything.
-                if (databaseFormatVersion < 5)
-                    upgradeDatabaseFormatVersion12345();
-
-				// Formats 1 to 3 are refused, see OLDEST_UPGRADEABLE_DATABASE_FORMAT_VERSION.
-				switch(databaseFormatVersion) {
-					case 4: upgradeDatabaseFormatVersion4(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-                    case 5: upgradeDatabaseFormatVersion12345(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 6: upgradeDatabaseFormatVersion6(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 7: upgradeDatabaseFormatVersion7(); mConfig.setDatabaseFormatVersion(++databaseFormatVersion);
-					case 8: break;
-					default:
-						throw new UnsupportedOperationException("Your database is newer than this WOT version! Please upgrade WOT.");
-				}
-
-				mConfig.storeAndCommit();
-				Logger.normal(this, "Upgraded database to format version " + databaseFormatVersion);
-			} catch(RuntimeException e) {
-				Persistent.checkedRollbackAndThrow(mDB, this, e);
-			}
-		}
-		}
-		}
-		}
-
-		if(databaseFormatVersion != WebOfTrust.DATABASE_FORMAT_VERSION)
-			throw new RuntimeException("Your database is too outdated to be upgraded automatically, please create a new one by deleting " 
-					+ getDatabaseFile() + ". Contact the developers if you really need your old data.");
-	}
-	
-	/**
-	 * Upgrades database format version 4 to version 5.
-	 * 
-	 * This deletes {@link OwnIdentity} objects which duplicate non-own {@link Identity} objects
-	 * and restores a single OwnIdentity from the non-own one by
-	 * {@link #restoreOwnIdentityWithoutCommit(FreenetURI)}.
-	 * These could be caused to exist by a bug in {@link #createOwnIdentity(FreenetURI, String, boolean, String)}: It would not properly check whether
-	 * a matching {@link Identity} object already exists when creating an {@link OwnIdentity} object from a certain {@link FreenetURI}.
-	 * See <a href="https://bugs.freenetproject.org/view.php?id=6207">the relevant bugtracker entry</a>.
-	 * 
-	 * The upgrade of format 2, which was removed, did the same to fix the aftermath of
-	 * https://bugs.freenetproject.org/view.php?id=6085, which had the same symptoms: That was
-	 * caused by restoreOwnIdentity() not detecting that there is a non-own version of the
-	 * identity.
-	 */
-	private void upgradeDatabaseFormatVersion4() {
-		// The fix of restoreOwnIdentity() actually happened in Freenet itself: FreenetURI.deriveRequestURIFromInsertURI() was
-		// fixed to work with certain SSKs. So we need to make sure that we are actually running on a build which has the fix.
-		if(freenet.node.Version.buildNumber() < 1457)
-			throw new RuntimeException("You need at least Freenet build 1457 to use this WOT version!");
-
-		Logger.normal(this, "Searching for duplicate OwnIdentity objects...");
-		for(final Identity identity : getAllNonOwnIdentities()) {
-			final Query query = mDB.query();
-			query.constrain(OwnIdentity.class);
-			query.descend("mID").constrain(identity.getID());
-			final ObjectSet<OwnIdentity> duplicates = new Persistent.InitializingObjectSet<OwnIdentity>(this, query);
-			
-			if(duplicates.size() == 0)
-				continue;
-			
-			FreenetURI insertURI = null;
-			try {
-				// We need to prevent computeAllScoresWithoutCommit from happening in deleteWithoutCommit(Identity):
-				// It might fail if duplicates exist and the user has enabled assertions.
-				// beginTrustListImport() would delay it until we call finishTrustListImport() after we got rid of the
-				// duplicates. But it also contains asserts which fail. So we emulate its behavior:
-				assert(!mTrustListImportInProgress);
-				mTrustListImportInProgress = true;
-				
-				for(final OwnIdentity duplicate : duplicates) {
-					Logger.warning(this, "Found duplicate OwnIdentity during database upgrade, deleting it:" + duplicate);
-					deleteWithoutCommit(duplicate);
-					assert (insertURI == null || insertURI.equalsKeypair(duplicate.getInsertURI()));
-					insertURI = duplicate.getInsertURI();
-				}
-				finishTrustListImport();
-			} catch(RuntimeException e) {
-				abortTrustListImport(e);
-				throw e;
-			}
-		
-			Logger.warning(this, "Restoring a single OwnIdentity for the deleted duplicates...");
-			try {
-				restoreOwnIdentityWithoutCommit(insertURI);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		}
-	}
-
-    /**
-     * Upgrades necessary for all database format versions up to 5.<br>
-     * ATTENTION: Must be called before any further database format upgrade code, see the second
-     * to next section for an explanation.<br><br>
-     * 
-     * The {@link FreenetURI} functions for storing {@link FreenetURI} inside of db4o were removed
-     * from fred recently. Thus, we must store {@link FreenetURI} as {@link String} instead.<br>
-     * This function copies the {@link FreenetURI} members of stored {@link Identity} and
-     * {@link OwnIdentity} objects to the new String equivalents.<br><br>
-     * 
-     * This function must be called before all other database upgrade code because the
-     * {@link Identity} and {@link OwnIdentity} classes have been changed to only use the String
-     * field of their URIs. Thus, if we did not convert the FreenetURI to String before calling
-     * further database upgrade code, there would be {@link NullPointerException}s if the other
-     * database upgrade code used Identity/OwnIdentity functions which try to access the String URI.
-     * <br><br>
-     * 
-     * It is safe to call this function multiple times, as
-     * {@link Identity#upgradeDatabaseFormatVersion12345WithoutCommit()} is idempotent.<br><br>
-     * 
-     * TODO: When removing this upgrade code path, remove the following deprecated code as well:<br>
-     * - {@link Identity#mRequestURI}<br>
-     * - {@link Identity#upgradeDatabaseFormatVersion12345WithoutCommit()}<br>
-     * - {@link OwnIdentity#mInsertURI}<br>
-     * - {@link OwnIdentity#upgradeDatabaseFormatVersion12345WithoutCommit()}
-     */
-    @SuppressWarnings("unchecked")
-    private void upgradeDatabaseFormatVersion12345() {
-        Logger.normal(this, "Converting FreenetURI to String...");
-        for(Identity identity : getAllIdentities()) {
-            identity.upgradeDatabaseFormatVersion12345WithoutCommit();
-        }
-        
-        if(logDEBUG) {
-            // Since nothing should store FreenetURI inside the database anymore after the
-            // format upgrade of this function, it is quite easy to test whether the function works:
-            // Query the database for FreenetURI objects. We do this now...
-            Logger.debug(this, "Checking database for leaked FreenetURI objects...");
-            
-            final Query query = mDB.query();
-            query.constrain(FreenetURI.class);
-            
-            int leakCounter = 0;
-            for(FreenetURI uri : (ObjectSet<FreenetURI>)query.execute()) {
-                Logger.error(this, "Found leaked FreenetURI: " + uri);
-                ++leakCounter;
-                // Don't delete it: If this happens, there is a bug in this database format upgrade
-                // function, and it should be fixed. Also, this code only gets executed if DEBUG
-                // logging is enabled, so there wouldn't be any use in deleting it here.
-            }
-            
-            Logger.debug(this, "Count of leaked FreenetURI: " + leakCounter);
-        }
-        Logger.normal(this, "Finished converting FreenetURI to String.");
-    }
-
-	/**
-	 * Upgrades database format version 6 to version 7.<br><br>
-	 *
-	 * Initializes values of:<br>
-	 * {@link Configuration#getLastDefragDate()}<br>
-	 * {@link Configuration#getLastVerificationOfScoresDate()} */
-	private void upgradeDatabaseFormatVersion6() {
-		Logger.normal(this, "Setting dates of last defrag / score verification to 'now'...");
-
-		// We default to pretend that defrag/verification were just run: Old versions of WoT ran
-		// them at *every* startup, so we can safely assume they were just run.
-		mConfig.updateLastDefragDate();
-		mConfig.updateLastVerificationOfScoresDate();
-		mConfig.storeWithoutCommit();
-	}
-
-	/**
-	 * Upgrades database format version 7, the format of release build0021, to version 8, the
-	 * format of the new {@link IdentityDownloader} implementations of
-	 * https://bugs.freenetproject.org/view.php?id=3816<br><br>
-	 *
-	 * - Deletes the commands of the legacy {@link IdentityFetcher}.<br>
-	 * - {@link Configuration#getConstantRandomPad()} is initialized by {@link #upgradeDB()}
-	 *   before this is called, see there.<br>
-	 * - Schedules a defragmentation of the database at the next startup.<br>
-	 * - Sets the missing {@link Identity#getLastFetchedDate()} of fetched Identitys, see
-	 *   {@link Identity#upgradeDatabaseFormatVersion7WithoutCommit()}.<br>
-	 * - Calls {@link Identity#markForRefetch()} upon non-own Identitys whose current edition
-	 *   failed parsing, to fix the leftovers of a bug.<br>
-	 * - Initializes {@link Trust#getTrusteeEdition()} to -1, "unknown", for all Trusts.<br><br>
-	 * 
-	 * It does not create any {@link EditionHint} objects, see the comment at the end of the
-	 * function for why.<br>
-	 * It does not need to notify the {@link IdentityDownloader}s about anything: It is called
-	 * by {@link #upgradeDB()} before {@link IdentityDownloaderController#start()}, and the
-	 * downloaders compute their initial state from the database at start(), see the comment at
-	 * the ParsingFailed loop.<br><br>
-	 * 
-	 * ATTENTION: The upgrade only works in one direction, WoT of format 7 refuses a database of
-	 * format 8. {@link #openDatabase(File, boolean)} copies the database to a backup before, see
-	 * {@link #backupDatabaseBeforeUpgrade(File, int)}. */
-	private void upgradeDatabaseFormatVersion7() {
-		// IdentityFetcher is not being used during normal operation anymore, its only ever used
-		// for debugging (see IdentityDownloaderController.USE_LEGACY_REFERENCE_IMPLEMENTATION).
-		// As the IdentityFetcher only deletes its commands at startup, not at shutdown, old
-		// databases may contain stale IdentityFetcherCommand objects which wouldn't get deleted
-		// without starting the legacy IdentityFetcher.
-		// Thus we delete them manually now.
-		Logger.normal(this, "Deleting commands of the legacy IdentityFetcher ...");
-		IdentityFetcher f = new IdentityFetcher(this, null, null, mFetcher);
-		f.deleteAllCommandsWithoutCommit();
-		Logger.normal(this, "Deleting commands of the legacy IdentityFetcher finished.");
-		
-		// Configuration.upgradeDatabaseFormatVersion7() was already called by upgradeDB().
-		// New fields were added to classes, e.g. Trust.mTrusteeTrustListEdition, and the
-		// commands of the legacy IdentityFetcher were deleted. So compact the database by
-		// defragmenting it. This must happen at the next startup, not now:
-		// defragmentDatabase() only works upon a closed database whose format version is current,
-		// and it will be current once upgradeDB() has committed.
-		// This overrides the "defragmentation was just done" set by upgradeDatabaseFormatVersion6()
-		// for even older databases.
-		mConfig.scheduleDefragmentationWithoutCommit();
-		mConfig.storeWithoutCommit();
-		
-		Logger.normal(this, "Initializing missing dates of last fetch ...");
-		int fixedDates = 0;
-		for(Identity i : getAllIdentities()) {
-			if(i.upgradeDatabaseFormatVersion7WithoutCommit()) {
-				i.storeWithoutCommit();
-				++fixedDates;
-			}
-		}
-		Logger.normal(this, "Initialized missing dates of last fetch: " + fixedDates);
-		
-		Logger.normal(this, "Fixing leftovers from markForRefetch() bug ...");
-		for(Identity i : getAllIdentities()) {
-			if(i.getCurrentEditionFetchState() != FetchState.ParsingFailed)
-				continue;
-			
-			// OwnIdentity.markForRefetch() does nothing but log an error: The edition of an
-			// OwnIdentity is managed by the IdentityInserter and restoreOwnIdentity(), and
-			// IdentityDownloaderFast downloads all OwnIdentitys anyway.
-			if(i instanceof OwnIdentity)
-				continue;
-			
-			// Fix for bug in previous version of Identity.markForRefetch():
-			// It would not trigger a refetch upon ParsingFailed.
-			// See commit fb04bb371ad82ddfa786891936ee04b8922d7a48
-			// (Calling markForRefetch() again instead of manually correcting the FetchState
-			// will refetch one more edition than necessary, though that doesn't hurt because
-			// very few Identitys will be affected.)
-			// markForRefetch() demands that the IdentityDownloader is notified, i.e. that
-			// IdentityDownloader.storeRefetchCommandWithoutCommit() is called. That is not
-			// necessary here, and would have no effect, as the IdentityDownloaders aren't started
-			// yet and build their state from the database at start():
-			// - IdentityDownloaderFast.start() deletes all its commands of the previous session,
-			//   which would include the refetch command, and schedules the download of all
-			//   OwnIdentitys and their direct trustees at their getNextEditionToFetch(). So if it
-			//   downloads the Identity it starts at the decreased edition.
-			// - IdentityDownloaderSlow only downloads editions for which it has an EditionHint.
-			//   Its refetch command would only create them from Trust.getTrusteeEdition(), which
-			//   is unknown (-1) for all Trusts after this upgrade. It accepts the hints of the
-			//   trust lists downloaded after the upgrade for every edition above the decreased
-			//   getLastFetchedEdition(), so the Identity is downloaded again once one of its
-			//   trusters publishes a new trust list.
-			// tnr.DatabaseUpgradeFromFormat7Test.testParsingFailedIdentityIsRefetched() tests both.
-			Logger.normal(this, "Calling markForRefetch() upon: " + i);
-			i.markForRefetch();
-			i.storeWithoutCommit();
-		}
-		Logger.normal(this, "Finished fixing leftovers from markForRefetch() bug.");
-		
-		// The new IdentityDownloaderSlow only downloads editions of Identitys for which it has
-		// EditionHint objects. An EditionHint is the edition of an Identity which a single
-		// truster has published in its trust list, and Trust.getTrusteeEdition() keeps a copy of
-		// it. The old database doesn't contain this "truster -> trustee edition" information: We
-		// only stored the highest edition hint of all trusters, Identity.getLatestEditionHint(),
-		// which can be used for DoS by publishing a too high one. So we cannot create any
-		// EditionHint objects, and initialize Trust.getTrusteeEdition() to -1, "unknown".
-		// 
-		// The former FIXME here proposed to bootstrap the EditionHints by re-downloading all
-		// Identitys by Identity.markForRefetch(). We intentionally do NOT do that (decided in
-		// https://bugs.freenetproject.org/view.php?id=3816, "option A"):
-		// - Re-downloading all n Identitys on every upgraded node would be a one-time O(n^2)
-		//   burst of network-wide downloads during the adoption of the release, i.e. exactly
-		//   the load the new IdentityDownloaders are meant to avoid.
-		// - It wouldn't even work: IdentityDownloaderSlow downloads nothing without EditionHints,
-		//   so we would need to create synthetic hints, e.g. from the untrusted
-		//   Identity.getLatestEditionHint().
-		// - The existing data stays valid: All Identitys, Trusts and Scores of the old database
-		//   are kept, so nothing needs to be downloaded again to be usable.
-		// Instead the database converges organically:
-		// - IdentityDownloaderFast subscribes to the USKs of all OwnIdentitys and of the
-		//   Identitys they trust directly, e.g. the seed identities, at every start(). So
-		//   their new editions are downloaded as before.
-		// - Downloading a new edition of a trust list stores EditionHints for the trustees, so
-		//   IdentityDownloaderSlow then downloads the new editions of the Identitys further away,
-		//   hop by hop. Every Identity re-inserts its trust list at least every
-		//   IdentityInserter.MAX_UNCHANGED_TIME_BEFORE_REINSERT (3 days), so each hop takes at
-		//   most about that long until a new edition is noticed.
-		// Until then an Identity which isn't directly trusted by an OwnIdentity stays at the
-		// edition which the old database knew.
-		for(Trust t : getAllTrusts()) {
-			t.upgradeDatabaseFormatVersion7();
-			t.storeWithoutCommit();
+		final String testDatabase = System.getProperty(TEST_DATABASE_PROPERTY, "db4o");
+		switch(testDatabase) {
+			case "db4o":
+				return Db4oDatabaseFile.open(this, file, mayUpgrade);
+			case "h2":
+				return H2Database.open(
+					new File(file.getPath() + H2Database.FILE_EXTENSION), PersistentClasses.CLASSES);
+			default:
+				throw new IllegalArgumentException(
+					TEST_DATABASE_PROPERTY + " must be db4o or h2: " + testDatabase);
 		}
 	}
 
@@ -1459,202 +601,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 	}
 	
-	/**
-	 * Does not do proper synchronization! Only use it in single-thread-mode during startup.
-	 * 
-	 * Does a backup of the database using db4o's backup mechanism.
-	 * 
-	 * This will NOT fix corrupted internal structures of databases - use cloneDatabase if you need to fix your database.
-	 */
-	private synchronized void backupDatabase(File newDatabase) {
-		Logger.normal(this, "Backing up database to " + newDatabase.getAbsolutePath());
-		
-		if(newDatabase.exists())
-			throw new RuntimeException("Target exists already: " + newDatabase.getAbsolutePath());
-			
-		WebOfTrust backup = null;
-		
-		boolean success = false;
-		
-		try {
-			mDB.backup(newDatabase.getAbsolutePath());
-			
-			if(logDEBUG) {
-				backup = new WebOfTrust(newDatabase.getAbsolutePath());
-
-				// We do not throw to make the clone mechanism more robust in case it is being used for creating backups
-				
-				Logger.debug(this, "Checking database integrity of clone...");
-				if(backup.verifyDatabaseIntegrity())
-					Logger.debug(this, "Checking database integrity of clone finished.");
-				else 
-					Logger.error(this, "Database integrity check of clone failed!");
-
-				Logger.debug(this, "Checking this.equals(clone)...");
-				if(equals(backup))
-					Logger.normal(this, "Clone is equal!");
-				else
-					Logger.error(this, "Clone is not equal!");
-			}
-			
-			success = true;
-		} finally {
-			if(backup != null) {
-				backup.terminate();
-				assert(backup.isTerminated());
-			}
-			
-			if(!success)
-				newDatabase.delete();
-		}
-		
-		Logger.normal(this, "Backing up database finished.");
-	}
-	
-	/**
-	 * ATTENTION: Please resolve the TODOs in this function before putting it to use.
-	 * 
-	 * Does not do proper synchronization! Only use it in single-thread-mode during startup.
-	 * 
-	 * Creates a clone of the source database by reading all objects of it into memory and then writing them out to the target database.
-	 * Does NOT copy the Configuration, the IntroductionPuzzles or the IdentityFetcher command queue.
-	 * 
-	 * The difference to backupDatabase is that it does NOT use db4o's backup mechanism, instead it creates the whole database from scratch.
-	 * This is useful because the backup mechanism of db4o does nothing but copying the raw file:
-	 * It wouldn't fix databases which cannot be defragmented anymore due to internal corruption.
-	 * - Databases which were cloned by this function CAN be defragmented even if the original database couldn't.
-	 * 
-	 * HOWEVER this function uses lots of memory as the whole database is copied into memory.
-	 */
-	@SuppressWarnings("unused")
-	private synchronized void cloneDatabase(File sourceDatabase, File targetDatabase) {
-		// TODO: New persistent classes have recently been added to WoT but this function hasn't
-		// been adapted to copy them yet.
-		// For a list of all persistent classes see getNewDatabaseConfiguration().
-		if(true)
-			throw new UnsupportedOperationException("The implementation of this is incomplete!");
-		
-		
-		Logger.normal(this, "Cloning " + sourceDatabase.getAbsolutePath() + " to " + targetDatabase.getAbsolutePath());
-		
-		if(targetDatabase.exists())
-			throw new RuntimeException("Target exists already: " + targetDatabase.getAbsolutePath());
-		
-		WebOfTrust original = null;
-		WebOfTrust clone = null;
-		
-		boolean success = false;
-		
-		try {
-			original = new WebOfTrust(sourceDatabase.getAbsolutePath());
-			
-			// We need to copy all objects into memory and then close & unload the source database before writing the objects to the target one.
-			// - I tried implementing this function in a way where it directly takes the objects from the source database and stores them
-			// in the target database while the source is still open. This did not work: Identity objects disappeared magically, resulting
-			// in Trust objects .storeWithoutCommit throwing "Mandatory object not found" on their associated identities.
-			
-			// TODO: Clone the Configuration object
-			
-			// This function aims to be resistant against corrupted databases, so it must be able to
-			// deal with duplicates of Identity/Trust/Score objects. Thus, it uses class
-			// IdentitifierHashSet for deduplication instead of IdentityHashSet.
-			
-			final IdentifierHashSet<Identity> allIdentities
-				= new IdentifierHashSet<Identity>(original.getAllIdentities());
-			final IdentifierHashSet<Trust> allTrusts
-				= new IdentifierHashSet<Trust>(original.getAllTrusts());
-			final IdentifierHashSet<Score> allScores
-				= new IdentifierHashSet<Score>(original.getAllScores());
-			
-			for(Identity identity : allIdentities) {
-				identity.activateFully();
-				identity.mWebOfTrust = null;
-				identity.mDB = null;
-			}
-			
-			for(Trust trust : allTrusts) {
-				trust.activateFully();
-				trust.mWebOfTrust = null;
-				trust.mDB = null;
-			}
-			
-			for(Score score : allScores) {
-				score.activateFully();
-				score.mWebOfTrust = null;
-				score.mDB = null;
-			}
-			
-			// We don't clone:
-			// - Introduction puzzles because we can just download new ones
-			// - IdentityFetcher commands because they aren't persistent across startups anyway
-			// - Subscription and Notification objects because subscriptions are also not persistent across startups.
-			// TODO: The EditionHints of the IdentityDownloaderSlow are persistent but not cloned
-			// either, clone them before putting this function to use.
-			
-			original.terminate();
-			assert(original.isTerminated());
-			original = null;
-			System.gc();
-			
-			// Now we write out the in-memory copies ...
-			
-			clone = new WebOfTrust(targetDatabase.getAbsolutePath());
-			
-			for(Identity identity : allIdentities) {
-				identity.initializeTransient(clone);
-				identity.storeWithoutCommit();
-			}
-			Persistent.checkedCommit(clone.getDatabase(), clone);
-			
-			for(Trust trust : allTrusts) {
-				trust.initializeTransient(clone);
-				trust.storeWithoutCommit();
-			}
-			Persistent.checkedCommit(clone.getDatabase(), clone);
-			
-			for(Score score : allScores) {
-				score.initializeTransient(clone);
-				score.storeWithoutCommit();
-			}
-			Persistent.checkedCommit(clone.getDatabase(), clone);
-			
-			// And because cloning is a complex operation we do a mandatory database integrity check
-
-			Logger.normal(this, "Checking database integrity of clone...");
-			if(clone.verifyDatabaseIntegrity())
-				Logger.normal(this, "Checking database integrity of clone finished.");
-			else 
-				throw new RuntimeException("Database integrity check of clone failed!");
-			
-			// ... and also test whether the Web Of Trust is equals() to the clone. This does a deep check of all identities, scores & trusts!
-
-			original = new WebOfTrust(sourceDatabase.getAbsolutePath());
-				
-			Logger.normal(this, "Checking original.equals(clone)...");
-			if(original.equals(clone))
-				Logger.normal(this, "Clone is equal!");
-			else
-				throw new RuntimeException("Clone is not equal!");
-
-			success = true;
-		} finally {
-			if(original != null) {
-				original.terminate();
-				assert(original.isTerminated());
-			}
-			
-			if(clone != null) {
-				clone.terminate();
-				assert(clone.isTerminated());
-			}
-			
-			if(!success)
-				targetDatabase.delete();
-		}
-		
-		Logger.normal(this, "Cloning database finished.");
-	}
-
 	/**
 	 * If a delay of {@value Configuration#DEFAULT_VERIFY_SCORES_INTERVAL} has expired since the
 	 * last execution, verifies that all stored {@link Score} objects are correct.<br><br>
@@ -1902,95 +848,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		}
 	}
 	
-	/**
-	 * Warning: This function is not synchronized, use it only in single threaded mode.
-	 * @return The WOT database format version of the given database. -1 if there is no Configuration stored in it or multiple configurations exist.
-	 */
-	@SuppressWarnings("deprecation")
-	/**
-	 * Opens the database read-only, like {@link #peekDatabaseFormatVersion(File)}.
-	 * @return The number of {@link Trust}s stored in it, for
-	 *     {@link #checkHeapForUpgrade(long, long, int)}. */
-	private long peekTrustCount(File dbFile) {
-		ObjectContainer database
-			= Db4o.openFile(getNewDatabaseConfiguration(true), dbFile.getAbsolutePath());
-		try {
-			final Query query = database.query();
-			query.constrain(Trust.class);
-			return query.execute().size();
-		} finally {
-			database.close();
-		}
-	}
-
-	private int peekDatabaseFormatVersion(File dbFile) {
-		if(!dbFile.exists())
-			return -1;
-		
-		ObjectContainer database
-			= Db4o.openFile(getNewDatabaseConfiguration(true), dbFile.getAbsolutePath());
-		
-		try {
-		final Query query = database.query();
-		query.constrain(Configuration.class);
-		@SuppressWarnings("unchecked")
-		ObjectSet<Configuration> result = (ObjectSet<Configuration>)query.execute(); 
-		
-		switch(result.size()) {
-			case 1: {
-				final Configuration config = (Configuration)result.next();
-				config.initializeTransient(this, database.ext());
-				// For the HashMaps to stay alive we need to activate to full depth.
-				config.checkedActivate(4);
-				return config.getDatabaseFormatVersion();
-			}
-			default:
-				return -1;
-		}
-		} finally {
-			database.close();
-		}
-	}
-
-	/**
-	 * ATTENTION: This function is not synchronized, use it only in single threaded mode.
-	 * @return
-	 *     True if {@link Configuration#getLastDefragDate()} indicated that the caller may do
-	 *     database defragmentation now.
-	 *     Will also call {@link Configuration#updateLastDefragDate()} and store the modified
-	 *     configuration.
-	 */
-	@SuppressWarnings("deprecation")
-	private static boolean tryUpdateLastDefragDate(WebOfTrust wot, ExtObjectContainer database) {
-		final Query query = database.query();
-		query.constrain(Configuration.class);
-		@SuppressWarnings("unchecked")
-		ObjectSet<Configuration> result = (ObjectSet<Configuration>)query.execute();
-		
-		switch(result.size()) {
-			case 1: {
-				final Configuration config = (Configuration)result.next();
-				config.initializeTransient(wot, database);
-				// For the HashMaps to stay alive we need to activate to full depth.
-				config.checkedActivate(4);
-				
-				Date lastDefragDate = config.getLastDefragDate();
-				Date nextDefragDate
-					= new Date(lastDefragDate.getTime() + Configuration.DEFAULT_DEFRAG_INTERVAL);
-			
-				if(!nextDefragDate.after(CurrentTimeUTC.get())) {
-					config.updateLastDefragDate();
-					config.storeAndCommit();
-					return true;
-				} else
-					return false;
-			}
-			default:
-				Logger.error(wot, "tryUpdateLastDefragDate(): No Configuration found!");
-				return false;
-		}
-	}
-
 	/**
 	 * Loads an existing Config object from the database and adds any missing default values to it, creates and stores a new one if none exists.
 	 * @return The config object.
@@ -2316,7 +1173,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * 
 	 * @return True if the state of mFetcher was correct for all Identitys. */
 	private boolean testAndRepairFetcherStateWithoutCommit() {
-		if(mFetcher == null) // Can be null if Scores are computed by upgradeDB()
+		if(mFetcher == null) // Can be null if Scores are computed by Db4oDatabaseUpgrade
 			return true;
 		
 		assert(mFetchStatesBeforeScoreChange.isEmpty());
@@ -2934,17 +1791,8 @@ public final class WebOfTrust extends WebOfTrustInterface
 		if(!threadsOnly) {
 			try {
 				if(mDB != null) {
-					// TODO: At 2009-06-15, it does not seem possible to ask db4o for whether a
-					// transaction is pending.
-					// If it becomes possible some day, we should check that here, and log an error
-					// if there is an uncommitted transaction. 
-					// - All transactions should be committed after obtaining the lock() on the
-					// database.
 					synchronized(Persistent.transactionLock(mDB)) {
-						System.gc();
-						mDB.rollback();
-						System.gc(); 
-						mDB.close();
+						mDB.close(); // Also does a rollback
 					}
 				}
 			}
@@ -3113,15 +1961,6 @@ public final class WebOfTrust extends WebOfTrustInterface
 		ByLocalTrustDescending
 	}
 
-	/** TODO: Code quality: Use {@link Long#compare(long, long)}} once we require Java 7 */
-	private static final class LongJava6 {
-		public static int compare(long a, long b) {
-			if(a < b) return -1;
-			if(a == b) return 0;
-			return 1;
-		}
-	}
-
 	/**
 	 * Get a filtered and sorted list of identities.
 	 * You have to synchronize on this WoT when calling the function and processing the returned list.
@@ -3130,40 +1969,22 @@ public final class WebOfTrust extends WebOfTrustInterface
 		Query q = mDB.query();
 		
 		switch(sortInstruction) {
-            case ByEditionAscending:
-                q.constrain(Identity.class);
-                // TODO: Performance: Add a member variable "mEdition" to Identity and use a native
-                // db4o sorting query upon that. Currently, class Identity stores the edition inside
-                // the String which holds its FreenetURI. The base URI is different for each
-                // identity so we cannot just sort upon the URI string.
-                // Also do the same for the case ByEditionDescending below.
-                // NOTICE: If implement this TODO, you will have to write database upgrade code to
-                // populate the new member variable in old databases. This requires quite a bit of
-                // work and good testing. Thus, I would suggest you implement it together with
-                // all possible further sorting functions which also need new fields. You should 
-                // check the web interface's KnownIdentitiesPage for values which need sorting.
-                // There is also a bugtracker entry for adding more sorting:
-                // https://bugs.freenetproject.org/view.php?id=6501
-                q.sortBy(new Comparator<Identity>() {
-                    @Override public int compare(Identity i1, Identity i2) {
-                        i1.initializeTransient(WebOfTrust.this);
-                        i2.initializeTransient(WebOfTrust.this);
-                        return LongJava6.compare(
-                            i1.getLastFetchedEdition(), i2.getLastFetchedEdition());
-                    }
-                });
-                break;
-            case ByEditionDescending:
-                q.constrain(Identity.class);
-                q.sortBy(new Comparator<Identity>() {
-                    @Override public int compare(Identity i1, Identity i2) {
-                        i1.initializeTransient(WebOfTrust.this);
-                        i2.initializeTransient(WebOfTrust.this);
-                        return -LongJava6.compare(
-                            i1.getLastFetchedEdition(), i2.getLastFetchedEdition());
-                    }
-                });
-                break;
+			case ByEditionAscending:
+			case ByEditionDescending:
+				q.constrain(Identity.class);
+				// TODO: Performance: Add a member variable "mEdition" to Identity and let the
+				// database sort by it instead of using SortedObjectSet below. Currently, class
+				// Identity stores the edition inside the String which holds its FreenetURI. The
+				// base URI is different for each identity so we cannot just sort upon the URI
+				// string.
+				// NOTICE: If implement this TODO, you will have to write database upgrade code to
+				// populate the new member variable in old databases. This requires quite a bit of
+				// work and good testing. Thus, I would suggest you implement it together with
+				// all possible further sorting functions which also need new fields. You should
+				// check the web interface's KnownIdentitiesPage for values which need sorting.
+				// There is also a bugtracker entry for adding more sorting:
+				// https://bugs.freenetproject.org/view.php?id=6501
+				break;
 			case ByNicknameAscending:
 				q.constrain(Identity.class);
 				q.descend("mNickname").orderAscending();
@@ -3205,7 +2026,16 @@ public final class WebOfTrust extends WebOfTrustInterface
 			if(!nickFilter.equals("")) q.descend("mNickname").constrain(nickFilter).like();
 		}
 		
-		return new Persistent.InitializingObjectSet<Identity>(this, q);
+		final ObjectSet<Identity> result
+			= new Persistent.InitializingObjectSet<Identity>(this, q);
+		switch(sortInstruction) {
+			case ByEditionAscending:
+				return new SortedObjectSet<>(result, Identity::getLastFetchedEdition, false);
+			case ByEditionDescending:
+				return new SortedObjectSet<>(result, Identity::getLastFetchedEdition, true);
+			default:
+				return result;
+		}
 	}
 	
 	/**
@@ -3282,7 +2112,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			if(logDEBUG) Logger.debug(this, "Deleting identity " + identity + " ...");
 			
-			if(mFetcher != null) { // Can be null if we use this function in upgradeDB()
+			if(mFetcher != null) { // Can be null if we use this function in Db4oDatabaseUpgrade
 				if(logDEBUG) Logger.debug(this, "Aborting download of the Identity...");
 				mFetcher.storePreDeleteIdentityCommand(identity);
 			}
@@ -6318,11 +5148,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 				// Thus while deleting the Trusts we store them in this List temporarily and
 				// feed them to setTrustWithoutCommit() later on after we're done with deleting the
 				// old Identity.
-				List<Trust> oldGivenTrusts = getGivenTrusts(oldIdentity);
-				
-				// TODO: No need to copy after this is fixed:
-				// https://bugs.freenetproject.org/view.php?id=6596
-				oldGivenTrusts = new ArrayList<>(oldGivenTrusts);
+				List<Trust> oldGivenTrusts = getGivenTrusts(oldIdentity).toList();
 				
 				for(Trust oldGivenTrust : oldGivenTrusts) {
 					// We will have to call getters on the Trust after its deletion - which
@@ -6675,7 +5501,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 	
 	@Override
-	public ExtObjectContainer getDatabase() {
+	public Database getDatabase() {
 		return mDB;
 	}
 	

@@ -307,6 +307,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		mStoredBeforeTransaction.putIfAbsent(state.mID, !isNew);
 
 		executeUpdate(isNew ? mapping.mInsertSQL : mapping.mUpdateSQL, getRow(mapping, object, state.mID));
+		rememberCollections(mapping, object, state);
 	}
 
 	/** @return The parameters for {@link ClassMapping#mInsertSQL} and {@link ClassMapping#mUpdateSQL}. */
@@ -428,6 +429,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	 */
 	private void closeConnection() throws SQLException {
 		try {
+			mConnection.rollback(); // SHUTDOWN COMPACT would commit
 			if(mConnection.getFileCompactor().isMostlyUnused()) {
 				// H2 reads the pages in the order of the tables, which are spread over the whole file. This is slow on a hard disk, unless the
 				// operating system has the file in memory.
@@ -476,7 +478,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			for(Persistent object : objects) {
 				final ClassMapping mapping = mSchema.getMapping(object.getClass());
 				final Object[] expected = getRowForCopy(source, mapping, object);
-				final Object[] actual = readRow(mapping, source.getID(object));
+				final Object[] actual = readStoredRow(mapping, source.getID(object));
 				for(int i = 0; i < actual.length; ++i) {
 					if(!Column.isSameSQL(expected[i], actual[i]))
 						throw new DatabaseException("The copy is different: " + mapping.mName + " " + source.getID(object) + " " + mapping.mColumns.get(i).mFieldName);
@@ -515,7 +517,6 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	@Override public void addListener(DatabaseListener listener) {
 		mListeners.add(listener);
 	}
-
 
 	private void removeFromMemory(StoredObject state) {
 		mObjects.remove(state);

@@ -59,6 +59,14 @@ public interface Database {
 	 */
 	void activate(Object object, int depth);
 
+	/**
+	 * Reads the fields of the object again, including its collections, even if it is active: Changes which were not stored, or which were
+	 * undone by {@link #rollback()}, are lost. Does nothing if the object is not stored.
+	 *
+	 * @param object A persistent object, or a collection which is a field of an active one. Null is allowed and ignored.
+	 */
+	void refresh(Object object);
+
 	/** @return True if the object is stored, including the uncommitted changes. */
 	boolean isStored(Object object);
 
@@ -87,6 +95,12 @@ public interface Database {
 	void close();
 
 	boolean isClosed();
+
+	/**
+	 * @return True if the given exception, which was thrown by this database, means that the database itself failed, for example because the
+	 *     disk is full. Then the transaction must not be committed.
+	 */
+	boolean isDatabaseFailure(Throwable error);
 
 	/** Only for unit tests. */
 	void addListener(DatabaseListener listener);

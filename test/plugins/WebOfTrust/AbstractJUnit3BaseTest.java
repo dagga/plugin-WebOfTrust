@@ -357,7 +357,7 @@ public class AbstractJUnit3BaseTest extends TestCase {
 	 * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
 	 * information about using the returned HashSet. */
 	protected HashSet<Identity> cloneAllIdentities() {
-		return listToSetWithDuplicateCheck(mWoT.getAllIdentities(), true);
+		return listToSetWithDuplicateCheck(mWoT.getAllIdentities().toList(), true);
 	}
 
 	/**
@@ -367,14 +367,14 @@ public class AbstractJUnit3BaseTest extends TestCase {
 	 * @deprecated Use {@link AbstractJUnit4BaseTest#getAllIdentities()} instead. */
 	@Deprecated
 	protected HashSet<Identity> getAllIdentities() {
-		return listToSetWithDuplicateCheck(mWoT.getAllIdentities());
+		return listToSetWithDuplicateCheck(mWoT.getAllIdentities().toList());
 	}
 
 	/**
 	 * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
 	 * information about using the returned HashSet. */
 	protected HashSet<Trust> cloneAllTrusts() {
-		return listToSetWithDuplicateCheck(mWoT.getAllTrusts(), true);
+		return listToSetWithDuplicateCheck(mWoT.getAllTrusts().toList(), true);
 	}
 
 	/**
@@ -384,14 +384,14 @@ public class AbstractJUnit3BaseTest extends TestCase {
 	 * @deprecated Use {@link AbstractJUnit4BaseTest#getAllTrusts()} instead. */
 	@Deprecated
 	protected HashSet<Trust> getAllTrusts() {
-		return listToSetWithDuplicateCheck(mWoT.getAllTrusts());
+		return listToSetWithDuplicateCheck(mWoT.getAllTrusts().toList());
 	}
 
 	/**
 	 * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
 	 * information about using the returned HashSet. */
 	protected HashSet<Score> cloneAllScores() {
-		return listToSetWithDuplicateCheck(mWoT.getAllScores(), true);
+		return listToSetWithDuplicateCheck(mWoT.getAllScores().toList(), true);
 	}
 
 	/**
@@ -401,7 +401,7 @@ public class AbstractJUnit3BaseTest extends TestCase {
 	 * @deprecated Use {@link AbstractJUnit4BaseTest#getAllScores()} instead. */
 	@Deprecated
 	protected HashSet<Score> getAllScores() {
-		return listToSetWithDuplicateCheck(mWoT.getAllScores());
+		return listToSetWithDuplicateCheck(mWoT.getAllScores().toList());
 	}
 
 	/**

@@ -36,6 +36,8 @@ abstract class H2Session implements Database {
 	/** Contains the values of {@link #mObjects} whose object was garbage collected. */
 	private final ReferenceQueue<Persistent> mCollectedObjects = new ReferenceQueue<Persistent>();
 
+	private final CollectionOwners mCollectionOwners = new CollectionOwners();
+
 	/** {@link H2Database#rollback()} replaces it if H2 closed it because of an error. */
 	H2Connection mConnection;
 
@@ -45,10 +47,10 @@ abstract class H2Session implements Database {
 		mSchema = schema;
 	}
 
-	/** @throws IllegalStateException If this was closed. */
+	/** @throws DatabaseException If this was closed. */
 	final H2Connection getConnection() {
 		if(mClosed)
-			throw new IllegalStateException("The database is closed");
+			throw new DatabaseException("The database is closed");
 		return mConnection;
 	}
 
@@ -80,15 +82,49 @@ abstract class H2Session implements Database {
 		}
 	}
 
+	@Override public final synchronized void refresh(Object object) {
+		if(object instanceof Persistent) {
+			final StoredObject state = getState((Persistent)object);
+			if(state != null) {
+				if(state.mStored)
+					state.mActive = false;
+				readFields((Persistent)object, state);
+			}
+		} else if(object != null)
+			refreshCollection(object);
+	}
+
+	private void refreshCollection(Object collection) {
+		final StoredObject state = mCollectionOwners.get(collection);
+		final Persistent owner = state != null ? state.get() : null;
+		if(owner == null || !state.mStored)
+			return;
+
+		final ClassMapping mapping = mSchema.getMapping(owner.getClass());
+		for(int i = 0; i < mapping.mColumns.size(); ++i) {
+			final Column column = mapping.mColumns.get(i);
+			if(column.get(owner) == collection) {
+				column.setContent(collection, column.fromSQL(this, readStoredRow(mapping, state.mID)[i]));
+				return;
+			}
+		}
+	}
+
+	/** Must be called when the fields of the object were read or stored. */
+	final void rememberCollections(ClassMapping mapping, Persistent object, StoredObject state) {
+		for(Column column : mapping.mCollections) {
+			final Object collection = column.get(object);
+			if(collection != null)
+				mCollectionOwners.put(collection, state);
+		}
+	}
+
 	private synchronized void readFields(Persistent object, StoredObject state) {
 		if(state.mActive || !state.mStored)
 			return;
 
 		final ClassMapping mapping = mSchema.getMapping(object.getClass());
-		final Object[] values = readRow(mapping, state.mID);
-		if(values == null)
-			throw new DatabaseException("Object not found: " + mapping.mName + " " + state.mID);
-		setFields(mapping, object, state, values);
+		setFields(mapping, object, state, readStoredRow(mapping, state.mID));
 	}
 
 	/** @param values See {@link #readRow(ClassMapping, long)}. */
@@ -101,6 +137,7 @@ abstract class H2Session implements Database {
 			values[i] = mapping.mColumns.get(i).fromSQL(this, values[i]);
 		for(int i = 0; i < values.length; ++i)
 			mapping.mColumns.get(i).set(object, values[i]);
+		rememberCollections(mapping, object, state);
 		state.mActive = true;
 	}
 
@@ -142,6 +179,18 @@ abstract class H2Session implements Database {
 	@Override public final synchronized void purge() {
 		System.gc();
 		forgetCollectedObjects();
+	}
+
+	/** As {@link #readRow(ClassMapping, long)}, but throws if there is no such row. */
+	final Object[] readStoredRow(ClassMapping mapping, long id) {
+		final Object[] result = readRow(mapping, id);
+		if(result == null)
+			throw new DatabaseException("Object not found: " + mapping.mName + " " + id);
+		return result;
+	}
+
+	@Override public final boolean isDatabaseFailure(Throwable error) {
+		return error instanceof DatabaseException;
 	}
 
 	/** @return Null if the object was neither stored in nor obtained from this session. */

@@ -3,7 +3,6 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.WebOfTrust.ui.web;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import plugins.WebOfTrust.OwnIdentity;
@@ -65,10 +64,7 @@ public final class LogInPage extends WebPageImpl {
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
 		synchronized (mWebOfTrust) {
-			// TODO: Performance: Don't convert to ArrayList once the issue which caused this
-			// workaround is fixed: https://bugs.freenetproject.org/view.php?id=6646
-			final List<OwnIdentity> ownIdentities
-				= new ArrayList<OwnIdentity>(mWebOfTrust.getAllOwnIdentities());
+			final List<OwnIdentity> ownIdentities = mWebOfTrust.getAllOwnIdentities().toList();
 			
 			if (!ownIdentities.isEmpty()) {
 				makeLoginBox(ownIdentities);

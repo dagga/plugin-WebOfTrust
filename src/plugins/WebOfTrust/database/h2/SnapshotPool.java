@@ -63,7 +63,7 @@ final class SnapshotPool {
 		mLock.readLock().lock();
 		try {
 			if(mClosed)
-				throw new IllegalStateException("The database is closed");
+				throw new DatabaseException("The database is closed");
 			final H2Snapshot result = new H2Snapshot(mSchema, startTransaction(), this);
 			mSnapshots.add(result);
 			return result;
