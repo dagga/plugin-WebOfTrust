@@ -213,6 +213,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 			mSizes.add(mFixed.size() + mOthers.size());
 			mDatabase.commit();
 			sConfirmed = commit;
+			sOperations.add(new Operation(new byte[0], 0)); // The power can fail before the next write
 		}
 		mDatabase.close();
 	}
@@ -242,6 +243,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 			++first;
 		// Most problems occur if a write which replaces old data is interrupted
 		final List<Integer> replacing = new ArrayList<Integer>();
+		final List<Integer> commits = new ArrayList<Integer>();
 		long length = 0;
 		for(int i = 0; i < sOperations.size(); ++i) {
 			final Operation operation = sOperations.get(i);
@@ -251,6 +253,10 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 				continue;
 			}
 			final boolean isTruncate = operation.mBytes == null;
+			if(!isTruncate && operation.mBytes.length == 0) {
+				commits.add(i);
+				continue;
+			}
 			final long end = operation.mPosition + (isTruncate ? 0 : operation.mBytes.length);
 			if(i >= first && !isTruncate && end < length && operation.mPosition >= HEADER_SIZE)
 				replacing.add(i);
@@ -259,7 +265,8 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		assertFalse(replacing.isEmpty());
 		final int[] lastOperations = new int[count];
 		for(int i = 0; i < count; ++i) {
-			lastOperations[i] = i % 4 != 0 ? replacing.get(mRandom.nextInt(replacing.size()))
+			lastOperations[i] = i % 4 == 0 ? commits.get(mRandom.nextInt(commits.size()))
+				: i % 4 != 1 ? replacing.get(mRandom.nextInt(replacing.size()))
 				: first + mRandom.nextInt(sOperations.size() - first);
 		}
 		Arrays.sort(lastOperations);
