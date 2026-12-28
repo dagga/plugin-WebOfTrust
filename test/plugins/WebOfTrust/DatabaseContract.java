@@ -1010,20 +1010,53 @@ public abstract class DatabaseContract {
 		assertResult(q, (Object[])identities);
 	}
 
-	/** The position of null is undefined, but no object may be missing. */
+	/** Null is always last, no matter in which order it is sorted. */
 	@Test public void testSortByNull() {
 		final Identity withNull = identity(null);
 		final Identity a = identity("a");
-		storeAll(withNull, a);
+		final Identity b = identity("b");
+		storeAll(withNull, b, a);
 
-		for(boolean ascending : new boolean[] { false, true }) {
-			final Query q = query(Identity.class);
-			if(ascending)
-				q.descend("mNickname").orderAscending();
-			else
-				q.descend("mNickname").orderDescending();
-			assertResult(q, withNull, a);
-		}
+		Query q = query(Identity.class);
+		q.descend("mNickname").orderAscending();
+		assertSortedResult(q, a, b, withNull);
+		q = query(Identity.class);
+		q.descend("mNickname").orderDescending();
+		assertSortedResult(q, b, a, withNull);
+	}
+
+	@Test public void testSortByDateWhichIsNull() {
+		final Identity withNull = identity("a");
+		set(withNull, "mLastFetchedDate", null);
+		final Identity old = identity("b");
+		set(old, "mLastFetchedDate", new Date(1000));
+		final Identity recent = identity("c");
+		set(recent, "mLastFetchedDate", new Date(2000));
+		storeAll(withNull, recent, old);
+
+		Query q = query(Identity.class);
+		q.descend("mLastFetchedDate").orderAscending();
+		assertSortedResult(q, old, recent, withNull);
+		q = query(Identity.class);
+		q.descend("mLastFetchedDate").orderDescending();
+		assertSortedResult(q, recent, old, withNull);
+	}
+
+	/** Neither the field of the referred object nor the reference has a value. */
+	@Test public void testSortByFieldOfReferredObjectWhichIsNull() {
+		final Trust a = trust(identity("t"), identity("a"), 1);
+		final Trust b = trust(identity("t"), identity("b"), 1);
+		final Trust nullField = trust(identity("t"), identity(null), 1);
+		final Trust nullReference = trust(identity("t"), identity("n"), 1);
+		set(nullReference, "mTrustee", null);
+		storeAll(nullReference, nullField, b, a);
+
+		Query q = query(Trust.class);
+		q.descend("mTrustee").descend("mNickname").orderAscending();
+		assertSortedResult(q, a, b, nullReference, nullField);
+		q = query(Trust.class);
+		q.descend("mTrustee").descend("mNickname").orderDescending();
+		assertSortedResult(q, b, a, nullReference, nullField);
 	}
 
 	/** Sorted by the field for which the order was set first. */
@@ -2027,6 +2060,53 @@ public abstract class DatabaseContract {
 		rollback();
 		assertEquals("c", get(identities[0], "mNickname"));
 		assertSame(identities[0], byNickname("a"));
+	}
+
+	/** WebOfTrust changes objects before it stores them. If something else fails between that, nobody
+	 *  may get the changed values from the database afterwards. */
+	@Test public void testChangesWhichWereNotStoredAreGoneAfterRollback() {
+		mDB.store(trust(identity("a"), identity("b"), 1));
+		commit();
+		changeWithoutStoring();
+		rollback();
+
+		final Trust trust = getOnly(Trust.class);
+		assertEquals((byte)1, get(trust, "mValue"));
+		final Identity truster = (Identity)get(trust, "mTruster");
+		mDB.activate(truster, 1);
+		assertEquals("a", get(truster, "mNickname"));
+	}
+
+	/** This is a function so nothing refers to the objects anymore when it returns. */
+	private void changeWithoutStoring() {
+		final Trust trust = getOnly(Trust.class);
+		set(trust, "mValue", (byte)2);
+		final Identity truster = (Identity)get(trust, "mTruster");
+		mDB.activate(truster, 1);
+		set(truster, "mNickname", "c");
+	}
+
+	private <Type> Type getOnly(Class<Type> type) {
+		final ObjectSet<Type> result = query(type).execute();
+		assertEquals(1, result.size());
+		return result.next();
+	}
+
+	/** Threads can use an object for longer than a transaction, for example the client of a
+	 *  subscription. */
+	@Test public void testStoreOfObjectWhichWasInUseDuringRollback() {
+		final Identity[] identities = storeIdentities("a", "b");
+		set(identities[0], "mNickname", "c");
+		mDB.store(identities[0]);
+		rollback();
+
+		set(identities[0], "mNickname", "d");
+		mDB.store(identities[0]);
+		set(identities[1], "mNickname", "e");
+		mDB.store(identities[1]);
+		commitAndReopen();
+		assertNotNull(byNickname("d"));
+		assertNotNull(byNickname("e"));
 	}
 
 	@Test public void testRollbackOfDelete() {
