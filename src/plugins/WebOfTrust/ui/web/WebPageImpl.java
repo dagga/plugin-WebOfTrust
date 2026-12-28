@@ -85,16 +85,17 @@ public abstract class WebPageImpl implements WebPage {
 	        ToadletContext ctx) throws RedirectException, UnknownIdentityException {
 	    
 	    String id = toadlet.getLoggedInUserID(ctx);
-	    WebOfTrust wot = toadlet.webInterface.getWoT();
 	    
         // TODO: Performance: The synchronized() and clone() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
         // Once the clone() is removed, please also adapt EditOwnIdentityPage.make(),
         // KnownIdentitiesPage.makeKnownIdentitiesList() and MyIdentityPage() to not re-query the
         // identity from the database anymore. See the TODOs there for details.
-        synchronized(wot) {
-            return wot.getOwnIdentityByID(id).clone();
-        }
+        return toadlet.webInterface.getWoT().read(wot -> {
+            synchronized(wot) {
+                return wot.getOwnIdentityByID(id).clone();
+            }
+        });
 	}
 	
 	/**

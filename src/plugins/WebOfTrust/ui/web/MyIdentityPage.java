@@ -52,13 +52,17 @@ public class MyIdentityPage extends WebPageImpl {
         // TODO: Performance: The re-querying can be removed once the TODO at
         // WebPageImpl.getLoggedInOwnIdentityFromHTTPSession() of not cloning the
         // OwnIdentity has been been resolved.
-		synchronized(mWebOfTrust) {
-            final OwnIdentity identity
-                = mWebOfTrust.getOwnIdentityByID(mLoggedInOwnIdentity.getID());
-            
-            mReceivedTrustCount = mWebOfTrust.getReceivedTrusts(identity).size();
-            mGivenTrustCount = mWebOfTrust.getGivenTrusts(identity).size();
-		}
+		final int[] trustCounts = mWebOfTrust.read(wot -> {
+			synchronized(wot) {
+				final OwnIdentity identity
+					= wot.getOwnIdentityByID(mLoggedInOwnIdentity.getID());
+				
+				return new int[] { wot.getReceivedTrusts(identity).size(),
+					wot.getGivenTrusts(identity).size() };
+			}
+		});
+		mReceivedTrustCount = trustCounts[0];
+		mGivenTrustCount = trustCounts[1];
 
 		editIdentityToadlet = mWebInterface.getToadlet(EditOwnIdentityWebInterfaceToadlet.class);
 		deleteIdentityToadlet = mWebInterface.getToadlet(DeleteOwnIdentityWebInterfaceToadlet.class);

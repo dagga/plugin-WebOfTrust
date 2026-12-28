@@ -87,6 +87,12 @@ public final class WebHarness {
 		mWebInterface = new WebInterface(wot, WebOfTrust.SELF_URI);
 	}
 
+	/** Another browser, thus without session, which uses the same WebInterface. */
+	public WebHarness(WebHarness other) {
+		mNode = other.mNode;
+		mWebInterface = other.mWebInterface;
+	}
+
 	/** Call this before the node is terminated. */
 	public void close() {
 		mWebInterface.unload();
@@ -115,8 +121,8 @@ public final class WebHarness {
 		return request("POST", page, params, parts);
 	}
 
-	/** @return The nicknames of the identities in the tables of the last page, in the order in which
-	 *      the page contains them. Without the identities which have none. */
+	/** @return The nicknames of the identities in the tables of the last page, in the order in
+	 *      which the page contains them. Without the identities which have none. */
 	public List<String> getOrder() {
 		return mOrder;
 	}

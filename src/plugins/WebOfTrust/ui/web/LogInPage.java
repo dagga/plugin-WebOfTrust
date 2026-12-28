@@ -7,6 +7,7 @@ import java.util.List;
 
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.ui.web.WebInterface.CreateOwnIdentityWebInterfaceToadlet;
 import plugins.WebOfTrust.ui.web.WebInterface.LogOutWebInterfaceToadlet;
 import plugins.WebOfTrust.ui.web.WebInterface.LoginWebInterfaceToadlet;
@@ -60,11 +61,14 @@ public final class LogInPage extends WebPageImpl {
 	@Override
 	public void make(final boolean mayWrite) {
 		makeWelcomeBox();
-		
+		mWebOfTrust.read(this::makeLoginOrCreateIdentityBox);
+	}
+
+	private Void makeLoginOrCreateIdentityBox(final WebOfTrustQueries wot) {
         // TODO: Performance: The synchronized() can be removed after this is fixed:
         // https://bugs.freenetproject.org/view.php?id=6247
-		synchronized (mWebOfTrust) {
-			final List<OwnIdentity> ownIdentities = mWebOfTrust.getAllOwnIdentities().toList();
+		synchronized (wot) {
+			final List<OwnIdentity> ownIdentities = wot.getAllOwnIdentities().toList();
 			
 			if (!ownIdentities.isEmpty()) {
 				makeLoginBox(ownIdentities);
@@ -75,6 +79,7 @@ public final class LogInPage extends WebPageImpl {
 					.makeWebPage(mRequest, mContext).addToPage(this);
 			}
 		}
+		return null;
 	}
 
 	private final void makeWelcomeBox() {
