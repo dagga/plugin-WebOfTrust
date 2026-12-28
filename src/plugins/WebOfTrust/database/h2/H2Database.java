@@ -174,7 +174,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		final Driver driver = new Driver();
 		// java.sql.DriverManager does not work with the class loader of plugins, and would refer to it forever.
 		Driver.unload();
-		return new H2Connection(driver.connect("jdbc:h2:" + SafeFilePath.PREFIX
+		return new H2Connection(InterruptedCommit.connect(driver, "jdbc:h2:" + SafeFilePath.PREFIX
 			+ getPathWithoutExtension(file) + SETTINGS + additionalSettings, login));
 	}
 
