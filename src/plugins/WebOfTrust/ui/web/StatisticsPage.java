@@ -354,11 +354,15 @@ public class StatisticsPage extends WebPageImpl {
 		if(downloader == null)
 			return;
 		
+		IdentityDownloaderRandomStatistics s = downloader.new IdentityDownloaderRandomStatistics();
+		// It starts some minutes after WoT, there is nothing to show before.
+		if(s.mRounds == 0)
+			return;
+		
 		BaseL10n l = l10n();
 		String p = "StatisticsPage.IdentityDownloaderRandomBox.";
 		HTMLNode box = addContentBox(l.getString(p + "Header"));
 		HTMLNode ul = new HTMLNode("ul");
-		IdentityDownloaderRandomStatistics s = downloader.new IdentityDownloaderRandomStatistics();
 		
 		ul.addChild(new HTMLNode("li", l.getString(p + "RunningDownloads")
 			+ " " + s.mRunningDownloads));
