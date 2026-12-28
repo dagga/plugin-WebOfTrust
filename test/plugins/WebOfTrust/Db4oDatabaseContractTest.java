@@ -15,8 +15,8 @@ import plugins.WebOfTrust.database.Database;
 import com.db4o.Db4o;
 import com.db4o.reflect.jdk.JdkReflector;
 
-/** Runs the {@link DatabaseContractTest} with {@link Db4oDatabase}. */
-public final class Db4oDatabaseContractTest extends DatabaseContractTest {
+/** Runs the {@link DatabaseContract} with {@link Db4oDatabase}. */
+public final class Db4oDatabaseContractTest extends DatabaseContract {
 
 	@Override protected Database openDatabase(File directory) {
 		return open(new File(directory, "test.db4o"));

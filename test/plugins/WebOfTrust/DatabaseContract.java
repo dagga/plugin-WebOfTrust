@@ -75,8 +75,10 @@ import plugins.WebOfTrust.network.input.IdentityDownloaderFast.StartDownloadComm
  * that something is undefined, or that db4o has a bug, an implementation can differ from db4o.
  *
  * The objects are of the classes which WoT stores, since an implementation may only support these.
- * There is no {@link WebOfTrust}, so nothing else accesses the database. */
-public abstract class DatabaseContractTest {
+ * There is no {@link WebOfTrust}, so nothing else accesses the database.
+ *
+ * The name does not contain "Test" because build.gradle would try to run it then. */
+public abstract class DatabaseContract {
 
 	@Rule public final TemporaryFolder mFolder = new TemporaryFolder();
 
@@ -176,11 +178,11 @@ public abstract class DatabaseContractTest {
 
 	/** @return The only object of the class. */
 	private <T> T single(Class<T> type) {
-		return DatabaseContractTest.<T>single(query(type));
+		return DatabaseContract.<T>single(query(type));
 	}
 
 	private Identity byNickname(String nickname) {
-		return DatabaseContractTest.<Identity>single(
+		return DatabaseContract.<Identity>single(
 			query(Identity.class, "mNickname", nickname));
 	}
 
@@ -264,6 +266,16 @@ public abstract class DatabaseContractTest {
 
 		assertResult(query(Persistent.class), truster, trustee, trust, score, hint, puzzle, client,
 			configuration);
+	}
+
+	/** As {@link WebOfTrust#checkForDatabaseLeaks()}. Db4o also returns the collections and enums. */
+	@Test public void testConstraintOfClassObjectReturnsAllObjects() {
+		final Trust trust = trust(identity("a"), identity("b"), 1);
+		final Configuration configuration = configuration();
+		storeAll(trust, configuration);
+		final List<Object> result = query(Object.class).execute().toList();
+		assertTrue(result.containsAll(
+			asList(trust, trust.getTruster(), trust.getTrustee(), configuration)));
 	}
 
 	@Test public void testNegatedClassConstraint() {
@@ -1753,6 +1765,131 @@ public abstract class DatabaseContractTest {
 	}
 
 
+	/* refresh() */
+
+	/** @return A stored and committed identity with the given nickname, whose only property is
+	 *      "key" with the given value. */
+	private Identity storeIdentityWithProperty(String nickname, String value) {
+		final Identity result = identity(nickname);
+		result.mProperties.putAll(map("key", value));
+		storeWithCollections(result);
+		commit();
+		return result;
+	}
+
+	@Test public void testRefreshUndoesChangesWhichWereNotStored() {
+		final Identity identity = storeIdentityWithProperty("a", "1");
+		final List<?> contexts = new ArrayList<Object>(identity.mContexts);
+		set(identity, "mNickname", "b");
+		identity.mContexts.add("added");
+		identity.mProperties.put("key", "2");
+		mDB.refresh(identity);
+
+		assertEquals("a", get(identity, "mNickname"));
+		assertEquals(contexts, getCollection(identity, "mContexts"));
+		assertEquals(map("key", "1"), getCollection(identity, "mProperties"));
+		assertSame(identity, byNickname("a"));
+	}
+
+	/** Other threads do not see the difference: The object already had these values. */
+	@Test public void testRefreshReadsUncommittedChanges() {
+		final Identity identity = storeIdentities("a")[0];
+		set(identity, "mNickname", "b");
+		mDB.store(identity);
+		set(identity, "mNickname", "c");
+		mDB.refresh(identity);
+		assertEquals("b", get(identity, "mNickname"));
+	}
+
+	/** As {@link XMLTransformer} if the import of a trust list fails: The identity must not keep the
+	 *  values of the import, because it can be stored again later. */
+	@Test public void testRefreshAfterRollback() {
+		final Identity identity = storeIdentityWithProperty("a", "1");
+		final Identity trustee = storeIdentities("b")[0];
+		final Trust trust = trust(identity, trustee, 1);
+		mDB.store(trust);
+		commit();
+
+		set(identity, "mNickname", "c");
+		identity.mProperties.put("key", "2");
+		storeWithCollections(identity);
+		set(trust, "mTruster", trustee);
+		set(trust, "mValue", (byte)2);
+		mDB.store(trust);
+		rollback();
+		mDB.refresh(identity);
+		mDB.refresh(trust);
+
+		assertEquals("a", get(identity, "mNickname"));
+		assertEquals(map("key", "1"), getCollection(identity, "mProperties"));
+		assertSame(identity, get(trust, "mTruster"));
+		assertEquals((byte)1, get(trust, "mValue"));
+
+		storeWithCollections(identity);
+		commitAndReopen();
+		assertEquals(map("key", "1"), getCollection(byNickname("a"), "mProperties"));
+	}
+
+	@Test public void testRefreshOfMap() {
+		final Identity identity = storeIdentityWithProperty("a", "1");
+		identity.mProperties.put("key", "2");
+		identity.mProperties.put("added", "3");
+		mDB.refresh(identity.mProperties);
+		assertEquals(map("key", "1"), identity.mProperties);
+
+		// Must also work for an object which was obtained from the database
+		commitAndReopen();
+		final Identity read = single(Identity.class);
+		mDB.refresh(read.mProperties);
+		assertEquals(map("key", "1"), read.mProperties);
+		read.mProperties.clear();
+		mDB.refresh(read.mProperties);
+		assertEquals(map("key", "1"), read.mProperties);
+	}
+
+	@Test public void testRefreshOfMapAfterRollback() {
+		final Identity identity = storeIdentityWithProperty("a", "1");
+		identity.mProperties.put("key", "2");
+		storeWithCollections(identity);
+		rollback();
+		mDB.refresh(identity.mProperties);
+		assertEquals(map("key", "1"), identity.mProperties);
+	}
+
+	/** This is why {@link Identity} and {@link Configuration} call it: See {@link
+	 *  #testMapOfReferredObject()}. */
+	@Test public void testRefreshOfMapWhichWasActivatedWithItsObject() {
+		final Identity truster = storeIdentityWithProperty("a", "1");
+		mDB.store(trust(truster, identity("b"), 1));
+		commitAndReopen();
+
+		final Trust trust = single(Trust.class);
+		mDB.activate(trust, 3);
+		final Identity read = initialize((Identity)get(trust, "mTruster"));
+		mDB.refresh(read.mProperties);
+		assertEquals(map("key", "1"), read.mProperties);
+	}
+
+	@Test public void testRefreshOfNullAndNotStoredObjects() {
+		mDB.refresh(null);
+
+		final Identity notStored = identity("a");
+		notStored.mProperties.put("key", "1");
+		mDB.refresh(notStored);
+		mDB.refresh(notStored.mProperties);
+		assertEquals("a", notStored.getNickname());
+		assertEquals(map("key", "1"), notStored.mProperties);
+
+		final Identity deleted = storeIdentities("b")[0];
+		mDB.delete(deleted);
+		mDB.refresh(deleted);
+		assertEquals("b", get(deleted, "mNickname"));
+		commit();
+		mDB.refresh(deleted);
+		assertEquals("b", get(deleted, "mNickname"));
+	}
+
+
 	/* Deletion */
 
 	/**
@@ -2007,8 +2144,16 @@ public abstract class DatabaseContractTest {
 			query(Identity.class).execute();
 			fail();
 		} catch(RuntimeException e) {
-			// Expected
+			assertTrue(mDB.isDatabaseFailure(e));
 		}
+	}
+
+	/** The bugs of WoT itself, and the exceptions which it throws on purpose, are no failures of the
+	 *  database: The download of an identity continues after them. */
+	@Test public void testOtherExceptionsAreNoDatabaseFailures() {
+		assertFalse(mDB.isDatabaseFailure(new RuntimeException()));
+		assertFalse(mDB.isDatabaseFailure(new NullPointerException()));
+		assertFalse(mDB.isDatabaseFailure(new AssertionError()));
 	}
 
 

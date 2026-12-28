@@ -108,10 +108,8 @@ public final class H2QueryPlanTest {
 		final Map<PreparedStatement, Entry> result
 			= new LinkedHashMap<PreparedStatement, Entry>();
 		for(Entry entry : QueryInventory.ENTRIES) {
-			if(entry.index != QueryInventory.ONLY_DB4O) {
-				for(String sql : mPlans.getSQL(entry.query.build(parameters)))
-					result.put(mPlans.prepareExplain(sql), entry);
-			}
+			for(String sql : mPlans.getSQL(entry.query.build(parameters)))
+				result.put(mPlans.prepareExplain(sql), entry);
 		}
 		return result;
 	}

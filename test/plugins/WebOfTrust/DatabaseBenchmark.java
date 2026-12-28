@@ -40,7 +40,9 @@ import plugins.WebOfTrust.database.h2.H2Database;
  * <code>java -da -Xmx1g -Djava.io.tmpdir=... --add-opens java.base/java.lang=ALL-UNNAMED -cp ...
  * org.junit.runner.JUnitCore plugins.WebOfTrust.DatabaseBenchmark</code>
  *
- * System property: wot.bench.identities, default {@link DatabaseGraph#REAL_IDENTITIES}. */
+ * System properties:
+ * - wot.bench.identities: default {@link DatabaseGraph#REAL_IDENTITIES}.
+ * - wot.bench.databases: "db4o" or "H2" to only measure one of them. */
 public final class DatabaseBenchmark {
 
 	private static final int IDENTITIES
@@ -58,7 +60,8 @@ public final class DatabaseBenchmark {
 
 	private static final int TRUSTS_PER_IMPORT = 500;
 
-	private static final String[] DATABASES = { "db4o", "H2" };
+	private static final String[] DATABASES
+		= System.getProperty("wot.bench.databases", "db4o,H2").split(",");
 
 	@Rule public final TemporaryFolder mFolder = new TemporaryFolder();
 
@@ -78,11 +81,15 @@ public final class DatabaseBenchmark {
 		for(mCurrent = 0; mCurrent < DATABASES.length; ++mCurrent)
 			benchmarkCurrentDatabase();
 
-		System.out.format("%n%-88s %12s %12s%n", "", DATABASES[0], DATABASES[1]);
+		System.out.format("%n%-88s", "");
+		for(String database : DATABASES)
+			System.out.format(" %12s", database);
 		for(Map.Entry<String, double[]> result : mResults.entrySet()) {
-			System.out.format("%-88s %12.3f %12.3f%n", result.getKey(), result.getValue()[0],
-				result.getValue()[1]);
+			System.out.format("%n%-88s", result.getKey());
+			for(double value : result.getValue())
+				System.out.format(" %12.3f", value);
 		}
+		System.out.println();
 	}
 
 	private void benchmarkCurrentDatabase() throws Exception {
@@ -114,8 +121,16 @@ public final class DatabaseBenchmark {
 	}
 
 	private void open(File directory) {
-		mDB = mCurrent == 0 ? Db4oDatabaseContractTest.open(new File(directory, "test.db4o"))
-			: H2DatabaseContractTest.open(directory);
+		switch(DATABASES[mCurrent]) {
+			case "db4o":
+				mDB = Db4oDatabaseContractTest.open(new File(directory, "test.db4o"));
+				break;
+			case "H2":
+				mDB = H2DatabaseContractTest.open(directory);
+				break;
+			default:
+				throw new IllegalArgumentException(DATABASES[mCurrent]);
+		}
 	}
 
 	private void benchmarkQueries(DatabaseGraph graph) {
@@ -268,6 +283,7 @@ public final class DatabaseBenchmark {
 
 	private void record(String name, double value) {
 		mResults.computeIfAbsent(name, n -> new double[DATABASES.length])[mCurrent] = value;
+		// Printed at once because the whole benchmark can take minutes
 		System.out.format("%s: %s: %.3f%n", DATABASES[mCurrent], name, value);
 	}
 

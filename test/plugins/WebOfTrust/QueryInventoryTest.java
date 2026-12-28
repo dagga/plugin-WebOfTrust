@@ -64,15 +64,9 @@ public final class QueryInventoryTest {
 		assertTrue(source.keySet().toString(), source.size() > 50);
 
 		final TreeMap<String, Queries> inventory = new TreeMap<String, Queries>();
-		final Set<String> onlyDb4o = new TreeSet<String>();
-		for(Entry entry : QueryInventory.ENTRIES) {
-			if(entry.index == QueryInventory.ONLY_DB4O)
-				onlyDb4o.add(entry.location);
-			else
-				record(entry, inventory.computeIfAbsent(entry.location, l -> new Queries()));
-		}
+		for(Entry entry : QueryInventory.ENTRIES)
+			record(entry, inventory.computeIfAbsent(entry.location, l -> new Queries()));
 
-		source.keySet().removeAll(onlyDb4o);
 		assertEquals("Functions with queries: QueryInventory, source code",
 			String.join("\n", inventory.keySet()), String.join("\n", source.keySet()));
 		for(String location : source.keySet()) {

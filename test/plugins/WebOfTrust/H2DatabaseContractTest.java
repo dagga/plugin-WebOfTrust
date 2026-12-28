@@ -12,8 +12,8 @@ import org.junit.Test;
 import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.h2.H2Database;
 
-/** Runs the {@link DatabaseContractTest} with {@link H2Database}. */
-public final class H2DatabaseContractTest extends DatabaseContractTest {
+/** Runs the {@link DatabaseContract} with {@link H2Database}. */
+public final class H2DatabaseContractTest extends DatabaseContract {
 
 	@Override protected Database openDatabase(File directory) {
 		return open(directory);

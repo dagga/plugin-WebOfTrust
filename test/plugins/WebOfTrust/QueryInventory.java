@@ -83,10 +83,6 @@ final class QueryInventory {
 	 *  match a few tens of puzzles. */
 	private static final String INSERTER_OR_DAY = "mInserter or mDayOfInsertion";
 
-	/** The value of {@link Entry#index} if the query only exists for db4o, because it is about the
-	 *  file, or about a format which only db4o files have. */
-	static final String ONLY_DB4O = "db4o";
-
 	/** The objects with which the values in the constraints are compared. Must be stored. */
 	static final class Parameters {
 		private final Database db;
@@ -151,10 +147,9 @@ final class QueryInventory {
 		final String rows;
 
 		/** The field on whose index the rows must be found ("x or y" if both are good), or
-		 *  {@link #CLASS}, {@link #ALL_ROWS}, {@link #FULL_SCAN} or {@link #ONLY_DB4O}. */
+		 *  {@link #CLASS}, {@link #ALL_ROWS} or {@link #FULL_SCAN}. */
 		final String index;
 
-		/** Null for {@link #ONLY_DB4O}. */
 		final QueryBuilder query;
 
 		private Entry(String location, Frequency frequency, String rows, String index,
@@ -203,11 +198,12 @@ final class QueryInventory {
 				q.descend("mLastFetchedDate").constrain(new Date(0));
 				return q;
 			});
-		add("WebOfTrust.upgradeDatabaseFormatVersion4", RARELY, "0", "mID",
-			p -> p.query(OwnIdentity.class, "mID", p.trustee.getID()));
 
 		// KnownIdentitiesPage. The filter is a part of the nickname, so no index helps.
 		for(String filter : new String[] { null, "name1" }) {
+			// Is sorted by the edition in memory
+			addFilteredAndSorted(filter, "21,148", filter == null ? ALL_ROWS : FULL_SCAN,
+				p -> p.query(Identity.class));
 			for(boolean ascending : new boolean[] { false, true }) {
 				addFilteredAndSorted(filter, "21,148", filter == null ? ALL_ROWS : FULL_SCAN, p ->
 					sort(p.query(Identity.class), "mNickname", ascending));
@@ -434,11 +430,8 @@ final class QueryInventory {
 			p -> orphans(p, Score.class));
 		add("WebOfTrust.verifyDatabaseIntegrity", AT_STARTUP, "all", ALL_ROWS,
 			p -> p.query(Persistent.class));
-		add("WebOfTrust.checkForDatabaseLeaks", RARELY, "all", ONLY_DB4O, null);
-		add("WebOfTrust.upgradeDatabaseFormatVersion12345", RARELY, "0", ONLY_DB4O, null);
-		add("WebOfTrust.peekDatabaseFormatVersion", AT_STARTUP, "1", ONLY_DB4O, null);
-		add("WebOfTrust.peekTrustCount", RARELY, "369,504", ONLY_DB4O, null);
-		add("WebOfTrust.tryUpdateLastDefragDate", AT_STARTUP, "1", ONLY_DB4O, null);
+		add("WebOfTrust.checkForDatabaseLeaks", RARELY, "all", ALL_ROWS,
+			p -> p.query(Object.class));
 	}
 
 	/** @param filter Null for no filter. */
