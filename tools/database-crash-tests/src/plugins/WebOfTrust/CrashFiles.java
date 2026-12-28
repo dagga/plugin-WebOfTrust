@@ -77,7 +77,7 @@ final class CrashFiles {
 		Files.deleteIfExists(file.toPath());
 		createDb4o(db4oFile, size);
 		final Database db4o = openDb4o(db4oFile);
-		H2BulkCopy.copy(db4o, file, PersistentClasses.CLASSES);
+		H2BulkCopy.copy(db4o, db4oFile, file, PersistentClasses.CLASSES);
 		db4o.close();
 		Files.delete(db4oFile.toPath());
 		System.out.println("Size of the database: " + file.length());
