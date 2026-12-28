@@ -209,7 +209,7 @@ T {A} -> {O} created=new lastChanged=new
 {A} -> {O} value=100 rank=1 capacity=40
 {A} -> {A} value=2147483647 rank=0 capacity=100
 # Dates (6)
-I {O} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=epoch
+I {O} added=unchanged lastChanged=new lastFetched=unchanged lastInserted=epoch
 I {A} added=unchanged lastChanged=unchanged lastFetched=unchanged lastInserted=unchanged
 S {O} -> {O} created=unchanged lastChanged=unchanged
 S {A} -> {O} created=unchanged lastChanged=unchanged

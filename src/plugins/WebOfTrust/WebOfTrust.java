@@ -2200,6 +2200,10 @@ public final class WebOfTrust extends WebOfTrustQueries
 		try {
 			try {
 				removeTrustWithoutCommit(getTrust(truster, trustee));
+				// Otherwise the IdentityInserter would not insert the change before the
+				// OwnIdentity is due for the regular insert without changes.
+				truster.updated();
+				truster.storeWithoutCommit();
 			} catch (NotTrustedException e) {
 				Logger.error(this, "Cannot remove trust - there is none - from " + truster.getNickname() + " to " + trustee.getNickname());
 			} 

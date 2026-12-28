@@ -77,6 +77,9 @@ CHANGELOG
   downloaded the uploaded edition before the upload was finished. Now the
   change is kept, and uploaded after the usual delay.
 
+- Removing a trust value is uploaded after the usual delay like other
+  changes, instead of after up to 3 days.
+
 - The database file keeps the permissions of the old one.
 
 - After an own identity was deleted, the next start removes what is left

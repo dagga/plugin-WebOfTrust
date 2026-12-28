@@ -103,6 +103,8 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 		}
 
 		// A change makes it need an insert, which is delayed as the change is recent.
+		// The dates are only precise to the millisecond, and H2 needs less than one for this.
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastInsertDate());
 		Identity trustee = mWebOfTrust.addIdentity(Keys.REQUEST_B);
 		mWebOfTrust.setTrust(o.getID(), trustee.getID(), (byte)50, "Change");
 		synchronized(mWebOfTrust) {
@@ -370,5 +372,20 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 		}
 		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 		assertTrue(mWebOfTrust.verifyAndCorrectStoredScores());
+	}
+
+	/** Removing a trust value must be published like changing it. */
+	@Test public void testRemoveTrustNeedsInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		inserted(o, 1);
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastInsertDate());
+		mWebOfTrust.removeTrust(o.getID(),
+			mWebOfTrust.getIdentityByURI(Keys.REQUEST_B).getID());
+		synchronized(mWebOfTrust) {
+			assertTrue(get(o).needsInsert());
+			assertFalse(IdentityInserter.isInsertDelayExpired(get(o)));
+			assertEquals(2, get(o).getNextEditionToInsert());
+		}
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 	}
 }
