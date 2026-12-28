@@ -5,6 +5,7 @@ package plugins.WebOfTrust.database.h2;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.sql.ResultSet;
@@ -21,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.h2.Driver;
 import org.h2.engine.Constants;
+import org.h2.mvstore.MVStoreTool;
 
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.database.Database;
@@ -49,17 +51,28 @@ public final class H2Database extends H2Session implements SnapshotSource {
 
 	/**
 	 * <ul>
-	 * <li>WRITE_DELAY=0: H2 writes each commit immediately. Otherwise a commit could be lost, or a part of it.</li>
+	 * <li>WRITE_DELAY=0: H2 writes each commit immediately. Otherwise a commit could be lost, or a part
+	 * of it.</li>
+	 * <li>RETENTION_TIME=0: The space of old data is used again as soon as no commit and no snapshot
+	 * needs it. The default of 45 seconds is only a protection against disks which write in another
+	 * order, for which we have {@link SafeFilePath}. With it, the file gets very large during an import
+	 * of many trust lists.</li>
+	 * <li>MAX_COMPACT_TIME=0: See {@link #closeConnection()} instead.</li>
 	 * <li>DB_CLOSE_ON_EXIT=FALSE: WebOfTrust closes the database when the node shuts down.</li>
 	 * <li>TRACE_LEVEL_FILE=0: No log file. Errors are thrown as exceptions, which WebOfTrust logs.</li>
+	 * <li>PAGE_SIZE: In bytes. The default is 16384. The indices change random pages, so with 4096 the
+	 * commit of a trust list writes half as much.</li>
 	 * <li>CACHE_SIZE: In KiB.</li>
-	 * <li>ANALYZE_AUTO=0: No statistics. H2 creates them from samples while it writes, so it could suddenly choose worse indices, or the
-	 * statement which was prepared when the tables were empty would keep a bad one. {@link Column#mSelectivity} is used instead.</li>
-	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files, without {@link SafeFilePath}.</li>
+	 * <li>ANALYZE_AUTO=0: No statistics. H2 creates them from samples while it writes, so it could
+	 * suddenly choose worse indices, or the statement which was prepared when the tables were empty
+	 * would keep a bad one. {@link Column#mSelectivity} is used instead.</li>
+	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files,
+	 * without {@link SafeFilePath}.</li>
 	 * </ul>
 	 */
-	private static final String SETTINGS = ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;CACHE_SIZE=16384;ANALYZE_AUTO=0;MAX_MEMORY_ROWS="
-		+ Integer.MAX_VALUE;
+	private static final String SETTINGS = ";WRITE_DELAY=0;RETENTION_TIME=0;MAX_COMPACT_TIME=0"
+		+ ";DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;PAGE_SIZE=4096;CACHE_SIZE=16384;ANALYZE_AUTO=0"
+		+ ";MAX_MEMORY_ROWS=" + Integer.MAX_VALUE;
 
 	/** For {@link #connect(File, String)}: Fails if the file does not exist, instead of creating it. */
 	static final String MUST_EXIST = ";IFEXISTS=TRUE";
@@ -70,8 +83,11 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	/** The operating system may keep what H2 wrote in memory, so it would be lost if the power failed. */
 	private static final String FORCE_TO_DISK = "CHECKPOINT SYNC";
 
-	/** The increment of {@link #ID_SEQUENCE}. */
-	private static final int IDS_PER_SEQUENCE_VALUE = 100;
+	/**
+	 * The increment of {@link #ID_SEQUENCE}. Large because H2 writes all pages which were changed by the current transaction when it gets a
+	 * new value: With 100, the file of a large import was several times larger. The unused IDs are lost when the database is closed.
+	 */
+	private static final int IDS_PER_SEQUENCE_VALUE = 1000 * 1000;
 
 	private final File mFile;
 
@@ -105,6 +121,8 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	public static H2Database open(File file, Collection<Class<? extends Persistent>> classes) {
 		Logger.normal(H2Database.class, "Opening database using H2 " + Constants.FULL_VERSION);
 		try {
+			// If the node was killed while closeConnection() replaced the file, only the new one may exist
+			MVStoreTool.compactCleanUp(file.getAbsolutePath());
 			if(!file.exists())
 				create(file);
 			return new H2Database(file, new Schema(classes));
@@ -204,7 +222,8 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		for(Column column : table.mColumns.values())
 			setSelectivity(table, column.mName, column.mSelectivity, selectivities);
 
-		createIndex(table, Table.CLASS_COLUMN);
+		if(table.mClasses.size() > 1)
+			createIndex(table, Table.CLASS_COLUMN);
 		for(Column column : table.mIndexedColumns)
 			createIndex(table, column.mName);
 	}
@@ -318,9 +337,10 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	}
 
 	@Override public synchronized void commit() {
+		final boolean hasChanges = !mStoredBeforeTransaction.isEmpty();
 		try {
 			getConnection().commit();
-			if(!mStoredBeforeTransaction.isEmpty())
+			if(hasChanges)
 				mConnection.execute(FORCE_TO_DISK);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
@@ -330,6 +350,19 @@ public final class H2Database extends H2Session implements SnapshotSource {
 
 		for(DatabaseListener listener : mListeners)
 			listener.afterCommit();
+
+		if(hasChanges)
+			compactFile();
+	}
+
+	/** Does not throw, because the transaction was already committed. */
+	private void compactFile() {
+		try {
+			mConnection.getFileCompactor().compactAfterCommit();
+		} catch(SQLException | RuntimeException e) {
+			Logger.error(this, "Compacting the database failed, opening it again", e);
+			rollback();
+		}
 	}
 
 	/**
@@ -383,10 +416,28 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		mObjects.clear();
 		mSnapshots.close();
 		try {
-			mConnection.close(); // Also closes the database because there is no other connection
+			closeConnection();
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}
+	}
+
+	/**
+	 * Also closes the database because there is no other connection. If most of the file is unused, copies the content to a new file, which then
+	 * replaces it: If the node is killed meanwhile, the complete old file is still there.
+	 */
+	private void closeConnection() throws SQLException {
+		try {
+			if(mConnection.getFileCompactor().isMostlyUnused()) {
+				// H2 reads the pages in the order of the tables, which are spread over the whole file. This is slow on a hard disk, unless the
+				// operating system has the file in memory.
+				Files.copy(mFile.toPath(), OutputStream.nullOutputStream());
+				mConnection.execute("SHUTDOWN COMPACT");
+			}
+		} catch(IOException | SQLException | RuntimeException e) {
+			Logger.error(this, "Making the file of the database smaller failed", e);
+		}
+		mConnection.close();
 	}
 
 	/**
@@ -415,7 +466,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			mConnection.commit(); // Not done by ALTER SEQUENCE, unlike by most statements which change the schema
 			mConnection.execute(FORCE_TO_DISK);
 
-			mConnection.close();
+			closeConnection();
 			connect();
 			long copiedObjects = 0;
 			for(Table table : mSchema.mTables)

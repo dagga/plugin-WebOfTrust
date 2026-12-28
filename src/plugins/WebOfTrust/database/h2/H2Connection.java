@@ -11,6 +11,10 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.h2.engine.Session;
+import org.h2.engine.SessionLocal;
+import org.h2.jdbc.JdbcConnection;
+
 /** A connection and the SQL statements which were prepared for it. Not thread safe. */
 final class H2Connection {
 
@@ -53,6 +57,11 @@ final class H2Connection {
 
 	void setAutoCommit(boolean autoCommit) throws SQLException {
 		mConnection.setAutoCommit(autoCommit);
+	}
+
+	FileCompactor getFileCompactor() throws SQLException {
+		final Session session = mConnection.unwrap(JdbcConnection.class).getSession();
+		return new FileCompactor(((SessionLocal)session).getDatabase().getStore().getMvStore());
 	}
 
 	/** Also closes the database if there is no other connection. Does nothing if H2 closed it already. */
