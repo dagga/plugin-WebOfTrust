@@ -128,6 +128,8 @@ You can load it on the `Plugins` page of the Freenet web interface.
 # Run the unit tests on another installed JDK than the one running Gradle, e.g. Java 11 or 25.
 ./gradlew test -Ptest.javaVersion=11
 # Run the unit tests with the old database db4o, which is still used if copying it to H2 fails.
+# Tests of failing transactions sometimes fail with it: After a rollback, db4o may still use old objects
+# until the garbage collector has deleted them.
 ./gradlew test -PtestDatabase=db4o
 # Show test stdout/stderr to debug failures, especially by obtaining the test's PRNG seed which can
 # be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest classes.

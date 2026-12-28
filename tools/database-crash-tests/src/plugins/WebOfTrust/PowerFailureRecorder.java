@@ -44,7 +44,9 @@ final class PowerFailureRecorder {
 			control.write("OPEN");
 			final Database database = CrashFiles.openH2(file);
 			final CrashModel model = new CrashModel(size, true);
-			control.write("READ " + model.read(database));
+			final int read = model.read(database);
+			control.write("READ " + read);
+			final SnapshotReader reader = new SnapshotReader(database, size, read);
 			database.addListener(new DatabaseListener() {
 				@Override public void afterCommit() {
 					try {
@@ -65,8 +67,10 @@ final class PowerFailureRecorder {
 				control.write("COMMIT");
 				database.commit();
 				model.addNextTransaction();
+				reader.setLastCommitted(model.getTransaction());
 				control.write("COMMITTED " + model.getTransaction());
 			}
+			reader.beforeClose();
 			control.write("CLOSE");
 			database.close();
 			control.write("CLOSED");

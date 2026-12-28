@@ -13,6 +13,7 @@ import plugins.WebOfTrust.database.Database;
  * <ul>
  * <li>"READ n": The database was opened, and contains exactly the transactions up to n.</li>
  * <li>"BEGIN n" and "COMMITTED n": Before and after the transaction n.</li>
+ * <li>"SNAPSHOTS n": The number of snapshots which {@link SnapshotReader} has read meanwhile.</li>
  * <li>"DONE": The task is finished.</li>
  * <li>"ANOMALY ...": Something is wrong.</li>
  * </ul>
@@ -63,6 +64,7 @@ final class KillTestVictim {
 		if(sLastCommitted != null && read != sLastCommitted)
 			throw new IllegalStateException("Read transaction " + read + " after " + sLastCommitted + " was committed and closed");
 		print("READ " + read);
+		final SnapshotReader reader = new SnapshotReader(database, size, read);
 		for(int i = 0; i < transactionCount; ++i) {
 			CrashFiles.checkSize(file);
 			if(i % 5 == 4) {
@@ -75,8 +77,12 @@ final class KillTestVictim {
 			database.commit();
 			model.addNextTransaction();
 			sLastCommitted = transaction;
+			reader.setLastCommitted(transaction);
 			print("COMMITTED " + transaction);
+			reader.check();
+			print("SNAPSHOTS " + reader.getSnapshotCount());
 		}
+		reader.beforeClose();
 		database.close();
 	}
 

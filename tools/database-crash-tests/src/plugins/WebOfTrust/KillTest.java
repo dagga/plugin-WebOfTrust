@@ -52,6 +52,9 @@ final class KillTest {
 	/** See {@link CrashFiles#getUndoneCommits()}. */
 	private int mUndoneCommits = 0;
 
+	/** Snapshots which were read while transactions were written. */
+	private int mSnapshots = 0;
+
 	/** For how many of them the same process compared the content. The others were killed before, so the next one did that. */
 	private int mCheckedUndoneCommits = 0;
 
@@ -93,18 +96,20 @@ final class KillTest {
 		}
 		int transactions = 0;
 		int undoneCommits = 0;
+		int snapshots = 0;
 		int checkedUndoneCommits = 0;
 		for(int i = 0; i < threads.size(); ++i) {
 			threads.get(i).join();
 			transactions += tests.get(i).mTransactions;
 			undoneCommits += tests.get(i).mUndoneCommits;
+			snapshots += tests.get(i).mSnapshots;
 			checkedUndoneCommits += tests.get(i).mCheckedUndoneCommits;
 		}
 		// The last check of each database is done by this process
 		undoneCommits += CrashFiles.getUndoneCommits();
 		checkedUndoneCommits += CrashFiles.getUndoneCommits();
 		System.out.println("Kill test (" + arguments[4] + "), size " + arguments[3] + ": kills " + sKills
-			+ (isCopy ? "" : ", committed transactions " + transactions + ", interrupted commits which were undone " + undoneCommits
+			+ (isCopy ? "" : ", committed transactions " + transactions + ", snapshots " + snapshots + ", interrupted commits which were undone " + undoneCommits
 				+ " (content compared before the next kill: " + checkedUndoneCommits + ")") + ", ANOMALIES " + sAnomalies.size());
 		for(String anomaly : sAnomalies)
 			System.out.println("  " + anomaly);
@@ -264,6 +269,7 @@ final class KillTest {
 			if(firstRead != Integer.MIN_VALUE)
 				lastCommitted = lastBegun = firstRead;
 			final int committed = victim.getLast("COMMITTED ", lastCommitted);
+			mSnapshots += victim.getLast("SNAPSHOTS ", 0);
 			mTransactions += committed - lastCommitted;
 			lastCommitted = committed;
 			lastBegun = Math.max(lastBegun, victim.getLast("BEGIN ", lastBegun));

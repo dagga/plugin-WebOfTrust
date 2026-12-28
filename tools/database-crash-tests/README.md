@@ -12,7 +12,7 @@ must be 0, and the exit code is 1 otherwise. The files of an anomaly are kept in
 
 | Test | What it does |
 | --- | --- |
-| `kill` | Kills processes with SIGKILL while they write, open or close a database. Up to 25 times in a row, without closing it. |
+| `kill` | Kills processes with SIGKILL while they write, open or close a database. Up to 25 times in a row, without closing it. Meanwhile, another thread reads snapshots. |
 | `kill-simulated` | Records all writes of a process, then creates the files as they were at chosen moments of it. Unlike `kill` this also hits moments which are very short, such as the renaming of a file. The next recording begins with the files of one of these failures. |
 | `kill-copy` | Kills `DatabaseMigration` while it copies a db4o database. |
 | `power` | Like `kill-simulated`, but of the writes after the last `fsync()` only a random part is on the disk. |
