@@ -59,9 +59,17 @@ CHANGELOG
   node was killed, after a power failure or with a full disk. This was
   tested by causing these failures several thousand times.
 
-- Issue #46: H2 cannot open its file anymore if it is interrupted at a
-  certain moment of a large commit. WoT repairs this when it opens the
-  database.
+- Issue #45, #40: Requests of clients which only read, such as
+  GetIdentity, and most pages of the web interface do not wait anymore
+  until a downloaded trust list is imported. They show the state from
+  before the import then. With 21 000 identities, GetIdentity took 0.1 ms
+  during imports instead of 78 ms, and at most 9 ms instead of 2.9 s.
+  GetIdentitiesByScore takes longer: 0.44 s instead of 0.3 s.
+  The Statistics page still waits.
+
+- Issue #46: H2 can lose a part of a large transaction if the node is
+  killed while it is committed. WoT notices this when it opens the
+  database, and undoes the whole transaction.
 
 - The database file keeps the permissions of the old one.
 

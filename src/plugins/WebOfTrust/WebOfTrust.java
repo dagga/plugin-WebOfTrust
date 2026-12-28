@@ -125,6 +125,8 @@ public final class WebOfTrust extends WebOfTrustQueries
 	/* Database & configuration of the plugin */
 	private File mDatabaseFile;
 	private Database mDB;
+	/** See {@link #readMuch(Reader)}. */
+	private final Object mReadMuchLock = new Object();
 	private Configuration mConfig;
 	private IntroductionPuzzleStore mPuzzleStore;
 	
@@ -1903,6 +1905,21 @@ public final class WebOfTrust extends WebOfTrustQueries
 		try(WebOfTrustSnapshot snapshot
 				= new WebOfTrustSnapshot(((SnapshotSource)mDB).openSnapshot())) {
 			return reader.read(snapshot);
+		}
+	}
+
+	/**
+	 * Must be used instead of {@link #read(Reader)} by code which may read a large part of the
+	 * database, such as all identities: Each snapshot has its own objects, so the memory would not
+	 * suffice if several clients did that at once. So only one thread at a time does. This does not
+	 * delay anything else, and is not a deadlock risk: Nothing which reads a snapshot needs the lock
+	 * of this WebOfTrust. */
+	public <R, E extends Exception> R readMuch(Reader<R, E> reader) throws E {
+		if(!(mDB instanceof SnapshotSource)) // The reader takes the lock of this WebOfTrust
+			return read(reader);
+
+		synchronized(mReadMuchLock) {
+			return read(reader);
 		}
 	}
 

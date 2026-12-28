@@ -28,7 +28,7 @@ import freenet.keys.FreenetURI;
  * - {@link WebOfTrustSnapshot}: The last commit.
  *
  * Code which only answers a request of a client or user should be written for this class and be
- * executed by {@link WebOfTrust#read(Reader)}, so it does not wait for a running import.
+ * executed by {@link WebOfTrust#read(Reader)} or {@link WebOfTrust#readMuch(Reader)}, so it does not wait for a running import.
  *
  * It must lock the object which it got, not the {@link WebOfTrust}, wherever the documentation of a
  * function says "synchronize on this WoT": A snapshot is private to its user, so nobody else holds

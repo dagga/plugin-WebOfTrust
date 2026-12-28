@@ -163,13 +163,13 @@ public final class FCPInterface
             } else if (message.equals("GetOwnIdentities")) {
                 result = mWoT.read(wot -> handleGetOwnIdentities(wot, params));
             } else if (message.equals("GetIdentities")) {
-                reply = mWoT.read(wot -> handleGetIdentities(wot, fcpMessage));
+                reply = mWoT.readMuch(wot -> handleGetIdentities(wot, fcpMessage));
             } else if (message.equals("GetTrusts")) {
-                reply = mWoT.read(wot -> handleGetTrusts(wot, fcpMessage));
+                reply = mWoT.readMuch(wot -> handleGetTrusts(wot, fcpMessage));
             } else if (message.equals("GetScores")) {
-                reply = mWoT.read(wot -> handleGetScores(wot, fcpMessage));
+                reply = mWoT.readMuch(wot -> handleGetScores(wot, fcpMessage));
             } else if (message.equals("GetIdentitiesByScore")) {
-                result = mWoT.read(wot -> handleGetIdentitiesByScore(wot, params));
+                result = mWoT.readMuch(wot -> handleGetIdentitiesByScore(wot, params));
             } else if (message.equals("GetTrusters")) {
                 result = mWoT.read(wot -> handleGetTrusters(wot, params));
             } else if (message.equals("GetTrustersCount")) {

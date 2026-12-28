@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Before;
@@ -147,6 +148,43 @@ public final class WebOfTrustReadTest extends AbstractJUnit4BaseTest {
 		int identities = mWoT.read(wot -> wot.getAllIdentities().size()
 			+ mWoT.read(other -> other.getAllIdentities().size()));
 		assertEquals(4, identities);
+	}
+
+	/** Each snapshot has its own objects. If several clients got all identities at once, the memory would not suffice. */
+	@Test(timeout = 60 * 1000) public void testOnlyOneThreadReadsMuch() throws Exception {
+		if(!hasSnapshots())
+			return;
+		final CountDownLatch isReading = new CountDownLatch(1);
+		final CountDownLatch mayFinish = new CountDownLatch(1);
+		final AtomicInteger finished = new AtomicInteger();
+		final Thread first = new Thread(() -> mWoT.readMuch(wot -> {
+			isReading.countDown();
+			try {
+				mayFinish.await();
+			} catch(InterruptedException e) { }
+			return finished.incrementAndGet();
+		}));
+		first.start();
+		isReading.await();
+		final AtomicInteger order = new AtomicInteger();
+		final Thread second = new Thread(() -> mWoT.readMuch(wot -> {
+			order.set(finished.get());
+			return null;
+		}));
+		second.start();
+		while(second.getState() != Thread.State.BLOCKED && second.isAlive())
+			Thread.sleep(1);
+		assertTrue(second.isAlive());
+		assertEquals(1, getOpenSnapshotAmount());
+
+		// Everything else must not wait for it
+		assertEquals(2, (int)mWoT.read(wot -> wot.getAllIdentities().size()));
+		mWoT.setTrust(mOwn.getID(), mTrustee.getID(), (byte)20, "Comment");
+
+		mayFinish.countDown();
+		first.join();
+		second.join();
+		assertEquals(1, order.get());
 	}
 
 	/** Holding the lock of WoT is allowed, uncommitted changes are not. */

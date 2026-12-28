@@ -267,7 +267,7 @@ public class KnownIdentitiesPage extends WebPageImpl {
 			= WebOfTrustQueries.SortOrder.valueOf("By" + sortBy + sortType);
 		
 		final int requestedPage = page;
-		mWebOfTrust.read(wot -> {
+		mWebOfTrust.readMuch(wot -> {
 			makeKnownIdentitiesTable(wot, knownIdentitiesBox, identitiesTable, nickFilter,
 				sortInstruction, requestedPage);
 			return null;
