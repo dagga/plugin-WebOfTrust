@@ -63,12 +63,7 @@ final class KillTest {
 		final boolean isCopy = arguments[4].equals("copy");
 		if(!isCopy) {
 			sTemplate = new File(arguments[0], "template.mv.db");
-			Files.deleteIfExists(sTemplate.toPath());
-			final Database database = CrashFiles.openH2(sTemplate);
-			new CrashModel(arguments[3], true).store(database);
-			database.commit();
-			database.close();
-			System.out.println("Size of the database: " + sTemplate.length());
+			CrashFiles.createH2(sTemplate, arguments[3]);
 		}
 		final List<Thread> threads = new ArrayList<Thread>();
 		final List<KillTest> tests = new ArrayList<KillTest>();

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
 import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.h2.H2BulkCopy;
 import plugins.WebOfTrust.database.h2.H2Database;
 
 import com.db4o.Db4o;
@@ -43,6 +44,20 @@ final class CrashFiles {
 		new CrashModel(size, false).store(database);
 		database.commit();
 		database.close();
+	}
+
+	/** Creates a database of the current version which contains the transaction 0. It is copied from db4o because that is much faster
+	 *  for a large one, and the file is ten times smaller, see {@link H2BulkCopy}. */
+	static void createH2(File file, String size) throws IOException {
+		final File db4oFile = new File(file.getPath() + ".db4o");
+		Files.deleteIfExists(db4oFile.toPath());
+		Files.deleteIfExists(file.toPath());
+		createDb4o(db4oFile, size);
+		final Database db4o = openDb4o(db4oFile);
+		H2BulkCopy.copy(db4o, file, PersistentClasses.CLASSES);
+		db4o.close();
+		Files.delete(db4oFile.toPath());
+		System.out.println("Size of the database: " + file.length());
 	}
 
 	/** Compares the content with the {@link CrashModel}, and closes the file.

@@ -8,8 +8,8 @@ import java.io.File;
 import plugins.WebOfTrust.CrashFiles.Control;
 import plugins.WebOfTrust.database.Database;
 
-/** Is started by {@link PowerFailureTest}, while filelog.c records what it writes. Puts "BEGIN n" and "COMMITTED n"
- *  into the log, and "COPIED" after {@link DatabaseMigration} has finished. */
+/** Is started by {@link PowerFailureTest}, while filelog.c records what it writes. Puts "BEGIN n", "COMMIT" and "COMMITTED n"
+ *  into the log: Before the transaction n, before its commit, and after it. Also "COPIED" after {@link DatabaseMigration} has finished. */
 final class PowerFailureRecorder {
 
 	private static final int TIMES_OPENED = 3;
@@ -42,6 +42,7 @@ final class PowerFailureRecorder {
 				}
 				control.write("BEGIN " + (model.getTransaction() + 1));
 				model.store(database);
+				control.write("COMMIT");
 				database.commit();
 				model.addNextTransaction();
 				control.write("COMMITTED " + model.getTransaction());

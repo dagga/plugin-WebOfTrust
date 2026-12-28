@@ -4,13 +4,13 @@ set -e -u
 cd "$(dirname "$(readlink -f "$0")")/../.."
 
 usage() {
-	echo "Usage: $0 [kill|kill-copy|power|power-copy|disk-full|all] [SECONDS] [IDENTITIES,TRUSTS,CHANGES]"
+	echo "Usage: $0 [kill|kill-commit|kill-copy|power|power-copy|disk-full|all] [SECONDS] [IDENTITIES,TRUSTS,CHANGES]"
 	exit 2
 }
 TEST=${1:-all}
 SECONDS_PER_TEST=${2:-60}
 SIZE=${3:-}
-case "$TEST" in kill|kill-copy|power|power-copy|disk-full|all) ;; *) usage ;; esac
+case "$TEST" in kill|kill-commit|kill-copy|power|power-copy|disk-full|all) ;; *) usage ;; esac
 [[ "$SECONDS_PER_TEST" =~ ^[0-9]+$ ]] || usage
 
 FRED=${FRED_LIB_DIR:-../fred/build/output}
@@ -42,9 +42,10 @@ FAILED=0
 wants() { [ "$TEST" = all ] || [ "$TEST" = "$1" ]; }
 
 if wants kill; then run KillTest "$WORK" "$SECONDS_PER_TEST" "${PROCESSES:-3}" "${SIZE:-1000,10000,300}" write; fi
+if wants kill-commit; then run PowerFailureTest "$WORK" "$SECONDS_PER_TEST" "${SIZE:-1000,10000,300}" "${TRANSACTIONS:-60}" commit ${SEED:-}; fi
 if wants kill-copy; then run KillTest "$WORK" "$SECONDS_PER_TEST" "${PROCESSES:-3}" "${SIZE:-1000,10000,300}" copy; fi
-if wants power; then run PowerFailureTest "$WORK" "$SECONDS_PER_TEST" "${SIZE:-300,3000,300}" 60 ${SEED:-}; fi
-if wants power-copy; then run PowerFailureTest "$WORK" "$SECONDS_PER_TEST" "${SIZE:-300,3000,300}" 0 ${SEED:-}; fi
+if wants power; then run PowerFailureTest "$WORK" "$SECONDS_PER_TEST" "${SIZE:-300,3000,300}" "${TRANSACTIONS:-60}" power ${SEED:-}; fi
+if wants power-copy; then run PowerFailureTest "$WORK" "$SECONDS_PER_TEST" "${SIZE:-300,3000,300}" 0 power ${SEED:-}; fi
 if wants disk-full; then
 	mkdir -p "$WORK/disk-full"
 	OBSERVED=$WORK/disk-full run DiskFullTest "$WORK/disk-full" "$SECONDS_PER_TEST" "${SIZE:-300,3000,300}"

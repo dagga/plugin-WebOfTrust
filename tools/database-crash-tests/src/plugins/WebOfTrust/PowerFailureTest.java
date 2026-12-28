@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 
 /**
  * Simulates power failures: {@link PowerFailureRecorder} uses the database once, while filelog.c records everything which it
@@ -27,8 +28,11 @@ import java.util.Random;
  * renaming and deleting files are not reordered, and fsync() of any file makes the earlier ones of them durable, as the
  * journals of ext4, btrfs, XFS and NTFS do it.
  *
+ * It can also simulate that the process is killed while commit() is running, after each of the writes: That is a very short time, so
+ * {@link KillTest} rarely hits it. Then everything which was written before is in the files.
+ *
  * Arguments: directory, seconds, size (see {@link CrashModel}), the number of transactions or 0 for {@link DatabaseMigration},
- * and optionally the seed of a previous run.
+ * "power" or "commit", and optionally the seed of a previous run.
  */
 final class PowerFailureTest {
 
@@ -60,6 +64,10 @@ final class PowerFailureTest {
 
 	private final boolean mIsCopy;
 
+	/** What {@link #mOperations} contains during the commits: The numbers of operations after which the process can be killed. Null if
+	 *  power failures are simulated. */
+	private final List<Integer> mKillTimes;
+
 	private final Random mRandom;
 
 	private final List<Operation> mOperations = new ArrayList<Operation>();
@@ -67,6 +75,9 @@ final class PowerFailureTest {
 	private final FileChannel mLog;
 
 	private int mFileCount = 0;
+
+	/** The database when the recording begins, it contains the transaction 0. Null if there was none: Then its creation is recorded, too. */
+	private final File mTemplate;
 
 	private final List<String> mAnomalies = new ArrayList<String>();
 
@@ -81,12 +92,14 @@ final class PowerFailureTest {
 	public static void main(String[] arguments) throws Exception {
 		final File directory = new File(arguments[0], "power-failure" + arguments[3]);
 		final long endTime = System.currentTimeMillis() + Integer.parseInt(arguments[1]) * 1000L;
-		final long seed = arguments.length > 4 ? Long.parseLong(arguments[4]) : new Random().nextInt(1000000);
-		final PowerFailureTest test = new PowerFailureTest(directory, arguments[2], Integer.parseInt(arguments[3]), seed);
+		final long seed = arguments.length > 5 ? Long.parseLong(arguments[5]) : new Random().nextInt(1000000);
+		final PowerFailureTest test = new PowerFailureTest(directory, arguments[2], Integer.parseInt(arguments[3]),
+			arguments[4].equals("commit"), seed);
 		while(System.currentTimeMillis() < endTime)
 			test.simulateBatch(endTime);
-		System.out.println("Power failure test (" + (test.mIsCopy ? "copy" : "write") + "), size " + arguments[2] + ", seed " + seed
-			+ ": power failures " + test.mFailures + " at " + test.mOperations.size() + " recorded operations, "
+		System.out.println((test.mKillTimes != null ? "Killed during commit()" : "Power failure test (" + (test.mIsCopy ? "copy" : "write") + ")")
+			+ ", size " + arguments[2] + ", seed " + seed
+			+ ": failures " + test.mFailures + " at " + test.mOperations.size() + " recorded operations, "
 			+ (test.mIsCopy ? "copy not finished " + test.mUnusedCopies : "complete before commit() returned " + test.mUnconfirmedCommits)
 			+ ", ANOMALIES " + test.mAnomalies.size());
 		for(String anomaly : test.mAnomalies)
@@ -94,7 +107,7 @@ final class PowerFailureTest {
 		System.exit(test.mAnomalies.isEmpty() ? 0 : 1);
 	}
 
-	private PowerFailureTest(File directory, String size, int transactions, long seed) throws Exception {
+	private PowerFailureTest(File directory, String size, int transactions, boolean isKill, long seed) throws Exception {
 		mDirectory = directory;
 		mSize = size;
 		mIsCopy = transactions == 0;
@@ -107,6 +120,11 @@ final class PowerFailureTest {
 		log.delete();
 		if(mIsCopy)
 			CrashFiles.createDb4o(new File(recorded, WebOfTrust.DATABASE_FILENAME), size);
+		mTemplate = isKill ? new File(directory, "template.mv.db") : null;
+		if(mTemplate != null) {
+			CrashFiles.createH2(mTemplate, size);
+			CrashFiles.copy(mTemplate, new File(recorded, CrashFiles.NAME));
+		}
 
 		final ProcessBuilder builder = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-Xmx512m",
 			"-cp", System.getProperty("java.class.path"), PowerFailureRecorder.class.getName(), recorded.getPath(), size,
@@ -118,11 +136,34 @@ final class PowerFailureTest {
 			throw new IllegalStateException("Recording failed");
 		mLog = FileChannel.open(log.toPath());
 		readLog(log);
+		mKillTimes = isKill ? getKillTimes() : null;
+	}
+
+	private List<Integer> getKillTimes() {
+		final List<Integer> result = new ArrayList<Integer>();
+		final Map<Integer, Integer> commitsByWrites = new TreeMap<Integer, Integer>();
+		int writes = -1; // While no commit is running
+		for(int i = 0; i < mOperations.size(); ++i) {
+			final Operation operation = mOperations.get(i);
+			if(operation.mType == 'M' && operation.mText.equals("COMMIT"))
+				writes = 0;
+			else if(operation.mType == 'M' && writes >= 0) {
+				commitsByWrites.merge(writes, 1, Integer::sum);
+				writes = -1;
+			} else if(operation.mType == 'W' && writes >= 0) {
+				++writes;
+				result.add(i + 1);
+			}
+		}
+		System.out.println("Number of writes per commit = number of commits: " + commitsByWrites);
+		return result;
 	}
 
 	private void readLog(File log) throws IOException {
 		final Map<Long, Integer> files = new HashMap<Long, Integer>(); // Key = the number in the log
 		final Map<String, Integer> names = new HashMap<String, Integer>();
+		if(mTemplate != null)
+			names.put(CrashFiles.NAME, mFileCount++);
 		long position = 0;
 		try(DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(log.toPath()), 1 << 20))) {
 			final byte[] headerBytes = new byte[HEADER_SIZE];
@@ -205,6 +246,10 @@ final class PowerFailureTest {
 	private void simulateBatch(long endTime) throws Exception {
 		final int[] times = new int[BATCH_SIZE]; // The number of operations before the failure
 		for(int i = 0; i < times.length; ++i) {
+			if(mKillTimes != null) {
+				times[i] = mKillTimes.get(mRandom.nextInt(mKillTimes.size()));
+				continue;
+			}
 			times[i] = 1 + mRandom.nextInt(mOperations.size());
 			// Otherwise most would happen while H2 writes much, but few while it creates, renames and closes files.
 			if(mRandom.nextInt(3) == 0) {
@@ -219,8 +264,10 @@ final class PowerFailureTest {
 		final RandomAccessFile[] images = new RandomAccessFile[mFileCount];
 		final int[] durable = new int[mFileCount];
 		for(int i = 0; i < mFileCount; ++i) {
+			getImage(i).delete();
+			if(i == 0 && mTemplate != null)
+				CrashFiles.copy(mTemplate, getImage(i));
 			images[i] = new RandomAccessFile(getImage(i), "rw");
-			images[i].setLength(0);
 		}
 		final int[] lastSync = new int[mFileCount];
 		int durableNames = 0;
@@ -234,6 +281,10 @@ final class PowerFailureTest {
 					lastSync[operation.mFile] = next;
 				if(operation.mType == 'F' || operation.mType == 'D')
 					durableNames = next;
+			}
+			if(mKillTimes != null) {
+				Arrays.fill(lastSync, time);
+				durableNames = time;
 			}
 			int firstVolatile = time;
 			for(int file = 0; file < mFileCount; ++file)
@@ -286,8 +337,10 @@ final class PowerFailureTest {
 		final double probability = mRandom.nextInt(3) / 2.0;
 		final Map<String, Integer> names = new HashMap<String, Integer>();
 		boolean isNameLost = false;
-		int lastCommitted = -1;
-		int lastBegun = -1;
+		int lastCommitted = mTemplate != null ? 0 : -1;
+		int lastBegun = lastCommitted;
+		if(mTemplate != null)
+			names.put(CrashFiles.NAME, 0);
 		boolean isCopied = false;
 		for(int i = 0; i < time; ++i) {
 			final Operation operation = mOperations.get(i);

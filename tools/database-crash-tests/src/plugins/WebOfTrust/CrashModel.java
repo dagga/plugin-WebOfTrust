@@ -207,7 +207,7 @@ final class CrashModel {
 		}
 
 		final Set<Integer> storedTrusters = new HashSet<Integer>();
-		final Set<Integer> scoredTrustees = new HashSet<Integer>();
+		final Set<Integer> storedScores = new HashSet<Integer>();
 		for(int i = 0; i < changes.size(); ++i) {
 			final Change change = changes.get(i);
 			final int truster = getTruster(change.mKey);
@@ -222,9 +222,11 @@ final class CrashModel {
 				database.store(identities[truster]);
 			}
 			storeTrust(database, change, transaction, identities[truster], identities[trustee]);
-			// The last change of a trustee decides, like in addToModel()
-			storeScore(database, new Change(getKey(0, trustee), change.mIsDeletion), transaction,
-				identities[0], identities[trustee], scoredTrustees.add(trustee) && transaction == 0);
+			// The last change of a trustee decides, like in addToModel(). In the transaction 0 all are the same.
+			if(storedScores.add(trustee) || transaction > 0) {
+				storeScore(database, new Change(getKey(0, trustee), change.mIsDeletion), transaction,
+					identities[0], identities[trustee]);
+			}
 			if(transaction > 0) {
 				final Notification notification = create(TrustChangedNotification.class);
 				set(notification, "mSubscription", subscription);
@@ -262,8 +264,8 @@ final class CrashModel {
 		database.store(trust);
 	}
 
-	private static void storeScore(Database database, Change change, int transaction, Identity truster, Identity trustee, boolean isNew) {
-		Score score = isNew ? null : CrashModel.<Score>getOne(database, Score.class, "mID", getID(change.mKey));
+	private static void storeScore(Database database, Change change, int transaction, Identity truster, Identity trustee) {
+		Score score = transaction == 0 ? null : CrashModel.<Score>getOne(database, Score.class, "mID", getID(change.mKey));
 		if(change.mIsDeletion) {
 			if(score != null)
 				database.delete(score);
@@ -370,13 +372,10 @@ final class CrashModel {
 
 		checkEqual("Number of identities", mIdentityCount, identities.size());
 		final Identity[] identitiesByNumber = new Identity[mIdentityCount];
-		for(int position = 0; position < mIdentityCount; ++position) {
-			final Identity identity = identities.get(position);
+		for(Identity identity : identities) {
 			final int i = getNumber((String)get(identity, "mID"));
 			checkEqual("Identity of the same ID", null, identitiesByNumber[i]);
 			identitiesByNumber[i] = identity;
-			if(mIsSorted)
-				checkEqual("Position of an identity", i, position);
 			final int transaction = mIdentities[i];
 			checkEqual("ID", getIdentityID(i), get(identity, "mID"));
 			checkEqual("Class", i == 0 ? OwnIdentity.class : Identity.class, identity.getClass());
