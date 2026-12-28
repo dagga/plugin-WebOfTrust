@@ -8,10 +8,10 @@ jobs:
       fail-fast: false # Don't cancel execution for all Java versions if one fails.
       matrix:
         # The Java version on which the unit tests run.
-        # Gradle 8.14 itself always runs on JDK 21 and compiles with "--release 8": It does not
-        # support running on JDK 25, and "--release" needs JDK >= 9. The tests are then run on
+        # Gradle 8.14 itself always runs on JDK 21 and compiles with "--release 11", which the
+        # H2 database needs. It does not support running on JDK 25. The tests are then run on
         # the matrix' JDK using a Gradle toolchain, see "-Ptest.javaVersion" in build.gradle.
-        java-version: [8, 17, 21, 25]
+        java-version: [11, 17, 21, 25]
         fred-branch: [next]
         upload-jar-to-freenet: [false]
         
@@ -56,16 +56,9 @@ jobs:
       shell: bash
       run: |
         cd "$GITHUB_WORKSPACE"/fred
-        # To test on Java 8 fred must be compiled by JDK 8, see the init script.
-        if [ "${{matrix.java-version}}" = 8 ] ; then
-          FRED_JAVAC=(--init-script "$GITHUB_WORKSPACE/plugin-WebOfTrust/.github/fred-javac.init.gradle"
-            -PfredJavaVersion=8 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64)
-        else
-          FRED_JAVAC=()
-        fi
         # "copyRuntimeLibs" copies the JAR *and* dependencies - which WoT also needs - to
         # build/output/
-        ./gradlew jar copyRuntimeLibs -x test "${FRED_JAVAC[@]}"
+        ./gradlew jar copyRuntimeLibs -x test
 
     - name: Start a Freenet node to prepare for JAR upload
 

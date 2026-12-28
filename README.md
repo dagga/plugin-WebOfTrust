@@ -96,10 +96,11 @@ compiling it with Eclipse use the [below instructions](#compiling-with-eclipse).
 If fred's JARs are elsewhere than `../fred/build/output/` pass `-PfredLibDir=/path/to/the/jars` to
 Gradle, or put `fredLibDir=/path/to/the/jars` into `~/.gradle/gradle.properties`.
 
-Gradle 8 needs a JDK between 11 and 24 to build (tested with 21). The resulting JAR works on Java 8
-and later.  
+Gradle 8 needs a JDK between 11 and 24 to build (tested with 21). The resulting JAR needs Java 11 or
+later, because of the H2 database.  
 JUnit and JaCoCo are downloaded by Gradle, their checksums are verified against
 `gradle/verification-metadata.xml`. Ant is not needed anymore, db4o is compiled by Gradle.
+H2 is also downloaded by Gradle and included in the JAR.
 
 ### Compiling by command line
 
@@ -124,8 +125,10 @@ You can load it on the `Plugins` page of the Freenet web interface.
 ./gradlew test -Ptest.forks=2
 # Also run unit tests which are known to fail randomly.
 ./gradlew test -Ptest.unreliable
-# Run the unit tests on another installed JDK than the one running Gradle, e.g. Java 8 or 25.
-./gradlew test -Ptest.javaVersion=8
+# Run the unit tests on another installed JDK than the one running Gradle, e.g. Java 11 or 25.
+./gradlew test -Ptest.javaVersion=11
+# Run the unit tests with the old database db4o, which is still used if copying it to H2 fails.
+./gradlew test -PtestDatabase=db4o
 # Show test stdout/stderr to debug failures, especially by obtaining the test's PRNG seed which can
 # be used to reproduce a run by hardcoding it into the AbstractJUnit3/4BaseTest classes.
 WOT__SHOW_GRADLE_TEST_OUTPUT=1 ./gradlew test
