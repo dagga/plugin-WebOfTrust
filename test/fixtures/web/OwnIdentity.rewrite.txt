@@ -1,0 +1,148 @@
+## The logged in identity
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Logged in as
+</div>
+<div class="infobox-content">
+<table border="0">
+<tr>
+<th>Name</th>
+<th>Last changed</th>
+<th>Last uploaded</th>
+<th>Publishes trust values</th>
+<th>Trusters</th>
+<th>Trustees</th>
+<th>Manage</th>
+</tr>
+<tr>
+<td style="cursor: help;" title="USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0" align="center">
+Owner
+</td>
+<td>
+(date)
+</td>
+<td align="center">
+<p>Never</p>
+</td>
+<td align="center">
+Yes
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">2</a>
+</td>
+<td align="center">
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">8</a>
+</td>
+<td align="center">
+<form enctype="multipart/form-data" method="post" name="DeleteOwnIdentity" action="/WebOfTrust/DeleteOwnIdentity" id="DeleteOwnIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<input name="delete" type="submit" value="Delete" />
+</form>
+<form enctype="multipart/form-data" method="post" name="EditOwnIdentity" action="/WebOfTrust/EditOwnIdentity" id="EditOwnIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<input name="edit" type="submit" value="Edit" />
+</form>
+<form enctype="multipart/form-data" method="post" name="IntroduceIdentity" action="/WebOfTrust/IntroduceIdentity" id="IntroduceIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<input name="introduce" type="submit" value="Announce" />
+</form>
+</td>
+</tr></table>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Switch to a new identity
+</div>
+<div class="infobox-content">
+<a href="/WebOfTrust/CreateOwnIdentity?redirect-target=/WebOfTrust">You can create a new identity here</a>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Edit it
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Edit identity &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="EditIdentity" action="/WebOfTrust/EditOwnIdentity" id="EditIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<p style="font-size: x-small">Public address: USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0</p>
+<p style="font-size: x-small">Secret key (DO NOT SHARE!): USK@ZTeIa1g4T3OYCdUFfHrFSlRnt5coeFFDCIZxWSb7abs,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQECAAE/WebOfTrust/0</p>
+<p>Services: [Freetalk, Introduction]</p>
+<p>Properties: {Freetalk.Version=1, IntroductionPuzzleCount=10}</p>
+<p>Publish trust list:
+<input name="PublishTrustList" checked="checked" type="checkbox" value="true" />
+</p>
+<p>Publish captchas for the announcement of other user&#39;s identities:
+<input name="PublishPuzzles" checked="checked" type="checkbox" value="true" />
+</p>
+<input name="Edit" type="submit" value="Save changes" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Delete it
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Confirm deleting the identity
+</div>
+<div class="infobox-content">
+<p>You are about to delete the identity &#39;Owner@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg&#39;, are you sure?</p>
+<p>You should maybe first backup the secret key of the identity for future use!</p>
+<form enctype="multipart/form-data" method="post" name="DeleteIdentity" action="/WebOfTrust/DeleteOwnIdentity" id="DeleteIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<input name="confirm" type="submit" value="I am sure. Delete." />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Create another one
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Create your own identity
+</div>
+<div class="infobox-content">
+<form enctype="multipart/form-data" method="post" name="CreateOwnIdentity" action="/WebOfTrust/CreateOwnIdentity" id="CreateOwnIdentity" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<div class="infobox">
+<div class="infobox-header">
+Choose the secret key
+</div>
+<div class="infobox-content">
+<p>The secret key of your identity is a cryptographic password which uniquely identifies your identity on the network. You can tell Freenet to generate a new, random secret key for you. Alternatively, you can enter an already existing, old key. The option to use an old key is useful if you want to restore a backup of an old identity. Also, an old key can be used if you already have a homepage on Freenet and want to use the same key for you WoT-identity.</p>
+<p>
+<input name="GenerateRandomSSK" checked="checked" type="radio" value="true" />
+Generate a new, random secret key</p>
+<p>
+<input name="GenerateRandomSSK" type="radio" value="false" />
+Re-use an old secret key</p>
+</div>
+</div>
+<input name="PreviousStep" type="hidden" value="0" />
+<input name="redirect-target" type="hidden" value="/WebOfTrust" />
+<input name="NextStepButton" type="submit" value="Continue &gt;" />
+</form>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>

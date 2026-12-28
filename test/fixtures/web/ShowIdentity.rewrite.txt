@@ -1,0 +1,563 @@
+## The logged in identity
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Public address of identity &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<p>The following Freenet URI is an address of this identity. If you want to tell other people about this identity, give the URI to them.</p>
+<p>USK@sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg,ZP4aASnyZax8nYOvCOlUebegsmbGQIXfVzw7iyOsXEc,AQACAAE/WebOfTrust/0</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Services of identity &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<p>Freetalk, Introduction</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Statistics about &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<p>Added: (date) ((duration) ago)</p>
+<p>Last downloaded: (date) ((duration) ago)</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Change trust value given to identity &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<div>
+<strong>Trust given by your identity &#39;Owner&#39;</strong>
+</div>
+<form enctype="multipart/form-data" method="post" name="SetTrust" action="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg" id="SetTrust" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span>Trust: </span>
+<input size="4" maxlength="4" name="Value" type="text" value="" />
+<span>Comment: </span>
+<input size="50" maxlength="256" name="Comment" type="text" value="" />
+<input name="SetTrust" type="submit" value="Save" />
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which &#39;Owner&#39; trusts
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE">
+<span class="alert-error">Not downloaded yet@-wFZ6...</span></a>
+</td>
+<td>
+-wFZ6ezwU3QgvM1u8~uiLbtjxSQ19tuqn4Q94lvTrwE
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+Automatically assigned trust to a seed identity.
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY">
+<span class="alert-error">Not downloaded yet@6~ZDY...</span></a>
+</td>
+<td>
+6~ZDYdvAgMoUfG6M5Kwi7SQqyS-gTcyFeaNN1Pf3FvY
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+Automatically assigned trust to a seed identity.
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94">
+<span class="alert-error">Not downloaded yet@8AEGo...</span></a>
+</td>
+<td>
+8AEGotJKXJ4ABJy1gKjls4SrrzpshQNoEMAbu0IFA94
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+Automatically assigned trust to a seed identity.
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE">
+<span class="alert-error">Not downloaded yet@QeTBV...</span></a>
+</td>
+<td>
+QeTBVWTwBldfI-lrF~xf0nqFVDdQoSUghT~PvhyJ1NE
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+Automatically assigned trust to a seed identity.
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4">
+<span class="alert-error">Not downloaded yet@XoOIY...</span></a>
+</td>
+<td>
+XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4
+</td>
+<td style="background-color:#ff0000;" align="right">
+-100
+</td>
+<td>
+Spammer
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+S is good
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg">
+<span class="alert-error">Not downloaded yet@o2~q8...</span></a>
+</td>
+<td>
+o2~q8EMoBkCNEgzLUL97hLPdddco9ix1oAnEa~VzZtg
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+Automatically assigned trust to a seed identity.
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+</td>
+<td style="background-color:#80ff00;" align="right">
+50
+</td>
+<td>
+Carol is ok
+</td>
+</tr></table>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which trust &#39;Owner&#39;
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+</td>
+<td style="background-color:#33ff00;" align="right">
+80
+</td>
+<td>
+Owner is nice
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg">Alice@uKbou...</a>
+</td>
+<td>
+uKbou7HXlFrQWMIMxOqYqdVcgPpTAeSaJtoAHtBk~Tg
+</td>
+<td style="background-color:#40ff00;" align="right">
+75
+</td>
+<td>
+My other identity
+</td>
+</tr></table>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Remote identity
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Public address of identity &#39;Seed&#39;
+</div>
+<div class="infobox-content">
+<p>The following Freenet URI is an address of this identity. If you want to tell other people about this identity, give the URI to them.</p>
+<p>USK@hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g,fG7LHRJhczCAApOwgaXNJO41L8wRIZj9oN37LSLZZY8,AQACAAE/WebOfTrust/3</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Services of identity &#39;Seed&#39;
+</div>
+<div class="infobox-content">
+<p>Freetalk, Introduction</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Statistics about &#39;Seed&#39;
+</div>
+<div class="infobox-content">
+<p>Added: (date) ((duration) ago)</p>
+<p>Last downloaded: (date) ((duration) ago)</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Change trust value given to identity &#39;Seed&#39;
+</div>
+<div class="infobox-content">
+<div>
+<strong>Trust given by your identity &#39;Owner&#39;</strong>
+</div>
+<form enctype="multipart/form-data" method="post" name="SetTrust" action="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g" id="SetTrust" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span>Trust: </span>
+<input size="4" maxlength="4" name="Value" type="text" value="100" />
+<span>Comment: </span>
+<input size="50" maxlength="256" name="Comment" type="text" value="S is good" />
+<input name="SetTrust" type="submit" value="Save" />
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which &#39;Seed&#39; trusts
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI">
+<span class="alert-error">Not downloaded yet@9c57T...</span></a>
+</td>
+<td>
+9c57T1yNOi7aeK-6lorACBcOH4cC-vgZ6Ky~-f9mcUI
+</td>
+<td style="background-color:#ffff00;" align="right">
+0
+</td>
+<td>
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g">Carol@qd-hk...</a>
+</td>
+<td>
+qd-hk0vHYg7YvK2BQsJMcUD5QSF0tDkgnnF6lnWUH0g
+</td>
+<td style="background-color:#ffcc00;" align="right">
+-20
+</td>
+<td>
+Carol spams sometimes
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w">
+<span class="alert-error">Not downloaded yet@rhiNE...</span></a>
+</td>
+<td>
+rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w
+</td>
+<td style="background-color:#99ff00;" align="right">
+40
+</td>
+<td>
+M2 via S
+</td>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+<td>
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+</td>
+<td style="background-color:#33ff00;" align="right">
+80
+</td>
+<td>
+Owner is nice
+</td>
+</tr></table>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which trust &#39;Seed&#39;
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+<td>
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+</td>
+<td style="background-color:#00ff00;" align="right">
+100
+</td>
+<td>
+S is good
+</td>
+</tr></table>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Distrusted by us
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Public address of identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p>The following Freenet URI is an address of this identity. If you want to tell other people about this identity, give the URI to them.</p>
+<p>USK@XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4,92NJVhKYBK3B4oJkcSmDaau53vbzPMKxws9dC~fagFU,AQACAAE/WebOfTrust/0</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Services of identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p></p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Statistics about &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p>Added: (date) ((duration) ago)</p>
+<p>Last downloaded: Never</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Change trust value given to identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<div>
+<strong>Trust given by your identity &#39;Owner&#39;</strong>
+</div>
+<form enctype="multipart/form-data" method="post" name="SetTrust" action="/WebOfTrust/ShowIdentity?id=XoOIYo6blZDb6qb2iaBKJVMSehnvxVnxkgFCtbT4yw4" id="SetTrust" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span>Trust: </span>
+<input size="4" maxlength="4" name="Value" type="text" value="-100" />
+<span>Comment: </span>
+<input size="50" maxlength="256" name="Comment" type="text" value="Spammer" />
+<input name="SetTrust" type="submit" value="Save" />
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which &#39;(null)&#39; trusts
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+</table>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which trust &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg">Owner@sdFxM...</a>
+</td>
+<td>
+sdFxM0Z4zx4-gXhGwzXAVYvOUi6NRfdGbyJa797bNAg
+</td>
+<td style="background-color:#ff0000;" align="right">
+-100
+</td>
+<td>
+Spammer
+</td>
+</tr></table>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
+## Not downloaded yet
+200 OK
+<div id="content">
+<div class="infobox">
+<div class="infobox-header">
+Public address of identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p>The following Freenet URI is an address of this identity. If you want to tell other people about this identity, give the URI to them.</p>
+<p>USK@rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w,Xl4nOxOzRyzHpEQwu--nb3PaLFSK2Ym9c~Un0rIdne4,AQACAAE/WebOfTrust/0</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Services of identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p></p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Statistics about &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<p>Added: (date) ((duration) ago)</p>
+<p>Last downloaded: Never</p>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Change trust value given to identity &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<div>
+<strong>Trust given by your identity &#39;Owner&#39;</strong>
+</div>
+<form enctype="multipart/form-data" method="post" name="SetTrust" action="/WebOfTrust/ShowIdentity?id=rhiNEDWcDXNvkT7R3K1zkr2FgMjW~6DudrAbuYbaY-w" id="SetTrust" accept-charset="utf-8">
+<input name="formPassword" type="hidden" value="<masked>" />
+<span>Trust: </span>
+<input size="4" maxlength="4" name="Value" type="text" value="" />
+<span>Comment: </span>
+<input size="50" maxlength="256" name="Comment" type="text" value="" />
+<input name="SetTrust" type="submit" value="Save" />
+</form>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which &#39;(null)&#39; trusts
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+</table>
+</div>
+</div>
+<div class="infobox">
+<div class="infobox-header">
+Identities which trust &#39;(null)&#39;
+</div>
+<div class="infobox-content">
+<table>
+<tr>
+<th>Name</th>
+<th>Identity</th>
+<th>Trust value</th>
+<th>Comment</th>
+</tr>
+<tr>
+<td>
+<a href="/WebOfTrust/ShowIdentity?id=hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g">Seed@hAOgo...</a>
+</td>
+<td>
+hAOgofNsQEbT~aRqGuXwt8vI7tOeQVCrcIHrD9PvS6g
+</td>
+<td style="background-color:#99ff00;" align="right">
+40
+</td>
+<td>
+M2 via S
+</td>
+</tr></table>
+</div>
+</div>
+</div>
+</div>
+</body>
+</html>
