@@ -6,6 +6,7 @@ package plugins.WebOfTrust.tnr;
 import static java.util.Arrays.asList;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -36,6 +37,7 @@ import plugins.WebOfTrust.Score;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.h2.H2Database;
 import plugins.WebOfTrust.database.Query;
 import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
 import plugins.WebOfTrust.tnr.dbfixture.Format7FixtureGenerator;
@@ -84,6 +86,31 @@ public final class DatabaseUpgradeFromOldFormatsTest extends AbstractDatabaseFil
 
 	@Test public void testUpgradeFromFormat4() throws Exception {
 		assertUpgradedLikeFormat7(4);
+	}
+
+	/** The first start only upgrades the db4o database, the second one copies it to H2. */
+	@Test public void testUpgradeFromFormat4ThenCopyToH2() throws Exception {
+		final String property = "WOT_test_database";
+		final String previousValue = System.getProperty(property);
+		System.setProperty(property, "h2");
+		try {
+			WebOfTrust wot = loadWoTWithDatabase(createDatabaseOfFormat(4, false), 4);
+			assertFalse(wot.getDatabase() instanceof H2Database);
+			unloadWoT();
+
+			wot = loadWoT();
+			assertTrue(wot.getDatabase() instanceof H2Database);
+			GoldenFiles.assertMatches(DatabaseUpgradeFromFormat7Test.GOLDEN_DUMP,
+				DatabaseUpgradeFromFormat7Test.dump(wot));
+			assertTrue(wot.verifyDatabaseIntegrity());
+			assertTrue(wot.verifyAndCorrectStoredScores());
+			assertNoErrorLogged();
+		} finally {
+			if(previousValue != null)
+				System.setProperty(property, previousValue);
+			else
+				System.clearProperty(property);
+		}
 	}
 
 	/** GitHub issue #12: The upgrade code of format 3 and older was removed. */
