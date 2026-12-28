@@ -14,6 +14,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,9 @@ final class PowerFailureTest {
 
 	/** A larger database is not created by the recorded process, as this takes too long. */
 	private static final int MAX_CREATED_TRUSTS = 20000;
+
+	/** The mark of {@link PowerFailureRecorder} after which all failures happen. Null for all. */
+	private static final String ONLY_MOMENT = System.getProperty("moment");
 
 	/** A change which filelog.c recorded. */
 	private static final class Operation {
@@ -275,13 +279,18 @@ final class PowerFailureTest {
 	}
 
 	/** @return For each kind of mark in the log: The numbers of operations after which a failure happens between this mark and the next one. */
-	private List<List<Integer>> getTimesByMoment() {
+	private List<List<Integer>> getTimesByMoment() throws IOException {
 		final Map<String, List<Integer>> result = new TreeMap<String, List<Integer>>();
 		String moment = "";
 		for(int i = 0; i < mOperations.size(); ++i) {
 			if(mOperations.get(i).mType == 'M')
 				moment = mOperations.get(i).mText.split(" ")[0];
 			result.computeIfAbsent(moment, key -> new ArrayList<Integer>()).add(i + 1);
+		}
+		if(ONLY_MOMENT != null) {
+			result.keySet().retainAll(Collections.singleton(ONLY_MOMENT));
+			if(result.isEmpty())
+				throw new IOException("Nothing was written after " + ONLY_MOMENT);
 		}
 		return new ArrayList<List<Integer>>(result.values());
 	}
@@ -290,7 +299,7 @@ final class PowerFailureTest {
 		final int[] times = new int[BATCH_SIZE]; // The number of operations before the failure
 		final List<List<Integer>> timesByMoment = getTimesByMoment();
 		for(int i = 0; i < times.length; ++i) {
-			if(mRandom.nextBoolean()) { // Otherwise most would happen in the few moments in which H2 writes much
+			if(ONLY_MOMENT != null || mRandom.nextBoolean()) { // Otherwise most would happen in the few moments in which H2 writes much
 				final List<Integer> timesOfMoment = timesByMoment.get(mRandom.nextInt(timesByMoment.size()));
 				times[i] = timesOfMoment.get(mRandom.nextInt(timesOfMoment.size()));
 				continue;

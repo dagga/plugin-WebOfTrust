@@ -22,10 +22,9 @@ import plugins.WebOfTrust.database.Database;
  * Copies a whole database to a new {@link H2Database} by {@link H2Database#copyFrom(Database)}, but
  * removes the indices before, and creates them again after it.
  *
- * With indices each object changes many different places of the file, and H2 never overwrites what
- * was written less than 45 seconds ago. So copying a real database of 312 MB and 438000 objects
- * temporarily needed 1.9 GB, which the file then also kept. Without them the result has 180 MB, the
- * file is never much larger than that, and copying is faster.
+ * With indices each object changes many different pages of the file, so copying is much slower: A
+ * real db4o database of 312 MB and 438000 objects took 33 to 39 seconds without them, while it was
+ * not finished after 7 minutes with them.
  */
 public final class H2BulkCopy {
 

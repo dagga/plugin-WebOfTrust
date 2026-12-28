@@ -263,8 +263,14 @@ final class DatabaseMigration {
 		return new File(file.getPath() + FINGERPRINT_FILE_EXTENSION);
 	}
 
-	/** Renames a file whose content is on the disk, so the new name survives a power failure, too. */
+	/** Ensures that a power failure cannot leave the new name without the complete content, and that the new name is on the disk, too. */
 	private static void moveDurably(File source, File target) throws IOException {
+		final FileChannel content = FileChannel.open(source.toPath(), StandardOpenOption.WRITE);
+		try {
+			content.force(true);
+		} finally {
+			content.close();
+		}
 		Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
 		try {
 			final FileChannel directory = FileChannel.open(target.getAbsoluteFile().getParentFile().toPath(),
@@ -328,11 +334,11 @@ final class DatabaseMigration {
 					|| getHash(db4oFile).equals(written.getProperty(HASH)));
 		}
 
+		/** Does not force it to the disk, {@link #moveDurably(File, File)} does. */
 		void write(File file) throws IOException {
 			final FileOutputStream out = new FileOutputStream(file);
 			try {
 				mProperties.store(out, COMMENT);
-				out.getFD().sync();
 			} finally {
 				out.close();
 			}

@@ -52,6 +52,9 @@ final class KillTest {
 	/** See {@link CrashFiles#getUndoneCommits()}. */
 	private int mUndoneCommits = 0;
 
+	/** For how many of them the same process compared the content. The others were killed before, so the next one did that. */
+	private int mCheckedUndoneCommits = 0;
+
 	private boolean mUsesTemplate = false;
 
 	private KillTest(File directory, long endTime, String size, long seed) {
@@ -90,14 +93,19 @@ final class KillTest {
 		}
 		int transactions = 0;
 		int undoneCommits = 0;
+		int checkedUndoneCommits = 0;
 		for(int i = 0; i < threads.size(); ++i) {
 			threads.get(i).join();
 			transactions += tests.get(i).mTransactions;
 			undoneCommits += tests.get(i).mUndoneCommits;
+			checkedUndoneCommits += tests.get(i).mCheckedUndoneCommits;
 		}
-		undoneCommits += CrashFiles.getUndoneCommits(); // The last check of each database is done by this process
+		// The last check of each database is done by this process
+		undoneCommits += CrashFiles.getUndoneCommits();
+		checkedUndoneCommits += CrashFiles.getUndoneCommits();
 		System.out.println("Kill test (" + arguments[4] + "), size " + arguments[3] + ": kills " + sKills
-			+ (isCopy ? "" : ", committed transactions " + transactions + ", interrupted commits which were undone " + undoneCommits) + ", ANOMALIES " + sAnomalies.size());
+			+ (isCopy ? "" : ", committed transactions " + transactions + ", interrupted commits which were undone " + undoneCommits
+				+ " (content compared before the next kill: " + checkedUndoneCommits + ")") + ", ANOMALIES " + sAnomalies.size());
 		for(String anomaly : sAnomalies)
 			System.out.println("  " + anomaly);
 		System.exit(sAnomalies.isEmpty() ? 0 : 1);
@@ -231,8 +239,11 @@ final class KillTest {
 			}
 			final String anomaly = victim.getLast("ANOMALY");
 			final int firstRead = getFirstRead(victim);
-			if(victim.getLast("UNDONE") != null)
+			if(victim.getLast("UNDONE") != null) {
 				++mUndoneCommits;
+				if(firstRead != Integer.MIN_VALUE && victim.getLast("ANOMALY") == null)
+					++mCheckedUndoneCommits;
+			}
 			if(anomaly != null || !victim.mWasKilled) {
 				reportAnomaly(task + ": " + (anomaly != null ? anomaly : "It ended: " + victim.mOutput));
 				useNewDatabase();
