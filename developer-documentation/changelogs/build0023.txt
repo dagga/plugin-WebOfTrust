@@ -74,8 +74,12 @@ CHANGELOG
     GetIdentitiesByScore, no imports     1.10 s     1.12 s     0.54 s
     Memory of the process, maximum       827 MB     844 MB    1113 MB
 
-  So WoT now needs more memory. build0021 did not finish computing the
-  Scores after a single changed trust value within 36 minutes.
+  build0021 did not finish computing the Scores after a single changed
+  trust value within 36 minutes.
+  build0023 does not need more memory than build0022, Java only uses more
+  if it is allowed to: With 256 MB instead of 512 MB for Java, the process
+  took at most 660 MB with build0023 and 693 MB with build0022, and
+  build0023 was still faster. With 192 MB both ran out of memory.
 
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
