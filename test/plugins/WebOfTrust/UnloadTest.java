@@ -15,6 +15,9 @@ import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.Test;
 
@@ -24,6 +27,7 @@ import freenet.clients.http.SimpleToadletServer;
 import freenet.clients.http.Toadlet;
 import freenet.node.RequestClient;
 import plugins.WebOfTrust.SubscriptionManagerFCPTest.ReplyReceiver;
+import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation;
 import plugins.WebOfTrust.ui.web.WebInterface;
@@ -122,6 +126,22 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 			getWebOfTrust().getIntroductionServer().getRequestClient(),
 		};
 		
+		// It also keeps the requests themselves for up to 10 minutes after they were cancelled, for
+		// example in the timeout job of freenet.node.RequestSender.
+		IdentityDownloaderController downloaders = getWebOfTrust().getIdentityDownloaderController();
+		List<Object> requests = new ArrayList<>();
+		for(Object downloader : new Object[] {
+				downloaders.getIdentityDownloaderFast(), downloaders.getIdentityDownloaderSlow() }) {
+			Field downloads = downloader.getClass().getDeclaredField("mDownloads");
+			downloads.setAccessible(true);
+			int count = requests.size();
+			synchronized(getWebOfTrust()) {
+				requests.addAll(((Map<?, ?>)downloads.get(downloader)).values());
+			}
+			assertTrue(downloader.getClass().toString(), requests.size() > count);
+		}
+		downloaders = null;
+		
 		assertNotNull(wot.get());
 		unloadWoT();
 		
@@ -132,6 +152,7 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 		}
 		assertNull("Something still refers to the unloaded WoT", wot.get());
 		Reference.reachabilityFence(requestClients);
+		Reference.reachabilityFence(requests);
 		
 		assertThrows(IOException.class, () -> connection.send(FCPPluginMessage.construct()));
 	}

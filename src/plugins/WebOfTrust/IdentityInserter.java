@@ -228,7 +228,7 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 			InsertContext ictx = mClient.getInsertContext(true);
 			
 			ClientPutter pu = mClient.insert(
-			    ib, null, false, ictx, this, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
+			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
 			addInsert(pu);
 			tempB = null;
 			

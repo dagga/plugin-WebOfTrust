@@ -35,6 +35,7 @@ import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
+import plugins.WebOfTrust.util.DetachableClientCallback;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
@@ -240,6 +241,9 @@ public final class IdentityDownloaderFast implements
 	 * 
 	 * Concurrent read/write access to the HashMap is guarded by {@link #mLock}. */
 	private final HashMap<String, USKRetriever> mDownloads = new HashMap<>();
+
+	/** Is given to fred instead of this for all {@link #mDownloads}. */
+	private final DetachableClientCallback mCallback = new DetachableClientCallback(this);
 
 	/**
 	 * See {@link IdentityDownloaderFastStatistics#mDownloadedEditions}.
@@ -529,6 +533,7 @@ public final class IdentityDownloaderFast implements
 		} finally {
 			mOnFoundLock.writeLock().unlock();
 		}
+		mCallback.detach();
 		
 		Logger.normal(this, "stop() finished.");
 	}
@@ -1339,7 +1344,7 @@ public final class IdentityDownloaderFast implements
 		Logger.normal(this, "startDownload(): Downloading by USK subscription: " + i
 		                  + "; Using URI: " + usk);
 
-		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, this));
+		USKRetriever download = requireNonNull(mUSKSubscriber.subscribe(usk, mCallback));
 
 		existingDownload = mDownloads.put(i.getID(), download);
 		assert(existingDownload == null);

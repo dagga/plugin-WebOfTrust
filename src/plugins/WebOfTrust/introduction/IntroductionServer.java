@@ -218,7 +218,7 @@ public final class IntroductionServer extends TransferThread implements Daemon {
 				
 				final ClientGetter g = mClient.fetch(
                     p.getSolutionURI(), XMLTransformer.MAX_INTRODUCTION_BYTE_SIZE,
-						this, fetchContext, RequestStarter.UPDATE_PRIORITY_CLASS); 
+						mCallback, fetchContext, RequestStarter.UPDATE_PRIORITY_CLASS); 
 				addFetch(g);
 				if(logDEBUG) Logger.debug(this, "Trying to fetch captcha solution for " + p.getRequestURI() + " at " + p.getSolutionURI().toString());
 				}
@@ -293,7 +293,7 @@ public final class IntroductionServer extends TransferThread implements Daemon {
 			final InsertContext ictx = mClient.getInsertContext(true);
 			
 			final ClientPutter pu = mClient.insert(
-			    ib, null, false, ictx, this, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
+			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
 			addInsert(pu);
 			tempB = null;
 

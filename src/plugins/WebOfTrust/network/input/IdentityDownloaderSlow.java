@@ -46,6 +46,7 @@ import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
 import plugins.WebOfTrust.exceptions.UnknownEditionHintException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.ui.web.StatisticsPage;
+import plugins.WebOfTrust.util.DetachableClientCallback;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
@@ -311,6 +312,9 @@ public final class IdentityDownloaderSlow implements
 		= MockDelayedBackgroundJob.DEFAULT;
 
 	private final HashMap<FreenetURI, ClientGetter> mDownloads;
+
+	/** Is given to fred instead of this for all {@link #mDownloads}. */
+	private final DetachableClientCallback mCallback = new DetachableClientCallback(this);
 
 	/**
 	 * Downloads which fred has finished by calling {@link #onSuccess(FetchResult, ClientGetter)}
@@ -605,6 +609,7 @@ public final class IdentityDownloaderSlow implements
 			}
 		}
 		
+		mCallback.detach();
 		Logger.normal(this, "stop() finished.");
 	}
 
@@ -1057,7 +1062,7 @@ public final class IdentityDownloaderSlow implements
 		ClientGetter getter = mHighLevelSimpleClient.fetch(
 			fetchURI,
 			fetchContext.maxOutputLength,
-			this,
+			mCallback,
 			fetchContext,
 			fetchPriority);
 		

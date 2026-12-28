@@ -515,7 +515,7 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 			final InsertContext ictx = mClient.getInsertContext(true);
 			
 			final ClientPutter pu = mClient.insert(
-			    ib, null, false, ictx, this, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
+			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
 			addInsert(pu); // Takes care of mBeingInsertedPuzleSolutions for us.
 			tempB = null;
 			
@@ -610,7 +610,7 @@ public final class IntroductionClient extends TransferThread implements Daemon {
 		// is subscribed.
 		final short fetchPriority = puzzleStoreIsTooEmpty() ? RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS : RequestStarter.UPDATE_PRIORITY_CLASS;
 		final ClientGetter g = mClient.fetch(uri, XMLTransformer.MAX_INTRODUCTIONPUZZLE_BYTE_SIZE,
-				this, fetchContext, fetchPriority);
+				mCallback, fetchContext, fetchPriority);
 		addFetch(g);
 		
 		// Not necessary because it's not a HashSet but a fixed-length queue so the identity will get removed sometime anyway.

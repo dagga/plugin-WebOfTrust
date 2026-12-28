@@ -79,8 +79,7 @@ CHANGELOG
 - WoT can be removed from the memory after it was unloaded. Clients such
   as HyphaGames only notice then that they must connect to the new
   version. Previously the homepage of the web interface stayed registered
-  at the node, and requests which had finished also referred to WoT. It
-  can still take about 10 minutes if an identity was just inserted.
+  at the node, and requests which had finished also referred to WoT.
 
 - tools/wotutil works with the file "WebOfTrust.mv.db".
 
