@@ -73,7 +73,7 @@ final class DatabaseMigration {
 	 *  then "-2", "-3", ... if there is such a file already. */
 	static final String REPLACED_FILE_EXTENSION = ".replaced";
 
-	/** Added to the size of the db4o file to get {@link #getNeededDiskSpace(File)}. */
+	/** Added to twice the size of the db4o file to get {@link #getNeededDiskSpace(File)}. */
 	private static final long ADDITIONAL_DISK_SPACE = 32 * 1024 * 1024;
 
 	private static final long PROGRESS_LOG_INTERVAL = 10 * 1000;
@@ -244,11 +244,11 @@ final class DatabaseMigration {
 	}
 
 	/**
-	 * @return More than what copying the database temporarily uses. For a real one of 312 MB that was
-	 *     200 MB. The minimum is for small databases: An empty {@link H2Database} is larger than an
+	 * @return More than what copying the database temporarily uses: The file with unused space, and the
+	 *     smaller file which replaces it. Each is smaller than the one of db4o. The minimum is for small databases: An empty {@link H2Database} is larger than an
 	 *     empty one of db4o. */
 	static long getNeededDiskSpace(File db4oFile) {
-		return db4oFile.length() + ADDITIONAL_DISK_SPACE;
+		return 2 * db4oFile.length() + ADDITIONAL_DISK_SPACE;
 	}
 
 	private static File renameReplacedFile(File file) throws IOException {

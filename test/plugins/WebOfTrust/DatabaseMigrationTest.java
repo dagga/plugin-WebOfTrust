@@ -21,10 +21,12 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Properties;
 import java.util.Random;
 import java.util.TreeSet;
 
@@ -266,6 +268,36 @@ public final class DatabaseMigrationTest {
 		} finally {
 			database.close();
 		}
+	}
+
+	/** The file must not be larger than necessary: Users should not see a file which is as large as the one of db4o, until the next restart. */
+	@Test public void testFileOfCopyIsSmall() throws Exception {
+		final Random random = new Random(1);
+		final Database db4o = openDb4o();
+		for(int i = 0; i < 20000; ++i) {
+			final EditionHint hint = (EditionHint)newInstance(EditionHint.class);
+			for(Field field : EditionHint.class.getDeclaredFields()) {
+				if(field.getType() == String.class && !Modifier.isStatic(field.getModifiers())) {
+					field.setAccessible(true);
+					field.set(hint, Long.toHexString(random.nextLong()) + Long.toHexString(random.nextLong()));
+				}
+			}
+			db4o.store(hint);
+		}
+		db4o.commit();
+		assertEquals(20000, DatabaseMigration.copy(db4o, mDb4oFile, mFile).getObjectCount());
+
+		final long size = mFile.length();
+		final Properties login = new Properties();
+		login.setProperty("user", "sa");
+		login.setProperty("password", "");
+		final String path = mFile.getAbsolutePath();
+		try(Connection connection = new org.h2.Driver().connect(
+				"jdbc:h2:" + path.substring(0, path.length() - ".mv.db".length()) + ";IFEXISTS=TRUE", login)) {
+			connection.createStatement().execute("SHUTDOWN COMPACT");
+		}
+		final long smallestSize = mFile.length();
+		assertTrue(size + " bytes, possible: " + smallestSize, size <= smallestSize + smallestSize / 20);
 	}
 
 	private static <T> ObjectSet<T> getAll(Database database, Class<T> clazz) {
@@ -512,11 +544,11 @@ public final class DatabaseMigrationTest {
 
 	@Test public void testNotEnoughDiskSpace() throws Exception {
 		installFixture(FIXTURE_BUILD0021);
-		assertTrue(DatabaseMigration.getNeededDiskSpace(mDb4oFile) > mDb4oFile.length());
+		assertTrue(DatabaseMigration.getNeededDiskSpace(mDb4oFile) > 2 * mDb4oFile.length());
 		@SuppressWarnings("serial")
 		final File hugeFile = new File(mDb4oFile.getPath()) {
 			@Override public long length() {
-				return Long.MAX_VALUE / 2;
+				return Long.MAX_VALUE / 4;
 			}
 		};
 		final Database db4o = openDb4o();

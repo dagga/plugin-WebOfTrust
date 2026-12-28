@@ -447,7 +447,12 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	}
 
 	/** Also closes all snapshots. */
-	@Override public synchronized void close() {
+	@Override public void close() {
+		close(MIN_USED_PERCENT_WHEN_CLOSED);
+	}
+
+	/** @param minUsedPercent See {@link #closeConnection(int)}. */
+	synchronized void close(int minUsedPercent) {
 		if(mClosed)
 			return;
 
@@ -455,7 +460,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		mObjects.clear();
 		mSnapshots.close();
 		try {
-			closeConnection(MIN_USED_PERCENT_WHEN_CLOSED);
+			closeConnection(minUsedPercent);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}

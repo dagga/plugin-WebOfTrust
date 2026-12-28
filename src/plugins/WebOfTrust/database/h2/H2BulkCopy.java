@@ -28,6 +28,9 @@ import plugins.WebOfTrust.database.Database;
  */
 public final class H2BulkCopy {
 
+	/** More than possible: Adding the indices always leaves unused space in the file. */
+	private static final int ALWAYS_MAKE_FILE_SMALLER = 101;
+
 	/**
 	 * @param source See {@link H2Database#copyFrom(Database)}.
 	 * @param file The file of the new database. Must not exist. If an exception is thrown the file must
@@ -52,7 +55,7 @@ public final class H2BulkCopy {
 			if(newIndexCount != indexCount)
 				throw new DatabaseException("The copy has " + newIndexCount + " indices instead of " + indexCount);
 		} finally {
-			copy.close();
+			copy.close(ALWAYS_MAKE_FILE_SMALLER);
 		}
 		return objectCount;
 	}
