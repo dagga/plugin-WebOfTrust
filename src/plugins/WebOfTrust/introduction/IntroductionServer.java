@@ -21,8 +21,7 @@ import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.introduction.captcha.CaptchaFactory1;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.TransferThread;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.client.FetchContext;
 import freenet.client.FetchException;

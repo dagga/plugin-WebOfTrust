@@ -15,17 +15,12 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.util.Collection;
 import java.util.Date;
 import java.util.Iterator;
-import java.util.List;
-import java.util.ListIterator;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.ext.ExtObjectSet;
-import com.db4o.ext.ObjectInfo;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -59,7 +54,7 @@ public abstract class Persistent implements Serializable {
 	/**
 	 * A reference to the database in which this Persistent object resists.
 	 */
-	protected transient ExtObjectContainer mDB;
+	protected transient Database mDB;
 
 	/**
 	 * The highest value {@link #checkedActivate(int)} was called with on this object.<br>
@@ -101,7 +96,7 @@ public abstract class Persistent implements Serializable {
 	 * If you want to make a field of a parent class indexed only via adding this annotation in the child class, add this annotation to the child class
 	 * as a class-annotation and set the "name" parameter of the annotation to the name of the field.
 	 * 
-	 * If a class has indexed fields you MUST add it to the list of persistent classes in {@link WebOfTrust.openDatabase} 
+	 * If a class has indexed fields you MUST add it to {@link PersistentClasses#CLASSES}.
 	 */
 	@Target( {ElementType.FIELD, ElementType.TYPE} )
 	@Retention( RetentionPolicy.RUNTIME )
@@ -111,7 +106,7 @@ public abstract class Persistent implements Serializable {
 
 	/**
 	 * This annotation should be added to all Persistent classes which the database should be configured to generate an index on.
-	 * If a class is indexed you MUST add it to the list of persistent classes in {@link WebOfTrust.openDatabase} 
+	 * If a class is indexed you MUST add it to {@link PersistentClasses#CLASSES}.
 	 */
 	public @interface IndexedClass { }
 
@@ -133,7 +128,7 @@ public abstract class Persistent implements Serializable {
 	 * NOTICE:  
 	 * Implementations of functions which have this annotation **must not** commit the transaction.  
 	 * They are allowed to rollback the transaction as long as they do throw an exception as
-	 * part of that, e.g. using {@link Persistent#checkedRollbackAndThrow(ExtObjectContainer,
+	 * part of that, e.g. using {@link Persistent#checkedRollbackAndThrow(Database,
 	 * Object, RuntimeException)}, although only throwing is the recommended approach.  
 	 * These requirements ensure the functions don't wrongly commit/rollback only parts of the
 	 * externally managed transaction which would break consistency of the database.
@@ -153,7 +148,7 @@ public abstract class Persistent implements Serializable {
 	/**
 	 * This function can be used for debugging, it is executed before and after store(), delete() and commit().
 	 */
-	public static void testDatabaseIntegrity(WebOfTrustInterface mWebOfTrust, ExtObjectContainer db) {
+	public static void testDatabaseIntegrity(WebOfTrustInterface mWebOfTrust, Database db) {
 
 	}
 	
@@ -224,10 +219,10 @@ public abstract class Persistent implements Serializable {
 	}
 
 	/**
-	 * @deprecated Only for being used when dealing with objects which are from a different object container than the passed Freetalk uses.
+	 * @deprecated Only for objects which are from another database than the one of the given WebOfTrust.
 	 */
 	@Deprecated
-	public final void initializeTransient(final WebOfTrustInterface myWebOfTrust, final ExtObjectContainer db) {
+	public final void initializeTransient(final WebOfTrustInterface myWebOfTrust, final Database db) {
 		mWebOfTrust = myWebOfTrust;
 		mDB = db;
 	}
@@ -257,7 +252,7 @@ public abstract class Persistent implements Serializable {
 	 * The db parameter is currently ignored - the same lock will be returned for all databases!
 	 * We don't need multi-database support in Freetalk yet.
 	 */
-	public static final Object transactionLock(ExtObjectContainer db) {
+	public static final Object transactionLock(Database db) {
 		return mTransactionLock;
 	}
 
@@ -329,6 +324,31 @@ public abstract class Persistent implements Serializable {
 	
 	/**
 	 * Only to be used by the extending classes, not to be called from the outside.
+	 *
+	 * Stores the content of a collection of Strings or Integers which is a field of this object.
+	 * Must be called before {@link #checkedStore()}.
+	 */
+	protected final void checkedStoreCollection(final Object collection) {
+		testDatabaseIntegrity();
+		// 4 is what db4o uses if no depth is given, so existing databases are updated as before.
+		mDB.storeCollection(collection, 4);
+		testDatabaseIntegrity();
+	}
+
+	/**
+	 * Only to be used by the extending classes, not to be called from the outside.
+	 *
+	 * Deletes a collection which was stored with {@link #checkedStoreCollection(Object)}. Does
+	 * nothing if it is not stored.
+	 */
+	protected final void checkedDeleteCollection(final Object collection) {
+		testDatabaseIntegrity();
+		mDB.deleteCollection(collection);
+		testDatabaseIntegrity();
+	}
+
+	/**
+	 * Only to be used by the extending classes, not to be called from the outside.
 	 * 
 	 * Checks whether an object is stored in the database and deletes it if it is.
 	 * If it was not found in the database, an error is logged.<br /><br />
@@ -398,12 +418,9 @@ public abstract class Persistent implements Serializable {
 	 * @param error The Exception which triggered the rollback. Will be logged to the Freenet log file.
 	 * @param logLevel The {@link LogLevel} to use in the Freenet log file when the rollback is logged.
 	 */
-	public static final void checkedRollback(final ExtObjectContainer db, final Object loggingObject, final Throwable error, LogLevel logLevel) {
-		// As of db4o 7.4 it seems necessary to call gc(); to cause rollback() to work.
+	public static final void checkedRollback(final Database db, final Object loggingObject, final Throwable error, LogLevel logLevel) {
 		testDatabaseIntegrity(null, db);
-		System.gc();
 		db.rollback();
-		System.gc(); 
 		Logger.logStatic(loggingObject, "ROLLED BACK!", error, logLevel);
 		testDatabaseIntegrity(null, db);
 	}
@@ -420,7 +437,7 @@ public abstract class Persistent implements Serializable {
 	 * @param loggingObject The object whose class shall appear in the Freenet log file.
 	 * @param error The Exception which triggered the rollback. Will be logged to the Freenet log file.
 	 */
-	public static final void checkedRollback(final ExtObjectContainer db, final Object loggingObject, final Throwable error) {
+	public static final void checkedRollback(final Database db, final Object loggingObject, final Throwable error) {
 		checkedRollback(db, loggingObject, error, LogLevel.ERROR);
 	}
 	
@@ -433,7 +450,7 @@ public abstract class Persistent implements Serializable {
 	 * 	catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }<br />
 	 * } 
 	 */
-	public static final void checkedRollbackAndThrow(final ExtObjectContainer db, final Object loggingObject, final RuntimeException error) {
+	public static final void checkedRollbackAndThrow(final Database db, final Object loggingObject, final RuntimeException error) {
 		checkedRollback(db, loggingObject, error);
 		throw error;
 	}
@@ -532,7 +549,7 @@ public abstract class Persistent implements Serializable {
 	 * 	catch(RuntimeException e) { Persistent.checkedRollbackAndThrow(mDB, this, e); }<br />
 	 * } 
 	 */
-	public static final void checkedCommit(final ExtObjectContainer db, final Object loggingObject) {
+	public static final void checkedCommit(final Database db, final Object loggingObject) {
 		testDatabaseIntegrity(null, db);
 		db.commit();
 		if(logDEBUG) Logger.debug(loggingObject, "COMMITED.");
@@ -605,11 +622,8 @@ public abstract class Persistent implements Serializable {
 		if(mDB == null)
 			databaseID = "mDB==null!";
 		else {
-			final ObjectInfo oi = mDB.getObjectInfo(this);
-			if(oi == null)
-				databaseID = "object not stored";
-			else
-				databaseID = Long.toHexString(oi.getInternalID());
+			final long id = mDB.getID(this);
+			databaseID = id != 0 ? Long.toHexString(id) : "object not stored";
 		}
 		
 		return clazz + ": objectID: " + objectID + "; databaseID: " + databaseID;
@@ -634,24 +648,20 @@ public abstract class Persistent implements Serializable {
 		private boolean mIterated2 = false;
 		
 		/**
-		 * Private because we can only safely initialize {@link Persistent#mActivatedUpTo} to
+		 * Does not accept an ObjectSet because we can only safely initialize
+		 * {@link Persistent#mActivatedUpTo} to
 		 * {@link Persistent#DEFAULT_ACTIVATION_DEPTH} if we can assume that all objects in the set
 		 * are the direct result from a query and thus activated up to the default depth.
 		 * (The opposite to being a "direct result from a query" is obtaining other objects from
 		 * the member variables of objects which came from a query.) */
-		@SuppressWarnings("unchecked") 	// "ObjectSet<Type> myObjectSet" won't compile against db4o-7.12 so we use the Suppress trick
-		private InitializingObjectSet(final WebOfTrustInterface myWebOfTrust, @SuppressWarnings("rawtypes") final ObjectSet myObjectSet) {
-			mWebOfTrust = myWebOfTrust;
-			mObjectSet = (ObjectSet<Type>)myObjectSet;
-		}
-		
 		public InitializingObjectSet(final WebOfTrustInterface myWebOfTrust, final Query myQuery) {
-			this(myWebOfTrust, myQuery.execute());
+			mWebOfTrust = myWebOfTrust;
+			mObjectSet = myQuery.<Type>execute();
 		}
-	
-		@Override
-		public ExtObjectSet ext() {
-			throw new UnsupportedOperationException();
+
+		private Type initialize(final Type object) {
+			object.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
+			return object;
 		}
 
 		@Override
@@ -667,16 +677,12 @@ public abstract class Persistent implements Serializable {
 			assert(!mIterated2);
 			assert(mIterated1 = true);
 			
-			final Type next = mObjectSet.next();
-			next.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-			return next;
+			return initialize(mObjectSet.next());
 		}
 
 		@Override
-		public void reset() {
-			assert(false) : "See mIterated1";
-			
-			mObjectSet.reset();
+		public Type get(final int index) {
+			return initialize(mObjectSet.get(index));
 		}
 
 		@Override
@@ -685,59 +691,12 @@ public abstract class Persistent implements Serializable {
 		}
 
 		@Override
-		public boolean add(final Type e) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void add(final int index, final Type element) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean addAll(final Collection<? extends Type> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean addAll(final int index, final Collection<? extends Type> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public void clear() {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean contains(final Object o) {
-			return mObjectSet.contains(o);
-		}
-
-		@Override
-		public boolean containsAll(final Collection<?> c) {
-			return mObjectSet.containsAll(c);
-		}
-
-		@Override
-		public Type get(final int index) {
-			Type object = mObjectSet.get(index);
-			object.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-			return object;
-		}
-
-		@Override
-		public int indexOf(final Object o) {
-			return mObjectSet.indexOf(o);
-		}
-
-		@Override
 		public boolean isEmpty() {
 			return mObjectSet.isEmpty();
 		}
 
 		@Override
-		public final Iterator<Type> iterator() {
+		public Iterator<Type> iterator() {
 			assert(!mIterated1);
 			assert(!mIterated2);
 			assert(mIterated2 = true);
@@ -752,9 +711,7 @@ public abstract class Persistent implements Serializable {
 
 				@Override
 				public Type next() {
-					final Type next = mIterator.next();
-					next.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-					return next;
+					return initialize(mIterator.next());
 				}
 
 				@Override
@@ -763,134 +720,6 @@ public abstract class Persistent implements Serializable {
 				}
 				
 			};
-		}
-
-		@Override
-		public int lastIndexOf(final Object o) {
-			return mObjectSet.lastIndexOf(o);
-		}
-
-		private final class InitializingListIterator<ListType extends Persistent> implements ListIterator<ListType> {
-			private final ListIterator<ListType> mIterator;
-			
-			public InitializingListIterator(final ListIterator<ListType> myIterator) {
-				 mIterator = myIterator;
-			}
-
-			@Override
-			public void add(final ListType e) {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override
-			public boolean hasNext() {
-				return mIterator.hasNext();
-			}
-
-			@Override
-			public boolean hasPrevious() {
-				return mIterator.hasPrevious();
-			}
-
-			@Override
-			public ListType next() {
-				final ListType next = mIterator.next();
-				next.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-				return next;
-			}
-
-			@Override
-			public int nextIndex() {
-				return mIterator.nextIndex();
-			}
-
-			@Override
-			public ListType previous() {
-				final ListType previous = mIterator.previous();
-				previous.initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-				return previous;
-			}
-
-			@Override
-			public int previousIndex() {
-				return mIterator.previousIndex();
-			}
-
-			@Override
-			public void remove() {
-				throw new UnsupportedOperationException();
-			}
-
-			@Override
-			public void set(final ListType e) {
-				throw new UnsupportedOperationException();
-			}
-		}
-		
-		@Override
-		public ListIterator<Type> listIterator() {
-			assert(!mIterated1);
-			assert(!mIterated2);
-			assert(mIterated2 = true);
-			
-			return new InitializingListIterator<Type>(mObjectSet.listIterator());
-		}
-		
-		@Override
-		public ListIterator<Type> listIterator(final int index) {
-			assert(!mIterated1);
-			assert(!mIterated2);
-			assert(mIterated2 = true);
-			
-			return new InitializingListIterator<Type>(mObjectSet.listIterator(index));
-		}
-
-		@Override
-		public boolean remove(final Object o) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Type remove(final int index) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean removeAll(final Collection<?> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public boolean retainAll(final Collection<?> c) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Type set(final int index, final Type element) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public List<Type> subList(final int fromIndex, final int toIndex) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Object[] toArray() {
-			Object[] result = mObjectSet.toArray();
-			for(Object o : result)
-				((Persistent)o).initializeTransient(mWebOfTrust, DEFAULT_ACTIVATION_DEPTH);
-			return result;
-		}
-
-		@Override
-		public <T> T[] toArray(final T[] a) {
-			throw new UnsupportedOperationException("ObjectSet provides array functionality already.");
-		}
-
-		@Override
-		public void remove() {
-			throw new UnsupportedOperationException();
 		}
 
 	}

@@ -12,10 +12,9 @@ import plugins.WebOfTrust.exceptions.DuplicatePuzzleException;
 import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.exceptions.UnknownPuzzleException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle.PuzzleType;
-
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import freenet.node.RequestClient;
@@ -57,7 +56,7 @@ public final class IntroductionPuzzleStore {
 
 	private final WebOfTrust mWoT;
 	
-	private final ExtObjectContainer mDB;
+	private final Database mDB;
 	
 	/** @see #getRequestClient() */
 	private final RequestClient mRequestClient;

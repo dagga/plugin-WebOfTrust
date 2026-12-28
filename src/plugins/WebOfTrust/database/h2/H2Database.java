@@ -5,20 +5,15 @@ package plugins.WebOfTrust.database.h2;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.ref.Reference;
-import java.lang.ref.ReferenceQueue;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -27,12 +22,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.h2.Driver;
 import org.h2.engine.Constants;
+import org.h2.mvstore.MVStoreTool;
 
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.DatabaseListener;
+import plugins.WebOfTrust.database.DatabaseSnapshot;
 import plugins.WebOfTrust.database.ObjectSet;
 import plugins.WebOfTrust.database.Query;
+import plugins.WebOfTrust.database.SnapshotSource;
 import freenet.support.Logger;
 
 /**
@@ -40,57 +38,60 @@ import freenet.support.Logger;
  * of its subclasses.
  *
  * What was committed must survive if the node is killed, if the power fails or if the disk is full. The defaults of H2 do not guarantee that,
- * so do not change {@link #SETTINGS}, {@link SafeFilePath}, {@link #create(File)} or the version of H2 without testing it again.
+ * so do not change {@link #SETTINGS}, {@link SafeFilePath}, {@link #create(File)} or the version of H2 without repeating the
+ * crash tests, see https://github.com/dagga/plugin-WebOfTrust/issues/45
  *
- * There is one connection for all threads, and thus one transaction. All access to it is synchronized on this object. No other lock is taken
- * while holding it, so it cannot cause a deadlock.
- *
- * {@link #mObjects} contains the objects which are in use, so there is only one object in memory for each row. An object to which a field
- * refers is created without reading its fields. {@link #activate(Object, int)} reads them.
+ * There is one connection for all threads which change something, and thus one transaction. Each
+ * snapshot has another one, see {@link SnapshotPool}.
  */
-public final class H2Database implements Database {
+public final class H2Database extends H2Session implements SnapshotSource {
 
 	/** The extension which H2 adds to the name of the file. */
 	public static final String FILE_EXTENSION = Constants.SUFFIX_MV_FILE;
 
 	/**
 	 * <ul>
-	 * <li>WRITE_DELAY=0: H2 writes each commit immediately. Otherwise a commit could be lost, or a part of it.</li>
+	 * <li>WRITE_DELAY=0: H2 writes each commit immediately. Otherwise a commit could be lost, or a part
+	 * of it.</li>
+	 * <li>RETENTION_TIME=0: The space of old data is used again as soon as no commit and no snapshot
+	 * needs it. The default of 45 seconds is only a protection against disks which write in another
+	 * order, for which we have {@link SafeFilePath}. With it, the file gets very large during an import
+	 * of many trust lists.</li>
+	 * <li>MAX_COMPACT_TIME=0: See {@link #closeConnection()} instead.</li>
 	 * <li>DB_CLOSE_ON_EXIT=FALSE: WebOfTrust closes the database when the node shuts down.</li>
 	 * <li>TRACE_LEVEL_FILE=0: No log file. Errors are thrown as exceptions, which WebOfTrust logs.</li>
+	 * <li>PAGE_SIZE: In bytes. The default is 16384. The indices change random pages, so with 4096 the
+	 * commit of a trust list writes half as much.</li>
 	 * <li>CACHE_SIZE: In KiB.</li>
-	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files, without {@link SafeFilePath}.</li>
+	 * <li>ANALYZE_AUTO=0: No statistics. H2 creates them from samples while it writes, so it could
+	 * suddenly choose worse indices, or the statement which was prepared when the tables were empty
+	 * would keep a bad one. {@link Column#mSelectivity} is used instead.</li>
+	 * <li>MAX_MEMORY_ROWS: No limit. H2 would write larger results to the directory for temporary files,
+	 * without {@link SafeFilePath}.</li>
 	 * </ul>
 	 */
-	private static final String SETTINGS = ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;CACHE_SIZE=16384;MAX_MEMORY_ROWS="
-		+ Integer.MAX_VALUE;
+	private static final String SETTINGS = ";WRITE_DELAY=0;RETENTION_TIME=0;MAX_COMPACT_TIME=0"
+		+ ";DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0;PAGE_SIZE=4096;CACHE_SIZE=16384;ANALYZE_AUTO=0"
+		+ ";MAX_MEMORY_ROWS=" + Integer.MAX_VALUE;
+
+	/** For {@link #connect(File, String)}: Fails if the file does not exist, instead of creating it. */
+	static final String MUST_EXIST = ";IFEXISTS=TRUE";
 
 	/** The IDs of new objects are taken from this sequence. An ID is never used again, so a reference to a deleted object stays invalid. */
 	private static final String ID_SEQUENCE = "OBJECT_ID_SEQUENCE";
 
-	/** The increment of {@link #ID_SEQUENCE}. */
-	private static final int IDS_PER_SEQUENCE_VALUE = 100;
+	/** The operating system may keep what H2 wrote in memory, so it would be lost if the power failed. */
+	private static final String FORCE_TO_DISK = "CHECKPOINT SYNC";
+
+	/**
+	 * The increment of {@link #ID_SEQUENCE}. Large because H2 writes all pages which were changed by the current transaction when it gets a
+	 * new value: With 100, the file of a large import was several times larger. The unused IDs are lost when the database is closed.
+	 */
+	private static final int IDS_PER_SEQUENCE_VALUE = 1000 * 1000;
 
 	private final File mFile;
 
-	/** Is replaced by {@link #rollback()} if H2 closed it because of an error. */
-	private Connection mConnection;
-
-	private final List<Table> mTables;
-
-	private final Map<Class<?>, ClassMapping> mClasses = new IdentityHashMap<Class<?>, ClassMapping>();
-
-	/** The table which contains the objects to which a field of the given type can refer. Filled by {@link #getTable(Class)}. */
-	private final Map<Class<?>, Table> mTablesOfTypes = new IdentityHashMap<Class<?>, Table>();
-
-	/** Key = SQL. The number of different statements is limited because the values are parameters. */
-	private final Map<String, PreparedStatement> mStatements = new HashMap<String, PreparedStatement>();
-
-	/** Key = ID. The objects which are in memory. */
-	private final Map<Long, StoredObject> mObjects = new HashMap<Long, StoredObject>();
-
-	/** Contains the values of {@link #mObjects} whose object was garbage collected. */
-	private final ReferenceQueue<Persistent> mCollectedObjects = new ReferenceQueue<Persistent>();
+	private final SnapshotPool mSnapshots;
 
 	/** Key = ID of an object which was stored or deleted since the last commit. Value = whether it was stored at the last commit. */
 	private final Map<Long, Boolean> mStoredBeforeTransaction = new HashMap<Long, Boolean>();
@@ -111,8 +112,6 @@ public final class H2Database implements Database {
 	/** Null, except while {@link #copyFrom(Database)} is running. */
 	private Database mCopySource = null;
 
-	private boolean mClosed = false;
-
 	/**
 	 * Opens the database, creates it if the file does not exist.
 	 *
@@ -122,9 +121,11 @@ public final class H2Database implements Database {
 	public static H2Database open(File file, Collection<Class<? extends Persistent>> classes) {
 		Logger.normal(H2Database.class, "Opening database using H2 " + Constants.FULL_VERSION);
 		try {
+			// If the node was killed while closeConnection() replaced the file, only the new one may exist
+			MVStoreTool.compactCleanUp(file.getAbsolutePath());
 			if(!file.exists())
 				create(file);
-			return new H2Database(file, Table.create(classes));
+			return new H2Database(file, new Schema(classes));
 		} catch(IOException e) {
 			throw new DatabaseException(e);
 		} catch(SQLException e) {
@@ -136,9 +137,9 @@ public final class H2Database implements Database {
 	private static void create(File file) throws IOException, SQLException {
 		final File temporaryFile = new File(getPathWithoutExtension(file) + ".new" + FILE_EXTENSION);
 		Files.deleteIfExists(temporaryFile.toPath());
-		final Connection connection = connect(temporaryFile, "");
+		final H2Connection connection = connect(temporaryFile, "");
 		try {
-			connection.createStatement().execute("CHECKPOINT SYNC");
+			connection.execute(FORCE_TO_DISK);
 		} finally {
 			connection.close(); // Also closes the database because there is no other connection
 		}
@@ -152,7 +153,8 @@ public final class H2Database implements Database {
 		return path.substring(0, path.length() - FILE_EXTENSION.length());
 	}
 
-	private static Connection connect(File file, String additionalSettings) throws SQLException {
+	/** Opens the database if it is not open yet. */
+	static H2Connection connect(File file, String additionalSettings) throws SQLException {
 		SafeFilePath.register();
 		final Properties login = new Properties();
 		login.setProperty("user", "sa");
@@ -160,42 +162,26 @@ public final class H2Database implements Database {
 		final Driver driver = new Driver();
 		// java.sql.DriverManager does not work with the class loader of plugins, and would refer to it forever.
 		Driver.unload();
-		return driver.connect("jdbc:h2:" + SafeFilePath.PREFIX + getPathWithoutExtension(file) + SETTINGS + additionalSettings, login);
+		return new H2Connection(driver.connect("jdbc:h2:" + SafeFilePath.PREFIX
+			+ getPathWithoutExtension(file) + SETTINGS + additionalSettings, login));
 	}
 
-	private H2Database(File file, List<Table> tables) throws SQLException {
+	private H2Database(File file, Schema schema) throws SQLException {
+		super(schema);
 		mFile = file;
-		mTables = tables;
-		for(Table table : tables) {
-			for(ClassMapping mapping : table.mClasses)
-				mClasses.put(mapping.mClass, mapping);
-		}
+		mSnapshots = new SnapshotPool(file, schema);
 		connect();
-	}
-
-	/** Also adds what is missing because the database was created by an older version of WebOfTrust. */
-	private void connect() throws SQLException {
-		mStatements.clear();
-		mNextID = mEndOfIDs = 0;
-		mConnection = connect(mFile, ";IFEXISTS=TRUE");
 		try {
-			final Statement statement = mConnection.createStatement();
-			try {
-				// H2 locks the file, but another connection of the same process would use the same database.
-				final ResultSet sessions = statement.executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS");
-				sessions.next();
-				if(sessions.getInt(1) != 1)
-					throw new DatabaseException("The database is open already: " + mFile);
+			// H2 locks the file, but another connection of the same process would use the same database.
+			if(!"1".equals(selectString("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS")))
+				throw new DatabaseException("The database is open already: " + mFile);
 
-				// NO CACHE: H2 would skip IDs if it was not closed.
-				statement.execute("CREATE SEQUENCE IF NOT EXISTS \"" + ID_SEQUENCE + "\" START WITH 1 INCREMENT BY " + IDS_PER_SEQUENCE_VALUE + " NO CACHE");
-				for(Table table : mTables)
-					createTable(statement, table);
-			} finally {
-				statement.close();
-			}
-
-			mConnection.setAutoCommit(false);
+			// NO CACHE: H2 would skip IDs if it was not closed.
+			mConnection.execute("CREATE SEQUENCE IF NOT EXISTS \"" + ID_SEQUENCE
+				+ "\" START WITH 1 INCREMENT BY " + IDS_PER_SEQUENCE_VALUE + " NO CACHE");
+			for(Table table : mSchema.mTables)
+				createTable(table);
+			mConnection.commit();
 		} catch(SQLException e) {
 			mConnection.close();
 			throw e;
@@ -205,49 +191,62 @@ public final class H2Database implements Database {
 		}
 	}
 
-	/** Also adds the columns and indices which are missing because the table was created by an older version of WebOfTrust. */
-	private static void createTable(Statement statement, Table table) throws SQLException {
-		final boolean isNew = !finishAddingColumn(statement, table);
+	/** Must be called again after H2 closed the connection. */
+	private void connect() throws SQLException {
+		mNextID = mEndOfIDs = 0;
+		mConnection = connect(mFile, MUST_EXIST);
+		mConnection.setAutoCommit(false);
+	}
+
+	/**
+	 * Also adds the columns and indices which are missing because the table was created by an older
+	 * version of WebOfTrust. Each of these statements is a transaction.
+	 */
+	private void createTable(Table table) throws SQLException {
+		finishAddingColumn(table);
+
 		final StringBuilder sql = new StringBuilder("CREATE TABLE IF NOT EXISTS \"" + table.mName + "\"(\"" + Table.ID_COLUMN
 			+ "\" BIGINT PRIMARY KEY, \"" + Table.CLASS_COLUMN + "\" VARCHAR NOT NULL");
 		for(Column column : table.mColumns.values())
 			sql.append(", \"").append(column.mName).append("\" ").append(column.mSQLType);
-		statement.execute(sql.append(')').toString());
+		mConnection.execute(sql.append(')').toString());
 
-		final Set<String> existingColumns = new HashSet<String>();
-		final ResultSet result = statement.executeQuery("SELECT * FROM \"" + table.mName + "\" WHERE FALSE");
-		for(int i = 1; i <= result.getMetaData().getColumnCount(); ++i)
-			existingColumns.add(result.getMetaData().getColumnName(i));
-		result.close();
+		final Map<String, Integer> selectivities = getSelectivities(table);
 		for(Column column : table.mColumns.values()) {
-			if(!existingColumns.contains(column.mName))
-				statement.execute("ALTER TABLE \"" + table.mName + "\" ADD COLUMN \"" + column.mName + "\" " + column.mSQLType);
+			if(!selectivities.containsKey(column.mName))
+				mConnection.execute("ALTER TABLE \"" + table.mName + "\" ADD COLUMN \"" + column.mName + "\" " + column.mSQLType);
 		}
 
-		if(isNew) {
-			// Until H2 has statistics it would prefer the index of the class to better ones, and queries which were prepared then keep it.
-			setSelectivity(statement, table, Table.CLASS_COLUMN, 1);
-			for(Column column : table.mIndexedColumns) {
-				if(column.hasReferences())
-					setSelectivity(statement, table, column.mName, 10); // The default is 50
-			}
-		}
+		// Before the indices are used
+		setSelectivity(table, Table.CLASS_COLUMN, 1, selectivities);
+		for(Column column : table.mColumns.values())
+			setSelectivity(table, column.mName, column.mSelectivity, selectivities);
 
-		createIndex(statement, table, Table.CLASS_COLUMN);
+		if(table.mClasses.size() > 1)
+			createIndex(table, Table.CLASS_COLUMN);
 		for(Column column : table.mIndexedColumns)
-			createIndex(statement, table, column.mName);
+			createIndex(table, column.mName);
+	}
+
+	/** @return Key = the name of a column which exists. Value = see {@link Column#mSelectivity}. */
+	private Map<String, Integer> getSelectivities(Table table) throws SQLException {
+		final Map<String, Integer> result = new HashMap<String, Integer>();
+		final ResultSet columns = mConnection.query("SELECT COLUMN_NAME, SELECTIVITY FROM INFORMATION_SCHEMA.COLUMNS"
+			+ " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ?", table.mName);
+		while(columns.next())
+			result.put(columns.getString(1), columns.getInt(2));
+		columns.close();
+		return result;
 	}
 
 	/**
 	 * To add a column H2 copies the table to a new one with a temporary name, deletes the old one, and renames the new one. These are separate
 	 * transactions. So if the node was killed the table may have the temporary name.
-	 *
-	 * @return False if the table does not exist.
 	 */
-	private static boolean finishAddingColumn(Statement statement, Table table) throws SQLException {
+	private void finishAddingColumn(Table table) throws SQLException {
 		boolean exists = false;
 		final List<String> copies = new ArrayList<String>();
-		final ResultSet tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'");
+		final ResultSet tables = mConnection.query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'");
 		while(tables.next()) {
 			final String name = tables.getString(1);
 			if(name.equals(table.mName))
@@ -262,26 +261,27 @@ public final class H2Database implements Database {
 
 		for(String copy : copies) {
 			if(exists)
-				statement.execute("DROP TABLE \"" + copy + '"'); // It may be incomplete
+				mConnection.execute("DROP TABLE \"" + copy + '"'); // It may be incomplete
 			else {
 				Logger.error(H2Database.class, "Adding a column was interrupted, using the copy of the table: " + copy);
-				statement.execute("ALTER TABLE \"" + copy + "\" RENAME TO \"" + table.mName + '"');
+				mConnection.execute("ALTER TABLE \"" + copy + "\" RENAME TO \"" + table.mName + '"');
 				exists = true;
 			}
 		}
-		return exists;
 	}
 
-	private static void setSelectivity(Statement statement, Table table, String column, int percent) throws SQLException {
-		statement.execute("ALTER TABLE \"" + table.mName + "\" ALTER COLUMN \"" + column + "\" SELECTIVITY " + percent);
+	/** @param oldValues See {@link #getSelectivities(Table)}. */
+	private void setSelectivity(Table table, String column, int percent, Map<String, Integer> oldValues) throws SQLException {
+		if(!Integer.valueOf(percent).equals(oldValues.get(column)))
+			mConnection.execute("ALTER TABLE \"" + table.mName + "\" ALTER COLUMN \"" + column + "\" SELECTIVITY " + percent);
 	}
 
-	private static void createIndex(Statement statement, Table table, String column) throws SQLException {
-		statement.execute("CREATE INDEX IF NOT EXISTS \"INDEX_" + table.mName + "_" + column + "\" ON \"" + table.mName + "\"(\"" + column + "\")");
+	private void createIndex(Table table, String column) throws SQLException {
+		mConnection.execute("CREATE INDEX IF NOT EXISTS \"INDEX_" + table.mName + "_" + column + "\" ON \"" + table.mName + "\"(\"" + column + "\")");
 	}
 
-	@Override public Query query() {
-		return new H2Query(this);
+	@Override public DatabaseSnapshot openSnapshot() {
+		return mSnapshots.open();
 	}
 
 	@Override public synchronized void store(Object object) {
@@ -292,7 +292,7 @@ public final class H2Database implements Database {
 	}
 
 	private void storePersistent(Persistent object) {
-		final ClassMapping mapping = getMapping(object.getClass());
+		final ClassMapping mapping = mSchema.getMapping(object.getClass());
 		StoredObject state = getState(object);
 		final boolean isNew = state == null || !state.mStored;
 
@@ -307,6 +307,7 @@ public final class H2Database implements Database {
 		mStoredBeforeTransaction.putIfAbsent(state.mID, !isNew);
 
 		executeUpdate(isNew ? mapping.mInsertSQL : mapping.mUpdateSQL, getRow(mapping, object, state.mID));
+		rememberCollections(mapping, object, state);
 	}
 
 	/** @return The parameters for {@link ClassMapping#mInsertSQL} and {@link ClassMapping#mUpdateSQL}. */
@@ -331,90 +332,17 @@ public final class H2Database implements Database {
 			return;
 
 		mStoredBeforeTransaction.putIfAbsent(state.mID, true);
-		executeUpdate(getMapping(object.getClass()).mDeleteSQL, state.mID);
+		executeUpdate(mSchema.getMapping(object.getClass()).mDeleteSQL, state.mID);
 		state.mStored = false;
 		mDeletedObjects.put(state.mID, (Persistent)object);
 	}
 
-	@Override public void activate(Object object, int depth) {
-		if(depth < 1 || object == null)
-			return;
-
-		if(object instanceof Persistent) {
-			final Persistent persistent = (Persistent)object;
-			final StoredObject state = getState(persistent);
-			if(state == null)
-				return;
-
-			if(!state.mActive)
-				readFields(persistent, state);
-
-			if(depth > 1) {
-				for(Column column : getMapping(persistent.getClass()).mColumns) {
-					if(column.hasReferences()) {
-						final Object value = column.get(persistent);
-						if(value != null)
-							column.activateValue(this, value, depth - 1);
-					}
-				}
-			}
-		} else if(object instanceof Collection) {
-			if(depth > 1) {
-				for(Object element : (Collection<?>)object)
-					activate(element, depth - 1);
-			}
-		}
-	}
-
-	private synchronized void readFields(Persistent object, StoredObject state) {
-		if(state.mActive || !state.mStored)
-			return;
-
-		final ClassMapping mapping = getMapping(object.getClass());
-		final Object[] values = readRow(mapping, state.mID);
-
-		// The row was read completely before this, because creating the objects to which it refers can use the same statement.
-		// All values are converted before the first field is set, so an exception does not leave a half read object.
-		for(int i = 0; i < values.length; ++i)
-			values[i] = mapping.mColumns.get(i).fromSQL(this, values[i]);
-		for(int i = 0; i < values.length; ++i)
-			mapping.mColumns.get(i).set(object, values[i]);
-		state.mActive = true;
-	}
-
-	/** @return The values of the columns, see {@link Column#fromSQL(H2Database, Object)}. */
-	private Object[] readRow(ClassMapping mapping, long id) {
-		try {
-			final ResultSet row = executeQuery(mapping.mSelectSQL, id);
-			try {
-				if(!row.next())
-					throw new DatabaseException("Object not found: " + mapping.mName + " " + id);
-				final Object[] result = new Object[mapping.mColumns.size()];
-				for(int i = 0; i < result.length; ++i)
-					result[i] = Column.read(row, i + 1);
-				return result;
-			} finally {
-				row.close();
-			}
-		} catch(SQLException e) {
-			throw new DatabaseException(e);
-		}
-	}
-
-	@Override public synchronized boolean isStored(Object object) {
-		final StoredObject state = object instanceof Persistent ? getState((Persistent)object) : null;
-		return state != null && state.mStored;
-	}
-
-	@Override public synchronized long getID(Object object) {
-		return isStored(object) ? getState((Persistent)object).mID : 0;
-	}
-
 	@Override public synchronized void commit() {
+		final boolean hasChanges = !mStoredBeforeTransaction.isEmpty();
 		try {
-			mConnection.commit();
-			if(!mStoredBeforeTransaction.isEmpty())
-				forceToDisk();
+			getConnection().commit();
+			if(hasChanges)
+				mConnection.execute(FORCE_TO_DISK);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}
@@ -423,11 +351,19 @@ public final class H2Database implements Database {
 
 		for(DatabaseListener listener : mListeners)
 			listener.afterCommit();
+
+		if(hasChanges)
+			compactFile();
 	}
 
-	/** The operating system may keep what H2 wrote in memory, so it would be lost if the power failed. */
-	private void forceToDisk() throws SQLException {
-		prepare("CHECKPOINT SYNC").execute();
+	/** Does not throw, because the transaction was already committed. */
+	private void compactFile() {
+		try {
+			mConnection.getFileCompactor().compactAfterCommit();
+		} catch(SQLException | RuntimeException e) {
+			Logger.error(this, "Compacting the database failed, opening it again", e);
+			rollback();
+		}
 	}
 
 	/**
@@ -437,13 +373,10 @@ public final class H2Database implements Database {
 	 * continues to work with what was committed before.
 	 */
 	@Override public synchronized void rollback() {
-		if(mClosed)
-			throw new IllegalStateException("The database is closed");
-
 		boolean isOpenedAgain = false;
 		try {
 			try {
-				mConnection.rollback();
+				getConnection().rollback();
 			} catch(SQLException e) {
 				Logger.error(this, "H2 closed the database because of an error, opening it again", e);
 				connect();
@@ -454,7 +387,7 @@ public final class H2Database implements Database {
 					final StoredObject state = mObjects.get(change.getKey());
 					final Persistent object = state != null ? state.get() : null;
 					if(object != null)
-						change.setValue(getClassName(getMapping(object.getClass()).mTable, state.mID) != null);
+						change.setValue(getClassName(mSchema.getMapping(object.getClass()).mTable, state.mID) != null);
 				}
 			}
 		} catch(SQLException e) {
@@ -475,31 +408,38 @@ public final class H2Database implements Database {
 		mDeletedObjects.clear();
 	}
 
-	@Override public synchronized void purge() {
-		System.gc();
-		forgetCollectedObjects();
-	}
-
+	/** Also closes all snapshots. */
 	@Override public synchronized void close() {
 		if(mClosed)
 			return;
 
 		mClosed = true;
+		mObjects.clear();
+		mSnapshots.close();
 		try {
-			if(!mConnection.isClosed()) { // H2 closes it if there was an error
-				mConnection.rollback();
-				mConnection.close(); // Also closes the database because there is no other connection
-			}
+			closeConnection();
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
-		} finally {
-			mStatements.clear();
-			mObjects.clear();
 		}
 	}
 
-	@Override public synchronized boolean isClosed() {
-		return mClosed;
+	/**
+	 * Also closes the database because there is no other connection. If most of the file is unused, copies the content to a new file, which then
+	 * replaces it: If the node is killed meanwhile, the complete old file is still there.
+	 */
+	private void closeConnection() throws SQLException {
+		try {
+			mConnection.rollback(); // SHUTDOWN COMPACT would commit
+			if(mConnection.getFileCompactor().isMostlyUnused()) {
+				// H2 reads the pages in the order of the tables, which are spread over the whole file. This is slow on a hard disk, unless the
+				// operating system has the file in memory.
+				Files.copy(mFile.toPath(), OutputStream.nullOutputStream());
+				mConnection.execute("SHUTDOWN COMPACT");
+			}
+		} catch(IOException | SQLException | RuntimeException e) {
+			Logger.error(this, "Making the file of the database smaller failed", e);
+		}
+		mConnection.close();
 	}
 
 	/**
@@ -519,32 +459,26 @@ public final class H2Database implements Database {
 		try {
 			long lastID = 0;
 			for(Persistent object : objects) {
-				final ClassMapping mapping = getMapping(object.getClass());
+				final ClassMapping mapping = mSchema.getMapping(object.getClass());
 				executeUpdate(mapping.mInsertSQL, getRowForCopy(source, mapping, object));
 				lastID = Math.max(lastID, source.getID(object));
 			}
 
-			// This also commits.
-			final Statement statement = mConnection.createStatement();
-			try {
-				statement.execute("ALTER SEQUENCE \"" + ID_SEQUENCE + "\" RESTART WITH " + (lastID + 1));
-			} finally {
-				statement.close();
-			}
-			mConnection.commit();
-			forceToDisk();
+			mConnection.execute("ALTER SEQUENCE \"" + ID_SEQUENCE + "\" RESTART WITH " + (lastID + 1));
+			mConnection.commit(); // Not done by ALTER SEQUENCE, unlike by most statements which change the schema
+			mConnection.execute(FORCE_TO_DISK);
 
-			mConnection.close();
+			closeConnection();
 			connect();
 			long copiedObjects = 0;
-			for(Table table : mTables)
-				copiedObjects += getSize(table);
+			for(Table table : mSchema.mTables)
+				copiedObjects += Long.parseLong(selectString("SELECT COUNT(*) FROM \"" + table.mName + '"'));
 			if(copiedObjects != objects.size())
 				throw new DatabaseException("The copy has " + copiedObjects + " objects instead of " + objects.size());
 			for(Persistent object : objects) {
-				final ClassMapping mapping = getMapping(object.getClass());
+				final ClassMapping mapping = mSchema.getMapping(object.getClass());
 				final Object[] expected = getRowForCopy(source, mapping, object);
-				final Object[] actual = readRow(mapping, source.getID(object));
+				final Object[] actual = readStoredRow(mapping, source.getID(object));
 				for(int i = 0; i < actual.length; ++i) {
 					if(!Column.isSameSQL(expected[i], actual[i]))
 						throw new DatabaseException("The copy is different: " + mapping.mName + " " + source.getID(object) + " " + mapping.mColumns.get(i).mFieldName);
@@ -558,12 +492,12 @@ public final class H2Database implements Database {
 		return objects.size();
 	}
 
-	/** @return The number of objects in the table. */
-	private long getSize(Table table) throws SQLException {
-		final ResultSet row = executeQuery("SELECT COUNT(*) FROM \"" + table.mName + '"');
+	/** @return The first column of the only row. */
+	private String selectString(String sql) throws SQLException {
+		final ResultSet row = mConnection.query(sql);
 		try {
 			row.next();
-			return row.getLong(1);
+			return row.getString(1);
 		} finally {
 			row.close();
 		}
@@ -584,65 +518,15 @@ public final class H2Database implements Database {
 		mListeners.add(listener);
 	}
 
-
-	/** @return Null if the object was neither stored in nor obtained from this database. */
-	private StoredObject getState(Persistent object) {
-		final StoredObject state = (StoredObject)object.getDatabaseState();
-		return state != null && state.mDatabase == this ? state : null;
-	}
-
-	private ClassMapping getMapping(Class<?> clazz) {
-		final ClassMapping result = mClasses.get(clazz);
-		if(result == null)
-			throw new IllegalArgumentException("Not a persistent class: " + clazz);
-		return result;
-	}
-
-	List<Table> getTables() {
-		return mTables;
-	}
-
-	/** @return The table which contains the objects to which a field of the given type can refer. */
-	synchronized Table getTable(Class<?> type) {
-		Table result = mTablesOfTypes.get(type);
-		if(result == null) {
-			for(Table table : mTables) {
-				if(table.contains(type)) {
-					if(result != null)
-						throw new IllegalArgumentException("The database contains the class in more than one table: " + type);
-					result = table;
-				}
-			}
-			if(result == null)
-				throw new IllegalArgumentException("Not a persistent class: " + type);
-			mTablesOfTypes.put(type, result);
-		}
-		return result;
-	}
-
-	private StoredObject addToMemory(Persistent object, long id, boolean stored, boolean active) {
-		forgetCollectedObjects();
-		final StoredObject state = new StoredObject(this, id, object, stored, active, mCollectedObjects);
-		object.setDatabaseState(state);
-		mObjects.put(id, state);
-		return state;
-	}
-
 	private void removeFromMemory(StoredObject state) {
-		mObjects.remove(state.mID);
+		mObjects.remove(state);
 		final Persistent object = state.get();
 		if(object != null)
 			object.setDatabaseState(null);
 	}
 
-	private void forgetCollectedObjects() {
-		Reference<? extends Persistent> state;
-		while((state = mCollectedObjects.poll()) != null)
-			mObjects.remove(((StoredObject)state).mID, state); // Not if the object was obtained again since then
-	}
-
 	/** @return The value for the column of a field which refers to the given object. Stores the object if it is not stored yet. */
-	synchronized long getIDForReference(Object object) {
+	@Override synchronized long getIDForReference(Object object) {
 		if(mCopySource != null)
 			return mCopySource.getID(object);
 
@@ -652,103 +536,26 @@ public final class H2Database implements Database {
 		return getState(persistent).mID;
 	}
 
-	/**
-	 * @param type The type of the field which refers to the object.
-	 * @return The object with the given ID, which is not active if it was not in memory. Null if it was deleted, after the commit.
-	 */
-	synchronized Persistent getObject(Class<?> type, long id) {
-		final StoredObject state = mObjects.get(id);
-		final Persistent object = state != null ? state.get() : null;
-		if(object != null)
-			return state.mStored || mDeletedObjects.containsKey(id) ? object : null;
-
-		final Table table = getTable(type);
-		final String className;
-		try {
-			className = getClassName(table, id);
-		} catch(SQLException e) {
-			throw new DatabaseException(e);
-		}
-		if(className == null)
-			return null;
-
-		final Persistent result = table.getClassMapping(className).newInstance();
-		addToMemory(result, id, true, false);
-		return result;
-	}
-
-	/** @return See {@link ClassMapping#mName}. Null if the table does not contain the object. */
-	private String getClassName(Table table, long id) throws SQLException {
-		final ResultSet row = executeQuery(table.mSelectClassSQL, id);
-		try {
-			return row.next() ? row.getString(1) : null;
-		} finally {
-			row.close();
-		}
-	}
-
-	/** @return The active object with the given ID, which a query returned. Null if it was deleted since then. */
-	synchronized Persistent getActiveObject(ClassMapping mapping, long id) {
-		final Persistent object = getObject(mapping.mClass, id);
-		if(!isStored(object))
-			return null;
-		activate(object, 1);
-		return object;
-	}
-
-	/** Executes the SQL of a {@link H2Query} and adds the objects to the result. */
-	synchronized void executeQuery(Table table, String sql, List<Object> parameters, H2ObjectSet<?> result) {
-		try {
-			final ResultSet rows = executeQuery(sql, parameters.toArray());
-			try {
-				while(rows.next())
-					result.add(table.getClassMapping(rows.getString(2)), rows.getLong(1));
-			} finally {
-				rows.close();
-			}
-		} catch(SQLException e) {
-			throw new DatabaseException(e);
-		}
+	@Override boolean isDeletionUncommitted(long id) {
+		return mDeletedObjects.containsKey(id);
 	}
 
 	private long newID() {
 		if(mNextID == mEndOfIDs) {
 			try {
-				final ResultSet row = executeQuery("SELECT NEXT VALUE FOR \"" + ID_SEQUENCE + "\"");
-				try {
-					row.next();
-					mNextID = row.getLong(1);
-					mEndOfIDs = mNextID + IDS_PER_SEQUENCE_VALUE;
-				} finally {
-					row.close();
-				}
+				mNextID = Long.parseLong(selectString("SELECT NEXT VALUE FOR \"" + ID_SEQUENCE + "\""));
 			} catch(SQLException e) {
 				throw new DatabaseException(e);
 			}
+			mEndOfIDs = mNextID + IDS_PER_SEQUENCE_VALUE;
 		}
 		return mNextID++;
-	}
-
-	private PreparedStatement prepare(String sql, Object... parameters) throws SQLException {
-		PreparedStatement statement = mStatements.get(sql);
-		if(statement == null) {
-			statement = mConnection.prepareStatement(sql);
-			mStatements.put(sql, statement);
-		}
-		for(int i = 0; i < parameters.length; ++i)
-			statement.setObject(i + 1, parameters[i]);
-		return statement;
-	}
-
-	/** The result must be closed before the same SQL is executed again. Must be called while synchronized on this object. */
-	private ResultSet executeQuery(String sql, Object... parameters) throws SQLException {
-		return prepare(sql, parameters).executeQuery();
 	}
 
 	private void executeUpdate(String sql, Object... parameters) {
 		final int updatedRows;
 		try {
-			updatedRows = prepare(sql, parameters).executeUpdate();
+			updatedRows = getConnection().update(sql, parameters);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}

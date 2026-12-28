@@ -4,56 +4,71 @@
 package plugins.WebOfTrust.database.h2;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.database.Constraint;
 import plugins.WebOfTrust.database.ObjectSet;
 import plugins.WebOfTrust.database.Query;
 
-/** Translates a query to SQL. */
+/**
+ * Translates a query to SQL. The objects are sorted by their ID, in addition to the order which the
+ * query demands: The IDs are given in the order in which the objects are stored for the first time.
+ *
+ * In the SQL, T0 is the alias of the table of the objects which have the constraints. For a field of
+ * an object to which these refer, T1 is the table of the referred object, and so on.
+ */
 final class H2Query implements Query {
 
-	private final H2Database mDatabase;
+	private static final String ID = "\"" + Table.ID_COLUMN + '"';
 
-	/** The query on which {@link #execute()} is called. Is this object if it was not returned by {@link #descend(String)}. */
+	private static final String CLASS = "\"" + Table.CLASS_COLUMN + '"';
+
+	private final H2Session mSession;
+
+	/** The query which {@link H2Session#query()} returned. Is this object if this is that one. */
 	private final H2Query mRoot;
 
-	/** The field to which this refers, null for {@link #mRoot}. */
-	private final String mFieldName;
+	/** The fields by which this is reached from {@link #mRoot}, which has none. */
+	private final List<String> mPath;
 
+	/** Only used in {@link #mRoot}: The constraints which are classes, for the objects themselves. */
+	private final List<FieldConstraint> mClasses = new ArrayList<FieldConstraint>();
+
+	/** Only used in {@link #mRoot}: All other constraints, also those of the fields. */
 	private final List<H2Constraint> mConstraints = new ArrayList<H2Constraint>();
-
-	/** The queries for the fields of the objects of this query. */
-	private final List<H2Query> mFields = new ArrayList<H2Query>();
 
 	/** Only used in {@link #mRoot}: The queries for the fields by which the result is sorted. */
 	private final List<H2Query> mOrder = new ArrayList<H2Query>();
 
 	private boolean mDescending = false;
 
-	H2Query(H2Database database) {
-		mDatabase = database;
+	H2Query(H2Session session) {
+		mSession = session;
 		mRoot = this;
-		mFieldName = null;
+		mPath = new ArrayList<String>();
 	}
 
 	private H2Query(H2Query parent, String fieldName) {
-		mDatabase = parent.mDatabase;
+		mSession = parent.mSession;
 		mRoot = parent.mRoot;
-		mFieldName = fieldName;
+		mPath = new ArrayList<String>(parent.mPath);
+		mPath.add(fieldName);
 	}
 
 	@Override public Constraint constrain(Object classOrValue) {
-		final H2Constraint result = new H2Constraint(classOrValue);
-		mConstraints.add(result);
+		final FieldConstraint result = new FieldConstraint(classOrValue);
+		if(this == mRoot && classOrValue instanceof Class)
+			mClasses.add(result);
+		else
+			mRoot.mConstraints.add(result);
 		return result;
 	}
 
 	@Override public Query descend(String fieldName) {
-		final H2Query result = new H2Query(this, fieldName);
-		mFields.add(result);
-		return result;
+		return new H2Query(this, fieldName);
 	}
 
 	@Override public Query orderAscending() {
@@ -65,121 +80,214 @@ final class H2Query implements Query {
 	}
 
 	private Query order(boolean descending) {
-		if(!mRoot.mFields.contains(this))
-			throw new UnsupportedOperationException("Sorting is only possible by a field of the objects which the query returns");
+		if(this == mRoot)
+			throw new UnsupportedOperationException("Sorting is only possible by a field");
 		mDescending = descending;
 		mRoot.mOrder.add(this);
 		return this;
 	}
 
+	/**
+	 * If this was returned by {@link #descend(String)}, the result are the objects to which the field
+	 * refers, without duplicates. The constraints and the order are those of the whole query.
+	 */
 	@Override public <Type> ObjectSet<Type> execute() {
-		if(this != mRoot)
-			throw new UnsupportedOperationException("Must be called on the query which Database.query() returned");
-
-		final H2ObjectSet<Type> result = new H2ObjectSet<Type>(mDatabase);
-		for(Table table : mDatabase.getTables()) {
-			final List<ClassMapping> classes = getClasses(table);
+		final StringBuilder sql = new StringBuilder();
+		final List<Object> parameters = new ArrayList<Object>();
+		Table lastTable = null;
+		boolean isOneTable = true;
+		for(Table table : mSession.mSchema.mTables) {
+			final List<ClassMapping> classes = mRoot.getMatchingClasses(table);
 			if(classes.isEmpty())
 				continue;
-
-			if(!result.isEmpty() && !mOrder.isEmpty())
-				throw new UnsupportedOperationException("Sorting is only possible for the objects of one table");
-
-			final List<Object> parameters = new ArrayList<Object>();
-			mDatabase.executeQuery(table, getSQL(table, classes, parameters), parameters, result);
-		}
-		return result;
-	}
-
-	/** @return The classes of the table which match the constraints which are classes. */
-	private List<ClassMapping> getClasses(Table table) {
-		final List<ClassMapping> result = new ArrayList<ClassMapping>(table.mClasses);
-		boolean hasClass = false;
-		for(H2Constraint constraint : mConstraints) {
-			if(!(constraint.mValue instanceof Class))
-				continue;
-			hasClass = true;
-			for(ClassMapping mapping : table.mClasses) {
-				if(((Class<?>)constraint.mValue).isAssignableFrom(mapping.mClass) == constraint.mNot)
-					result.remove(mapping);
+			if(lastTable != null) {
+				isOneTable = false;
+				sql.append(" UNION ALL ");
 			}
+			lastTable = table;
+			appendSelect(table, classes, sql, parameters);
 		}
-		if(!hasClass)
-			throw new IllegalStateException("The query has no constraint for the class");
+
+		final H2ObjectSet<Type> result = new H2ObjectSet<Type>(mSession);
+		if(lastTable == null)
+			return result;
+		if(isOneTable)
+			appendOrder(lastTable, sql);
+		else if(mRoot.mOrder.isEmpty())
+			sql.append(" ORDER BY 1");
+		else
+			throw new UnsupportedOperationException("Sorting is only possible for one table");
+		mSession.executeQuery(sql.toString(), parameters, this != mRoot, result);
 		return result;
 	}
 
-	private String getSQL(Table table, List<ClassMapping> classes, List<Object> parameters) {
-		final StringBuilder sql = new StringBuilder("SELECT \"" + Table.ID_COLUMN + "\", \"" + Table.CLASS_COLUMN + "\" FROM \"" + table.mName + "\" T0");
+	/** @return The classes of the table which match {@link #mClasses}. */
+	private List<ClassMapping> getMatchingClasses(Table table) {
+		if(mClasses.isEmpty())
+			throw new IllegalStateException("The query has no constraint for the class");
+		final List<ClassMapping> result = new ArrayList<ClassMapping>(table.mClasses);
+		for(FieldConstraint constraint : mClasses)
+			result.removeIf(mapping -> !constraint.matches(mapping));
+		return result;
+	}
+
+	private void appendSelect(Table table, List<ClassMapping> classes, StringBuilder sql,
+			List<Object> parameters) {
+
+		final String result = "T" + mPath.size();
+		sql.append("SELECT ").append(result).append('.').append(ID).append(", ").append(result)
+			.append('.').append(CLASS).append(" FROM \"").append(table.mName).append("\" T0");
+		Table joined = table;
+		for(int i = 0; i < mPath.size(); ++i) {
+			final Column column = joined.getColumn(mPath.get(i));
+			joined = column.getReferredTable(mSession.mSchema);
+			sql.append(" INNER JOIN \"").append(joined.mName).append("\" T").append(i + 1)
+				.append(" ON ");
+			appendJoinCondition(i, column, sql);
+		}
+
 		String separator = " WHERE ";
-
 		if(classes.size() != table.mClasses.size()) {
-			sql.append(separator).append("T0.\"" + Table.CLASS_COLUMN + "\" IN (");
-			for(int i = 0; i < classes.size(); ++i)
-				sql.append(i != 0 ? ", '" : "'").append(classes.get(i).mName).append('\'');
-			sql.append(')');
+			sql.append(separator).append("T0.");
+			appendIsClass(classes, sql);
 			separator = " AND ";
 		}
-
-		for(H2Constraint constraint : mConstraints) {
-			if(constraint.mValue instanceof Class)
-				continue;
+		for(H2Constraint constraint : mRoot.mConstraints) {
 			sql.append(separator);
-			constraint.appendObjectSQL(sql, parameters);
+			constraint.appendSQL(table, sql, parameters);
 			separator = " AND ";
 		}
+	}
 
-		for(H2Query field : mFields)
-			separator = field.appendFieldSQL(table, 0, sql, separator, parameters);
-
+	private void appendOrder(Table table, StringBuilder sql) {
 		sql.append(" ORDER BY ");
-		for(H2Query field : mOrder)
-			sql.append("T0.\"").append(table.getColumn(field.mFieldName).mName).append(field.mDescending ? "\" DESC, " : "\", ");
-		return sql.append("T0.\"" + Table.ID_COLUMN + '"').toString();
+		for(H2Query field : mRoot.mOrder) {
+			field.appendValue(table, 0, sql);
+			sql.append(field.mDescending ? " DESC, " : ", ");
+		}
+		sql.append("T0.").append(ID);
 	}
 
-	/**
-	 * Adds the constraints of this query for a field.
-	 *
-	 * @param table The table of the objects which have the field.
-	 * @param alias The number of its alias.
-	 * @param separator Must be added before the next constraint.
-	 * @return The new separator.
-	 */
-	private String appendFieldSQL(Table table, int alias, StringBuilder sql, String separator, List<Object> parameters) {
-		final Column column = table.getColumn(mFieldName);
-
-		for(H2Constraint constraint : mConstraints) {
-			sql.append(separator);
-			constraint.appendFieldSQL(column, "T" + alias + ".\"" + column.mName + '"', sql, parameters);
-			separator = " AND ";
+	/** Adds the value of the field of this query. The first call must be for {@link #mRoot}'s table. */
+	private void appendValue(Table table, int alias, StringBuilder sql) {
+		final Column column = table.getColumn(mPath.get(alias));
+		if(alias == mPath.size() - 1) {
+			appendName(alias, column, sql);
+			return;
 		}
+		final Table referredTable = column.getReferredTable(mSession.mSchema);
+		sql.append("(SELECT ");
+		appendValue(referredTable, alias + 1, sql);
+		sql.append(" FROM \"").append(referredTable.mName).append("\" T").append(alias + 1)
+			.append(" WHERE ");
+		appendJoinCondition(alias, column, sql);
+		sql.append(')');
+	}
 
-		for(H2Query field : mFields) {
-			if(field.mConstraints.isEmpty() && field.mFields.isEmpty())
-				continue;
-			final Table referredTable = column.getReferredTable(mDatabase);
-			sql.append(separator).append("EXISTS(SELECT 1 FROM \"").append(referredTable.mName).append("\" T").append(alias + 1)
-				.append(" WHERE T").append(alias + 1).append(".\"" + Table.ID_COLUMN + "\" = T").append(alias).append(".\"").append(column.mName).append('"');
-			field.appendFieldSQL(referredTable, alias + 1, sql, " AND ", parameters);
-			sql.append(')');
-			separator = " AND ";
-		}
+	private static void appendName(int alias, Column column, StringBuilder sql) {
+		sql.append('T').append(alias).append(".\"").append(column.mName).append('"');
+	}
 
-		return separator;
+	/** Adds the condition that the row of the next table is the one to which the column refers. */
+	private static void appendJoinCondition(int alias, Column column, StringBuilder sql) {
+		sql.append('T').append(alias + 1).append('.').append(ID).append(" = ");
+		appendName(alias, column, sql);
+	}
+
+	private static void appendIsClass(List<ClassMapping> classes, StringBuilder sql) {
+		sql.append(CLASS).append(" IN (");
+		for(int i = 0; i < classes.size(); ++i)
+			sql.append(i != 0 ? ", '" : "'").append(classes.get(i).mName).append('\'');
+		sql.append(')');
 	}
 
 
-	private final class H2Constraint implements Constraint {
+	private abstract class H2Constraint implements Constraint {
 
-		private final Object mValue;
+		/**
+		 * Adds a condition. If it is unknown because a field is null, the constraint does not match.
+		 *
+		 * @param table The one of the objects which have the constraints.
+		 */
+		abstract void appendSQL(Table table, StringBuilder sql, List<Object> parameters);
 
-		/** "=", "&gt;" or "&lt;" */
-		private String mOperator = "=";
+		@Override public final Constraint or(Constraint other) {
+			final OrConstraint result = new OrConstraint(this, (H2Constraint)other);
+			// Not contained: They are constraints for the class, or of another query, or were used already
+			if(this == other || !mRoot.mConstraints.containsAll(Arrays.asList(this, other)))
+				throw new IllegalArgumentException("These constraints cannot be combined");
+			mRoot.mConstraints.remove(this);
+			mRoot.mConstraints.remove(other);
+			mRoot.mConstraints.add(result);
+			return result;
+		}
+
+	}
+
+
+	private final class OrConstraint extends H2Constraint {
+
+		private final H2Constraint mFirst;
+
+		private final H2Constraint mSecond;
 
 		private boolean mNot = false;
 
-		H2Constraint(Object value) {
+		OrConstraint(H2Constraint first, H2Constraint second) {
+			mFirst = first;
+			mSecond = second;
+		}
+
+		@Override void appendSQL(Table table, StringBuilder sql, List<Object> parameters) {
+			sql.append(mNot ? "NOT COALESCE(" : "(");
+			mFirst.appendSQL(table, sql, parameters);
+			sql.append(" OR ");
+			mSecond.appendSQL(table, sql, parameters);
+			sql.append(mNot ? ", FALSE)" : ")");
+		}
+
+		@Override public Constraint identity() {
+			throw newException();
+		}
+
+		@Override public Constraint greater() {
+			throw newException();
+		}
+
+		@Override public Constraint smaller() {
+			throw newException();
+		}
+
+		@Override public Constraint not() {
+			mNot = !mNot;
+			return this;
+		}
+
+		@Override public Constraint like() {
+			throw newException();
+		}
+
+		private UnsupportedOperationException newException() {
+			return new UnsupportedOperationException("Must be called before or()");
+		}
+
+	}
+
+
+	private enum Operator { EQUAL, GREATER, SMALLER, LIKE }
+
+
+	/** Is for the field to which the query refers, or for the object itself if it is the root. */
+	private final class FieldConstraint extends H2Constraint {
+
+		/** Also can be a class. */
+		private final Object mValue;
+
+		private Operator mOperator = Operator.EQUAL;
+
+		private boolean mNot = false;
+
+		FieldConstraint(Object value) {
 			mValue = value;
 		}
 
@@ -189,12 +297,23 @@ final class H2Query implements Query {
 		}
 
 		@Override public Constraint greater() {
-			mOperator = ">";
-			return this;
+			return setOperator(Operator.GREATER);
 		}
 
 		@Override public Constraint smaller() {
-			mOperator = "<";
+			return setOperator(Operator.SMALLER);
+		}
+
+		@Override public Constraint like() {
+			if(!(mValue instanceof String))
+				throw new UnsupportedOperationException("Only possible for a String: " + mValue);
+			return setOperator(Operator.LIKE);
+		}
+
+		private Constraint setOperator(Operator operator) {
+			if(mValue == null || mValue instanceof Class || mValue instanceof Persistent)
+				throw new IllegalArgumentException("Can only be equal or not: " + mValue);
+			mOperator = operator;
 			return this;
 		}
 
@@ -203,35 +322,97 @@ final class H2Query implements Query {
 			return this;
 		}
 
-		@Override public Constraint like() {
-			throw new UnsupportedOperationException("Not implemented yet");
+		/** @return True if the constraint is a class which matches the objects of the given one. */
+		boolean matches(ClassMapping mapping) {
+			return ((Class<?>)mValue).isAssignableFrom(mapping.mClass) != mNot;
 		}
 
-		@Override public Constraint or(Constraint other) {
-			throw new UnsupportedOperationException("Not implemented yet");
+		@Override void appendSQL(Table table, StringBuilder sql, List<Object> parameters) {
+			if(mPath.isEmpty()) {
+				sql.append("T0.").append(ID).append(mNot ? " <> ?" : " = ?");
+				parameters.add(mSession.getIDForQuery((Persistent)mValue));
+			} else
+				appendSQL(table, 0, sql, parameters);
 		}
 
-		/** For a constraint of {@link H2Query#mRoot}: The result is the object itself. */
-		void appendObjectSQL(StringBuilder sql, List<Object> parameters) {
-			sql.append("T0.\"" + Table.ID_COLUMN + '"').append(mNot ? " <> ?" : " = ?");
-			parameters.add(mDatabase.getID(mValue)); // 0 if it is not stored: There is no such row.
+		/** @param alias The number of the alias of the table. */
+		private void appendSQL(Table table, int alias, StringBuilder sql, List<Object> parameters) {
+			final Column column = table.getColumn(mPath.get(alias));
+			if(alias == mPath.size() - 1) {
+				final StringBuilder name = new StringBuilder();
+				appendName(alias, column, name);
+				appendSQL(column, name.toString(), sql, parameters);
+				return;
+			}
+			final Table referredTable = column.getReferredTable(mSession.mSchema);
+			sql.append("EXISTS(SELECT 1 FROM \"").append(referredTable.mName).append("\" T")
+				.append(alias + 1).append(" WHERE ");
+			appendJoinCondition(alias, column, sql);
+			sql.append(" AND ");
+			appendSQL(referredTable, alias + 1, sql, parameters);
+			sql.append(')');
 		}
 
-		void appendFieldSQL(Column column, String name, StringBuilder sql, List<Object> parameters) {
+		/** @param name The name of the column in the SQL. */
+		private void appendSQL(Column column, String name, StringBuilder sql,
+				List<Object> parameters) {
+
 			if(mValue == null) {
-				if(!mOperator.equals("="))
-					throw new IllegalArgumentException("Null is neither greater nor smaller than a value");
-				column.appendIsNull(mDatabase, name, mNot, sql);
+				column.appendIsNull(mSession.mSchema, name, mNot, sql);
+				return;
+			}
+			if(mValue instanceof Class) {
+				appendClassSQL(column.getReferredTable(mSession.mSchema), name, sql);
 				return;
 			}
 
-			parameters.add(mValue instanceof Persistent ? (Object)mDatabase.getID(mValue) : column.toSQL(mDatabase, mValue));
-			if(!mNot)
-				sql.append(name).append(' ').append(mOperator).append(" ?");
-			else if(mOperator.equals("="))
-				sql.append(name).append(" IS DISTINCT FROM ?");
+			final Object parameter = mValue instanceof Persistent
+				? (Object)mSession.getIDForQuery((Persistent)mValue) : column.toSQL(mSession, mValue);
+			switch(mOperator) {
+				case EQUAL:
+					sql.append(name).append(mNot ? " IS DISTINCT FROM ?" : " = ?");
+					break;
+				case GREATER:
+					appendOrNull(name, mNot ? " <= ?" : " > ?", sql);
+					break;
+				case SMALLER:
+					appendOrNull(name, mNot ? " >= ?" : " < ?", sql);
+					break;
+				case LIKE:
+					// Not the LIKE of SQL: In db4o _ and % are normal characters.
+					sql.append(mNot ? "(" : "").append("LOCATE(?, LOWER(").append(name)
+						.append(mNot ? ")) = 0 OR " + name + " IS NULL)" : ")) > 0");
+					parameters.add(((String)parameter).toLowerCase(Locale.ENGLISH)); // Like LOWER()
+					return;
+			}
+			parameters.add(parameter);
+		}
+
+		/** If the constraint is inverted null matches too, as in db4o. */
+		private void appendOrNull(String name, String comparison, StringBuilder sql) {
+			if(mNot)
+				sql.append('(').append(name).append(comparison).append(" OR ").append(name)
+					.append(" IS NULL)");
 			else
-				sql.append('(').append(name).append(mOperator.equals(">") ? " <= ?" : " >= ?").append(" OR ").append(name).append(" IS NULL)");
+				sql.append(name).append(comparison);
+		}
+
+		/**
+		 * The subquery does not refer to the row of T0, so H2 only executes it once. It always is for the
+		 * matching classes, or for the not matching ones if the constraint is inverted. So it is fast for
+		 * "not OwnIdentity", as there are only a few own identities.
+		 */
+		private void appendClassSQL(Table referredTable, String name, StringBuilder sql) {
+			final List<ClassMapping> classes = new ArrayList<ClassMapping>(referredTable.mClasses);
+			classes.removeIf(mapping -> matches(mapping) == mNot);
+			if(mNot)
+				sql.append('(').append(name).append(" IS NULL OR ").append(name).append(" NOT IN (");
+			else
+				sql.append(name).append(" IN (");
+			sql.append("SELECT ").append(ID).append(" FROM \"").append(referredTable.mName)
+				.append("\" WHERE ");
+			appendIsClass(classes, sql);
+			sql.append(mNot ? "))" : ")");
 		}
 
 	}

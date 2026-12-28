@@ -32,7 +32,7 @@ import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
  * Safety net for users' databases: The upgrade of database format version 7, which is the format
  * of the release build0021, to the current format only works in one direction. Thus before
  * upgrading, {@link WebOfTrust#runPlugin(freenet.pluginmanager.PluginRespirator)} copies the
- * database file to a backup next to it, see {@link WebOfTrust#backupDatabaseBeforeUpgrade(File,
+ * database file to a backup next to it, see {@link Db4oDatabaseFile#backupDatabaseBeforeUpgrade(File,
  * int)}. With that backup the user can go back to the release.
  * If the backup cannot be created the upgrade must be refused WITHOUT modifying the database.
  *
@@ -50,7 +50,7 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 	private static final String FIXTURE_NEXT = "db/wot-format7-next.db4o";
 
 	private static final String BACKUP_NAME
-		= WebOfTrust.DATABASE_FILENAME + WebOfTrust.DATABASE_UPGRADE_BACKUP_SUFFIX + "7";
+		= WebOfTrust.DATABASE_FILENAME + Db4oDatabaseFile.DATABASE_UPGRADE_BACKUP_SUFFIX + "7";
 
 
 	@Test public void testBuild0021DatabaseIsBackedUpAndUpgraded() throws Exception {
@@ -159,14 +159,14 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		File directory = database.getParentFile();
 		long lastModified = database.lastModified();
 
-		System.setProperty(WebOfTrust.UPGRADE_MAX_HEAP_TEST_PROPERTY,
-			Long.toString(WebOfTrust.UPGRADE_HEAP_BASE - 1));
+		System.setProperty(Db4oDatabaseFile.UPGRADE_MAX_HEAP_TEST_PROPERTY,
+			Long.toString(Db4oDatabaseFile.UPGRADE_HEAP_BASE - 1));
 		try {
 			assertNull("WoT must not upgrade with too little memory", tryLoadWoT());
 			// Also not at the next attempt.
 			assertNull(tryLoadWoT());
 		} finally {
-			System.clearProperty(WebOfTrust.UPGRADE_MAX_HEAP_TEST_PROPERTY);
+			System.clearProperty(Db4oDatabaseFile.UPGRADE_MAX_HEAP_TEST_PROPERTY);
 		}
 
 		assertArrayEquals(sha256(source), sha256(database));
@@ -184,17 +184,17 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		final long mebibyte = 1024 * 1024;
 		// 369136 Trusts: Succeeded with -Xmx512m, whose Runtime.maxMemory() was 494 MiB, and
 		// ran out of memory with -Xmx384m.
-		long measured = WebOfTrust.getHeapNeededForUpgrade(369136);
+		long measured = Db4oDatabaseFile.getHeapNeededForUpgrade(369136);
 		assertTrue(measured <= 494 * mebibyte);
 		assertTrue(measured > 384 * mebibyte);
-		WebOfTrust.checkHeapForUpgrade(369136, 494 * mebibyte, 7);
-		WebOfTrust.checkHeapForUpgrade(369136, Long.MAX_VALUE, 7);
+		Db4oDatabaseFile.checkHeapForUpgrade(369136, 494 * mebibyte, 7);
+		Db4oDatabaseFile.checkHeapForUpgrade(369136, Long.MAX_VALUE, 7);
 		// Small databases need little memory.
-		WebOfTrust.checkHeapForUpgrade(0, 64 * mebibyte, 7);
-		WebOfTrust.checkHeapForUpgrade(10000, 128 * mebibyte, 7);
+		Db4oDatabaseFile.checkHeapForUpgrade(0, 64 * mebibyte, 7);
+		Db4oDatabaseFile.checkHeapForUpgrade(10000, 128 * mebibyte, 7);
 
 		try {
-			WebOfTrust.checkHeapForUpgrade(369136, 370 * mebibyte, 7);
+			Db4oDatabaseFile.checkHeapForUpgrade(369136, 370 * mebibyte, 7);
 			fail("Must refuse");
 		} catch(UnsupportedOperationException e) {
 			String message = e.getMessage();
@@ -215,15 +215,15 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		byte[] hash = sha256(database);
 		long lastModified = database.lastModified();
 
-		File first = WebOfTrust.backupDatabaseBeforeUpgrade(database, 7);
+		File first = Db4oDatabaseFile.backupDatabaseBeforeUpgrade(database, 7);
 		assertEquals(new File(directory, BACKUP_NAME), first);
-		File second = WebOfTrust.backupDatabaseBeforeUpgrade(database, 7);
+		File second = Db4oDatabaseFile.backupDatabaseBeforeUpgrade(database, 7);
 		assertEquals(new File(directory, BACKUP_NAME + "-2"), second);
-		File third = WebOfTrust.backupDatabaseBeforeUpgrade(database, 7);
+		File third = Db4oDatabaseFile.backupDatabaseBeforeUpgrade(database, 7);
 		assertEquals(new File(directory, BACKUP_NAME + "-3"), third);
-		File otherFormat = WebOfTrust.backupDatabaseBeforeUpgrade(database, 5);
+		File otherFormat = Db4oDatabaseFile.backupDatabaseBeforeUpgrade(database, 5);
 		assertEquals(new File(directory,
-			WebOfTrust.DATABASE_FILENAME + WebOfTrust.DATABASE_UPGRADE_BACKUP_SUFFIX + "5"),
+			WebOfTrust.DATABASE_FILENAME + Db4oDatabaseFile.DATABASE_UPGRADE_BACKUP_SUFFIX + "5"),
 			otherFormat);
 		for(File backup : asList(first, second, third, otherFormat))
 			assertArrayEquals(hash, sha256(backup));
@@ -232,23 +232,23 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		assertEquals(5, directory.list().length);
 
 		// All names taken: Refuse instead of overwriting.
-		for(int i = 4; i <= WebOfTrust.DATABASE_UPGRADE_BACKUP_MAX_COUNT; ++i)
+		for(int i = 4; i <= Db4oDatabaseFile.DATABASE_UPGRADE_BACKUP_MAX_COUNT; ++i)
 			assertTrue(new File(directory, BACKUP_NAME + "-" + i).createNewFile());
 		try {
-			WebOfTrust.backupDatabaseBeforeUpgrade(database, 7);
+			Db4oDatabaseFile.backupDatabaseBeforeUpgrade(database, 7);
 			fail("Must refuse if all backup names are taken");
 		} catch(IOException e) {
 			assertTrue(e.getMessage(), e.getMessage().contains(BACKUP_NAME));
 		}
 		assertArrayEquals(hash, sha256(first));
-		assertEquals(WebOfTrust.DATABASE_UPGRADE_BACKUP_MAX_COUNT + 2, directory.list().length);
+		assertEquals(Db4oDatabaseFile.DATABASE_UPGRADE_BACKUP_MAX_COUNT + 2, directory.list().length);
 
 		// A missing database cannot be copied.
 		try {
-			WebOfTrust.backupDatabaseBeforeUpgrade(new File(directory, "missing.db4o"), 7);
+			Db4oDatabaseFile.backupDatabaseBeforeUpgrade(new File(directory, "missing.db4o"), 7);
 			fail("Must refuse to back up a missing file");
 		} catch(IOException e) {}
-		assertEquals(WebOfTrust.DATABASE_UPGRADE_BACKUP_MAX_COUNT + 2, directory.list().length);
+		assertEquals(Db4oDatabaseFile.DATABASE_UPGRADE_BACKUP_MAX_COUNT + 2, directory.list().length);
 	}
 
 	/** The unit test constructor does not upgrade: It refuses old databases unchanged. */

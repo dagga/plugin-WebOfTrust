@@ -18,7 +18,7 @@ import java.util.Set;
 import plugins.WebOfTrust.Persistent;
 
 /**
- * The table which contains the objects of a direct subclass of {@link Persistent}, and of all subclasses of that class, e.g. all messages.
+ * The table which contains the objects of a direct subclass of {@link Persistent}, and of all subclasses of that class, e.g. all identities.
  * A row is one object. The column {@link #ID_COLUMN} is its ID, which is unique in the whole database, {@link #CLASS_COLUMN} is the name of
  * its class, and there is one {@link Column} for each field of the classes, which is null or 0 if the class of the row does not have it.
  *
@@ -122,15 +122,6 @@ final class Table {
 				return true;
 		}
 		return false;
-	}
-
-	/** @param name See {@link ClassMapping#mName}. */
-	ClassMapping getClassMapping(String name) {
-		for(ClassMapping mapping : mClasses) {
-			if(mapping.mName.equals(name))
-				return mapping;
-		}
-		throw new DatabaseException("The table " + mName + " contains an object of an unknown class: " + name);
 	}
 
 	/** @return The column of the field with the given name. Throws if there is none: A query for it is a bug. */
