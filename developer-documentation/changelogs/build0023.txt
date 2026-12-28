@@ -28,7 +28,11 @@ WHAT HAPPENS AT THE FIRST START
   21 000 identities and 367 000 trusts, with 512 MB of memory for Java.
 - "WebOfTrust.db4o" is not changed or deleted. It is your backup, and it
   is not used anymore. When you are sure that you do not want to go back
-  you may move it away.
+  you may move it away. It still contains the private keys of all
+  identities which you had then, also of those which you delete later.
+- Restart your node after the upgrade: build0022 stays in memory after it
+  was unloaded, see below. Clients which are still connected to it get
+  errors such as "zip file closed" until they are reloaded.
 - If copying fails, nothing is lost: WoT continues with db4o, and tries
   again at the next start. The reason is in the log file of the node.
 - If your database is still the one of build0021, it is first upgraded
@@ -60,6 +64,15 @@ CHANGELOG
   database.
 
 - The database file keeps the permissions of the old one.
+
+- After an own identity was deleted, the next start removes what is left
+  of it from the unused space of the file, like with db4o.
+
+- WoT can be removed from the memory after it was unloaded. Clients such
+  as HyphaGames only notice then that they must connect to the new
+  version. Previously the homepage of the web interface stayed registered
+  at the node, and requests which had finished also referred to WoT. It
+  can still take about 10 minutes if an identity was just inserted.
 
 - tools/wotutil works with the file "WebOfTrust.mv.db".
 
