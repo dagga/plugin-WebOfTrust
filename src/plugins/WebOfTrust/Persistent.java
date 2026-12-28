@@ -67,6 +67,9 @@ public abstract class Persistent implements Serializable {
 	 * to be a performance improvement in benchmarks - db4o seems bad at deduplicating the calls. */
 	private transient int mActivatedUpTo = 0;
 
+	/** See {@link #getDatabaseState()}. Volatile because the database reads it without locking. */
+	private transient volatile Object mDatabaseState;
+
 	
 	/**
 	 * The date when this persistent object was created. 
@@ -227,6 +230,18 @@ public abstract class Persistent implements Serializable {
 	public final void initializeTransient(final WebOfTrustInterface myWebOfTrust, final ExtObjectContainer db) {
 		mWebOfTrust = myWebOfTrust;
 		mDB = db;
+	}
+
+	/** @return What the database has to know about this object, for example its ID. Only to be
+	 *      used by the implementations of {@link plugins.WebOfTrust.database.Database}. */
+	public final Object getDatabaseState() {
+		return mDatabaseState;
+	}
+
+	/** Only to be used by the implementations of {@link plugins.WebOfTrust.database.Database}, see
+	 *  {@link #getDatabaseState()}. */
+	public final void setDatabaseState(final Object databaseState) {
+		mDatabaseState = databaseState;
 	}
 
 	/** @return See {@link #initializeTransient(WebOfTrustInterface)}. */
