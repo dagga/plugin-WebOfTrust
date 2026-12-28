@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import com.db4o.ObjectSet;
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.OwnIdentity;
@@ -116,7 +116,7 @@ public final class Compat {
 			idField.setAccessible(true);
 			List<String> result = new ArrayList<String>();
 			synchronized(wot) {
-				ExtObjectContainer db = wot.getDatabase();
+				Database db = wot.getDatabase();
 				Query q = db.query();
 				q.constrain(commandClass);
 				ObjectSet<?> commands = q.execute();

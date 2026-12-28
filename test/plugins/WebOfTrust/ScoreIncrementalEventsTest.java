@@ -23,7 +23,7 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Query;
 
 import plugins.WebOfTrust.SubscriptionManager.IdentityChangedNotification;
 import plugins.WebOfTrust.SubscriptionManager.Notification;
@@ -248,8 +248,7 @@ public final class ScoreIncrementalEventsTest extends AbstractJUnit4BaseTest {
 			Query q = mWoT.getDatabase().query();
 			q.constrain(Notification.class);
 			q.descend("mIndex").orderAscending();
-			return new ArrayList<Notification>(
-				new Persistent.InitializingObjectSet<Notification>(mWoT, q));
+			return new Persistent.InitializingObjectSet<Notification>(mWoT, q).toList();
 		}
 	}
 

@@ -1,0 +1,72 @@
+# Edition 1: T1 to T4 are unknown identities, K1 and K2 known ones: 17
+Identity T3: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T3: none -> 50 "new" of edition 1
+Score O>T3: none -> value 20, rank 2, capacity 16
+Trust H>K2: none -> 30 "known" of edition 1
+Score O>K2: none -> value 12, rank 2, capacity 16
+Identity T1: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T1: none -> 100 "" of edition 1
+Score O>T1: none -> value 40, rank 2, capacity 16
+Identity T2: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T2: none -> 0 "" of edition 1
+Score O>T2: none -> value 0, rank 2147483647, capacity 0
+Identity T4: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T4: none -> -20 "bad" of edition 1
+Score O>T4: none -> value -8, rank 2147483647, capacity 0
+Trust H>K1: none -> 100 "" of edition 1
+Score O>K1: none -> value 40, rank 2, capacity 16
+Identity H: Identity edition 0 NotFetched, no trust list -> Identity "Publisher" edition 1 Fetched, trust list
+
+# Edition 2: another order, T5 is new, K2 is distrusted now, T4 not anymore: 13
+Trust H>K1: 100 "" of edition 1 -> 100 "only the comment is new" of edition 2
+Identity T5: none -> Identity edition 0 NotFetched, no trust list
+Trust H>T5: none -> 7 "" of edition 2
+Score O>T5: none -> value 2, rank 2, capacity 16
+Trust H>T3: 50 "new" of edition 1 -> 50 "new" of edition 2
+Trust H>T1: 100 "" of edition 1 -> 60 "" of edition 2
+Score O>T1: value 40, rank 2, capacity 16 -> value 24, rank 2, capacity 16
+Trust H>K2: 30 "known" of edition 1 -> -30 "known" of edition 2
+Score O>K2: value 12, rank 2, capacity 16 -> value -12, rank 2147483647, capacity 0
+Trust H>T4: -20 "bad" of edition 1 -> 10 "better" of edition 2
+Score O>T4: value -8, rank 2147483647, capacity 0 -> value 4, rank 2, capacity 16
+Trust H>T2: 0 "" of edition 1 -> 0 "" of edition 2
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, trust list
+
+# Edition 3: T1 is removed: 9
+Trust H>K1: 100 "only the comment is new" of edition 2 -> 100 "only the comment is new" of edition 3
+Trust H>T5: 7 "" of edition 2 -> 7 "" of edition 3
+Trust H>T3: 50 "new" of edition 2 -> 50 "new" of edition 3
+Trust H>K2: -30 "known" of edition 2 -> -30 "known" of edition 3
+Trust H>T4: 10 "better" of edition 2 -> 10 "better" of edition 3
+Trust H>T2: 0 "" of edition 2 -> 0 "" of edition 3
+Trust H>T1: 60 "" of edition 2 -> none
+Score O>T1: value 24, rank 2, capacity 16 -> none
+Identity H: Identity "Publisher" edition 2 Fetched, trust list -> Identity "Publisher" edition 3 Fetched, trust list
+
+# Edition 4: no difference: 7
+Trust H>K1: 100 "only the comment is new" of edition 3 -> 100 "only the comment is new" of edition 4
+Trust H>T5: 7 "" of edition 3 -> 7 "" of edition 4
+Trust H>T3: 50 "new" of edition 3 -> 50 "new" of edition 4
+Trust H>K2: -30 "known" of edition 3 -> -30 "known" of edition 4
+Trust H>T4: 10 "better" of edition 3 -> 10 "better" of edition 4
+Trust H>T2: 0 "" of edition 3 -> 0 "" of edition 4
+Identity H: Identity "Publisher" edition 3 Fetched, trust list -> Identity "Publisher" edition 4 Fetched, trust list
+
+# Edition 3 again: obsolete: 0
+
+# Edition 5: invalid trust value, not imported: 0
+
+# Edition 6: X and Y are new, K1 is changed: 12
+Trust H>X: none -> 5 "" of edition 6
+Score O>X: none -> value 2, rank 2, capacity 16
+Trust H>K1: 100 "only the comment is new" of edition 4 -> 80 "" of edition 6
+Score O>K1: value 40, rank 2, capacity 16 -> value 32, rank 2, capacity 16
+Trust H>T5: 7 "" of edition 4 -> 7 "" of edition 6
+Trust H>T3: 50 "new" of edition 4 -> 50 "new" of edition 6
+Trust H>K2: -30 "known" of edition 4 -> -30 "known" of edition 6
+Trust H>T4: 10 "better" of edition 4 -> 10 "better" of edition 6
+Trust H>T2: 0 "" of edition 4 -> 0 "" of edition 6
+Trust H>Y: none -> -5 "" of edition 6
+Score O>Y: none -> value -2, rank 2147483647, capacity 0
+Identity H: Identity "Publisher" edition 5 ParsingFailed, trust list -> Identity "Publisher" edition 6 Fetched, trust list
+

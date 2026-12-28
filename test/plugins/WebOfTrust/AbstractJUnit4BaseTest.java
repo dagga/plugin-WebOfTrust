@@ -25,7 +25,7 @@ import org.junit.Rule;
 import org.junit.rules.TemporaryFolder;
 import org.junit.rules.TestName;
 
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
 
 import plugins.WebOfTrust.Trust.TrustID;
 import plugins.WebOfTrust.exceptions.DuplicateTrustException;
@@ -485,21 +485,21 @@ public abstract class AbstractJUnit4BaseTest {
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Identity> getAllIdentities() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllIdentities());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllIdentities().toList());
     }
 
     /**
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Trust> getAllTrusts() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllTrusts());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllTrusts().toList());
     }
 
     /**
      * NOTICE: {@link #listToSetWithDuplicateCheck(List, boolean)} provides important
      * information about using the returned HashSet. */
     protected HashSet<Score> getAllScores() {
-        return listToSetWithDuplicateCheck(getWebOfTrust().getAllScores());
+        return listToSetWithDuplicateCheck(getWebOfTrust().getAllScores().toList());
     }
 
     /** Calls {@link #listToSetWithDuplicateCheck(List, boolean)} with returnClones = false */
@@ -589,7 +589,7 @@ public abstract class AbstractJUnit4BaseTest {
 		System.runFinalization();
 		WebOfTrust wot = getWebOfTrust();
 		if(wot != null) {
-			ExtObjectContainer db = wot.getDatabase();
+			Database db = wot.getDatabase();
 			Persistent.checkedRollback(db, this, null);
 			db.purge();
 		}

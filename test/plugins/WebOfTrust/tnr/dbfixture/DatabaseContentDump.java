@@ -19,13 +19,15 @@ import java.util.TimeZone;
 
 import com.db4o.Db4o;
 import com.db4o.ObjectContainer;
-import com.db4o.ObjectSet;
 import com.db4o.ext.ExtObjectContainer;
 import com.db4o.ext.StoredClass;
-import com.db4o.query.Query;
 
 import plugins.WebOfTrust.Configuration;
+import plugins.WebOfTrust.Db4oDatabase;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.ObjectSet;
+import plugins.WebOfTrust.database.Query;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.introduction.OwnIntroductionPuzzle;
 import plugins.WebOfTrust.tnr.CanonicalDump;
@@ -54,7 +56,6 @@ public final class DatabaseContentDump {
 		synchronized(wot.getIntroductionPuzzleStore()) {
 			Query q = wot.getDatabase().query();
 			q.constrain(IntroductionPuzzle.class);
-			@SuppressWarnings("unchecked")
 			ObjectSet<IntroductionPuzzle> puzzles = q.execute();
 			for(IntroductionPuzzle p : puzzles) {
 				p.initializeTransient(wot);
@@ -142,8 +143,8 @@ public final class DatabaseContentDump {
 
 	/** @return The number of stored instances of the class with the given name, 0 if the database
 	 *      does not know the class. Works without loading the class. */
-	public static int countStoredInstances(ExtObjectContainer db, String className) {
-		StoredClass c = db.storedClass(className);
+	public static int countStoredInstances(Database db, String className) {
+		StoredClass c = ((Db4oDatabase)db).getContainer().storedClass(className);
 		return c == null ? 0 : c.getIDs().length;
 	}
 

@@ -213,6 +213,7 @@ def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
 //   -Ptest.class=SomeTest      Only run test classes matching the given simple name pattern.
 //   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
 //   -Ptest.javaVersion=N       Run the tests on JDK N instead of the JDK which runs Gradle.
+//   -PtestDatabase=db4o|h2     Run the tests with this database, default: db4o.
 //   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
 //   -Ptest.seed=N              Seed of the random number generators, to reproduce a failed run.
 //   -Pgolden.update            Create / update the golden files of the non-regression tests in
@@ -276,6 +277,9 @@ tasks.named('test', Test) {
 	// Reproduce a randomized test run, see test/plugins/WebOfTrust/RandomSeeds.java
 	if (project.hasProperty('test.seed'))
 		systemProperty 'wot.test.seed', project.property('test.seed')
+	// Read by WebOfTrust.openDatabase()
+	if (project.hasProperty('testDatabase'))
+		systemProperty 'WOT_test_database', project.property('testDatabase')
 	jvmArgumentProviders.add({ ["-DWOT_test_jar=${testJarFile.get().asFile}".toString()] } as CommandLineArgumentProvider)
 	def wd = layout.buildDirectory.dir('tmp/testsWorkingDir').get().asFile
 	workingDir = wd

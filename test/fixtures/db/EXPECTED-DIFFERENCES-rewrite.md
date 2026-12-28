@@ -13,7 +13,7 @@ without changing them.
 - `WebOfTrust.DATABASE_FORMAT_VERSION` is 8.
 - The unit test constructor `WebOfTrust(String databaseFilename)` does not upgrade: it refuses
   a database of an older format before changing anything (`openDatabase(file, false)`).
-  `upgradeDB()` needs `mPuzzleStore`, `mFetcher` and `mSubscriptionManager`, which only
+  `Db4oDatabaseUpgrade` needs `mPuzzleStore`, `mFetcher` and `mSubscriptionManager`, which only
   `runPlugin()` creates in the right order. Changing the unit test constructor to upgrade
   ("variant B") was not done, it would be a production change made only for the tests.
 - So the test loads WoT into a node as a real plugin, with a copy of the fixture as its
@@ -21,7 +21,7 @@ without changing them.
   one node, copies the fixture to `node.getUserDir()/WebOfTrust/WebOfTrust.db4o` and then loads
   the plugin with `startPluginFile()`. This tests exactly what users will run.
 - `runPlugin()` does more than the unit test constructor, the test allows for it:
-  - `openDatabase()` copies the database to `WebOfTrust.db4o.backup-format7` before the
+  - `Db4oDatabaseFile` copies the database to `WebOfTrust.db4o.backup-format7` before the
     upgrade. `DatabaseFormat7SafetyTest` checks the backup (byte-identical to the fixture, never
     overwritten, refusal without any change if it cannot be written).
   - `createSeedIdentities()` adds the seed identities, and the OwnIdentity G created by
@@ -91,7 +91,7 @@ Also see the "Expected" notes of the T5 / T6 lifecycle and hint golden files for
   OwnIdentitys and their direct trustees at every `start()`, everything else converges as the
   trusters re-insert (at most about 3 days per hop). Re-downloading all identities ("option B")
   would cause an O(n²) burst during the adoption, and needs synthetic hints.
-- **No notification of the IdentityDownloaders.** `upgradeDB()` runs before
+- **No notification of the IdentityDownloaders.** `Db4oDatabaseUpgrade` runs before
   `IdentityDownloaderController.start()`. `IdentityDownloaderFast.start()` recreates its commands
   from the database, IdentityDownloaderSlow has no hints after the upgrade and its
   `getShouldFetchState()` falls back to `shouldFetchIdentity()`. The test asserts that the first

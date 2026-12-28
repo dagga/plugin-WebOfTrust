@@ -18,7 +18,7 @@ import java.util.HashSet;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Query;
 
 import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Identity;

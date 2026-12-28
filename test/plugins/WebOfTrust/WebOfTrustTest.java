@@ -46,7 +46,7 @@ public class WebOfTrustTest extends AbstractJUnit4BaseTest {
 		//     echo $((++i)) ;
 		// done
 		// Bugtracker entry: https://bugs.freenetproject.org/view.php?id=6819
-		ArrayList<Score> scores = new ArrayList<Score>(mWebOfTrust.getAllScores());
+		ArrayList<Score> scores = new ArrayList<Score>(mWebOfTrust.getAllScores().toList());
 		
 		// We now produce duplicates.
 		// We do so by copying an Identity and *all* its related Trusts and Scores. We don't just

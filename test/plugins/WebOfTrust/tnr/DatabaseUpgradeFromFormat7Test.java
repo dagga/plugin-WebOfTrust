@@ -22,17 +22,18 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.db4o.ext.ExtObjectContainer;
 import com.db4o.ext.StoredClass;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.AbstractDatabaseFileNodeTest;
+import plugins.WebOfTrust.Db4oDatabase;
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.OwnIdentity;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
+import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.tnr.dbfixture.DatabaseContentDump;
@@ -180,15 +181,15 @@ public final class DatabaseUpgradeFromFormat7Test extends AbstractDatabaseFileNo
 		List<String> errors = new ArrayList<String>();
 		for(String e : mErrors.takeMessages()) {
 			if(e.contains(WRONG_FETCHER_STATE_ERROR) || e.startsWith("WebOfTrust: ")
-					|| e.startsWith("IdentityDownloader"))
+					|| e.startsWith("Db4oDatabase") || e.startsWith("IdentityDownloader"))
 				errors.add(e);
 		}
 		assertEquals(Collections.<String>emptyList(), errors);
 	}
 
-	private static int countFetcherCommands(ExtObjectContainer db) {
+	private static int countFetcherCommands(Database db) {
 		int count = 0;
-		for(StoredClass c : db.storedClasses()) {
+		for(StoredClass c : ((Db4oDatabase)db).getContainer().storedClasses()) {
 			if(c.getName().startsWith(FETCHER_COMMAND_CLASS_PREFIX))
 				count += c.getIDs().length;
 		}

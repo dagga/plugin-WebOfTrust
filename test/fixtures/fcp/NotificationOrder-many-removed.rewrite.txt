@@ -1,0 +1,67 @@
+# H keeps 2 of 32 trusts and distrusts N: 65
+Trust H>K2: 50 "" of edition 1 -> 50 "" of edition 2
+Trust H>N: 50 "" of edition 1 -> -1 "" of edition 2
+Score O>N: value 20, rank 2, capacity 16 -> value 0, rank 2147483647, capacity 0
+Trust H>K1: 50 "" of edition 1 -> 50 "" of edition 2
+Trust H>T1: 50 "" of edition 1 -> none
+Score O>T1: value 20, rank 2, capacity 16 -> none
+Trust H>T2: 50 "" of edition 1 -> none
+Score O>T2: value 20, rank 2, capacity 16 -> none
+Trust H>T3: 50 "" of edition 1 -> none
+Score O>T3: value 20, rank 2, capacity 16 -> none
+Trust H>T4: 50 "" of edition 1 -> none
+Score O>T4: value 20, rank 2, capacity 16 -> none
+Trust H>T5: 50 "" of edition 1 -> none
+Score O>T5: value 20, rank 2, capacity 16 -> none
+Trust H>T6: 50 "" of edition 1 -> none
+Score O>T6: value 20, rank 2, capacity 16 -> none
+Trust H>T7: 50 "" of edition 1 -> none
+Score O>T7: value 20, rank 2, capacity 16 -> none
+Trust H>T8: 50 "" of edition 1 -> none
+Score O>T8: value 20, rank 2, capacity 16 -> none
+Trust H>T9: 50 "" of edition 1 -> none
+Score O>T9: value 20, rank 2, capacity 16 -> none
+Trust H>T10: 50 "" of edition 1 -> none
+Score O>T10: value 20, rank 2, capacity 16 -> none
+Trust H>T11: 50 "" of edition 1 -> none
+Score O>T11: value 20, rank 2, capacity 16 -> none
+Trust H>T12: 50 "" of edition 1 -> none
+Score O>T12: value 20, rank 2, capacity 16 -> none
+Trust H>T13: 50 "" of edition 1 -> none
+Score O>T13: value 20, rank 2, capacity 16 -> none
+Trust H>T14: 50 "" of edition 1 -> none
+Score O>T14: value 20, rank 2, capacity 16 -> none
+Trust H>T15: 50 "" of edition 1 -> none
+Score O>T15: value 20, rank 2, capacity 16 -> none
+Trust H>T16: 50 "" of edition 1 -> none
+Score O>T16: value 20, rank 2, capacity 16 -> none
+Trust H>T17: 50 "" of edition 1 -> none
+Score O>T17: value 20, rank 2, capacity 16 -> none
+Trust H>T18: 50 "" of edition 1 -> none
+Score O>T18: value 20, rank 2, capacity 16 -> none
+Trust H>T19: 50 "" of edition 1 -> none
+Score O>T19: value 20, rank 2, capacity 16 -> none
+Trust H>T20: 50 "" of edition 1 -> none
+Score O>T20: value 20, rank 2, capacity 16 -> none
+Trust H>T21: 50 "" of edition 1 -> none
+Score O>T21: value 20, rank 2, capacity 16 -> none
+Trust H>T22: 50 "" of edition 1 -> none
+Score O>T22: value 20, rank 2, capacity 16 -> none
+Trust H>T23: 50 "" of edition 1 -> none
+Score O>T23: value 20, rank 2, capacity 16 -> none
+Trust H>T24: 50 "" of edition 1 -> none
+Score O>T24: value 20, rank 2, capacity 16 -> none
+Trust H>T25: 50 "" of edition 1 -> none
+Score O>T25: value 20, rank 2, capacity 16 -> none
+Trust H>T26: 50 "" of edition 1 -> none
+Score O>T26: value 20, rank 2, capacity 16 -> none
+Trust H>T27: 50 "" of edition 1 -> none
+Score O>T27: value 20, rank 2, capacity 16 -> none
+Trust H>T28: 50 "" of edition 1 -> none
+Score O>T28: value 20, rank 2, capacity 16 -> none
+Trust H>T29: 50 "" of edition 1 -> none
+Score O>T29: value 20, rank 2, capacity 16 -> none
+Trust H>T30: 50 "" of edition 1 -> none
+Score O>T30: value 20, rank 2, capacity 16 -> none
+Identity H: Identity "Publisher" edition 1 Fetched, trust list -> Identity "Publisher" edition 2 Fetched, trust list
+

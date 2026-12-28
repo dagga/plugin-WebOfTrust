@@ -1,0 +1,7 @@
+# The rank of S changes from 2 to 1: 5
+Trust O>S: none -> 100 "" of edition 0
+Score O>S: value 40, rank 2, capacity 16 -> value 100, rank 1, capacity 40
+Score O>Y: value 22, rank 3, capacity 6 -> value 46, rank 2, capacity 16
+Score O>X: value 16, rank 3, capacity 6 -> value 40, rank 2, capacity 16
+Score O>Y: value 46, rank 2, capacity 16 -> value 56, rank 2, capacity 16
+

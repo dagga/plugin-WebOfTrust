@@ -7,7 +7,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
-import com.db4o.ext.ExtObjectContainer;
+import plugins.WebOfTrust.database.Database;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Persistent;
@@ -99,7 +99,7 @@ public final class TrustAccess {
 		synchronized(wot) {
 		synchronized(getIdentityFetcher(wot)) {
 		synchronized(wot.getSubscriptionManager()) {
-		ExtObjectContainer db = wot.getDatabase();
+		Database db = wot.getDatabase();
 		synchronized(Persistent.transactionLock(db)) {
 			invoke(wot, "beginTrustListImport", new Class<?>[0]);
 			try {
