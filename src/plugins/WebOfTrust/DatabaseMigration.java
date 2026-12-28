@@ -397,6 +397,10 @@ final class DatabaseMigration {
 				+ mObjectCount + " objects...");
 		}
 
+		@Override public void refresh(Object object) {
+			mSource.refresh(object);
+		}
+
 		@Override public Query query() {
 			return mSource.query();
 		}
@@ -443,6 +447,10 @@ final class DatabaseMigration {
 
 		@Override public boolean isClosed() {
 			return mSource.isClosed();
+		}
+
+		@Override public boolean isDatabaseFailure(Throwable error) {
+			return mSource.isDatabaseFailure(error);
 		}
 
 		@Override public void addListener(DatabaseListener listener) {
