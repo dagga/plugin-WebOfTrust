@@ -446,6 +446,23 @@ public final class OwnIdentity extends Identity implements Cloneable, Serializab
 	}
 
 	/**
+	 * Same as {@link #onInserted(long)}, for the case that this OwnIdentity was changed after the
+	 * inserted edition was exported at the given Date: The edition does not contain the change, so
+	 * {@link #needsInsert()} will stay true, and {@link #getLastChangeDate()} is kept. */
+	final void onInsertedBeforeLastChange(long edition, Date exportDate) {
+		Date lastChangeDate = getLastChangeDate();
+		
+		onInserted(edition);
+		
+		// The exportDate could be equal to the lastChangeDate as it is only precise to the
+		// millisecond.
+		mLastInsertDate = new Date(Math.min(exportDate.getTime(), lastChangeDate.getTime() - 1));
+		forceSetLastChangeDate(lastChangeDate);
+		
+		assert(needsInsert());
+	}
+
+	/**
 	 * Checks whether two OwnIdentity objects are equal.
 	 * This checks <b>all</b> properties of the identities <b>excluding</b> the {@link Date} properties.
      * <br><br>

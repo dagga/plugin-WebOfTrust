@@ -24,6 +24,7 @@ import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.tnr.ErrorLogRecorder;
 import plugins.WebOfTrust.tnr.IdentityXml;
 import plugins.WebOfTrust.tnr.Keys;
+import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.keys.FreenetURI;
 
 /**
@@ -70,6 +71,9 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 		for(String e : mErrors.takeMessages()) {
 			// Mantis 6475 / GitHub issue #11, a bug of the Score computation.
 			if(e.contains("markForRefetch() should not be used upon OwnIdentity"))
+				continue;
+			// insert() cannot pass the exported XML to fred as the IdentityInserter is terminated.
+			if(e.equals("IdentityInserter: Error during insert of identity 'O'"))
 				continue;
 			for(String c : new String[] { "WebOfTrust: ", "OwnIdentity: ", "Identity: ",
 					"IdentityInserter: ", "XMLTransformer: ", "IdentityDownloader" }) {
@@ -223,5 +227,159 @@ public final class IdentityInserterTest extends AbstractSingleNodeTest {
 
 		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
 		assertEquals(new ArrayList<String>(), errors());
+	}
+
+	private static void waitUntilCurrentTimeUTCIsAfter(Date date) throws InterruptedException {
+		while(!CurrentTimeUTC.get().after(date))
+			Thread.sleep(1);
+	}
+
+	/** Prepares an own identity which has published edition 0, trusts B with 10, and whose edition
+	 *  1 is now being inserted. */
+	private OwnIdentity startInsertOfEdition1() throws Exception {
+		OwnIdentity o = createOwnIdentity();
+		inserted(o, 0);
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastInsertDate());
+		Identity b = mWebOfTrust.addIdentity(Keys.REQUEST_B);
+		mWebOfTrust.setTrust(o.getID(), b.getID(), (byte)10, "Before the insert");
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastChangeDate());
+		synchronized(mWebOfTrust) {
+			assertEquals(1, get(o).getNextEditionToInsert());
+			mInserter.insert(get(o));
+		}
+		waitUntilCurrentTimeUTCIsAfter(CurrentTimeUTC.get());
+		return o;
+	}
+
+	/** The edition 1 as it was exported by {@link #startInsertOfEdition1()}. */
+	private void downloadEdition1(OwnIdentity o) throws Exception {
+		new IdentityXml("O", true).trust(Keys.REQUEST_B, 0, 10, "Before the insert")
+			.importAs(mWebOfTrust, Keys.REQUEST_O, 1);
+		synchronized(mWebOfTrust) {
+			assertEquals(1, get(o).getLastFetchedEdition());
+		}
+	}
+
+	private void changeTrust(OwnIdentity o) throws Exception {
+		mWebOfTrust.setTrust(o.getID(), mWebOfTrust.getIdentityByURI(Keys.REQUEST_B).getID(),
+			(byte)20, "During the insert");
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastChangeDate());
+	}
+
+	/** Checks that the change of {@link #changeTrust(OwnIdentity)} is there and will be inserted
+	 *  as edition 2, with the usual delay, and only once. */
+	private void assertChangeIsKeptAndInserted(OwnIdentity o) throws Exception {
+		synchronized(mWebOfTrust) {
+			Trust t = mWebOfTrust.getTrust(get(o), mWebOfTrust.getIdentityByURI(Keys.REQUEST_B));
+			assertEquals(20, t.getValue());
+			assertEquals("During the insert", t.getComment());
+			assertTrue(get(o).needsInsert());
+			assertFalse(IdentityInserter.isInsertDelayExpired(get(o)));
+			assertEquals(1, get(o).getLastFetchedEdition());
+			assertEquals(2, get(o).getNextEditionToInsert());
+			assertTrue(get(o).getLastInsertDate().before(get(o).getLastChangeDate()));
+			mInserter.insert(get(o));
+		}
+		waitUntilCurrentTimeUTCIsAfter(CurrentTimeUTC.get());
+		inserted(o, 2);
+		assertUnchanged(o, 2);
+	}
+
+	private void assertUnchanged(OwnIdentity o, long edition) throws Exception {
+		synchronized(mWebOfTrust) {
+			assertFalse(get(o).needsInsert());
+			assertEquals(edition, get(o).getLastFetchedEdition());
+			assertEquals(get(o).getLastInsertDate(), get(o).getLastChangeDate());
+			assertEquals(get(o).getLastInsertDate(), get(o).getLastFetchedDate());
+		}
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
+		assertTrue(mWebOfTrust.verifyAndCorrectStoredScores());
+		assertEquals(new ArrayList<String>(), errors());
+	}
+
+	/** GitHub issue #43: The inserted edition doesn't contain a change which was made after it was
+	 *  exported, so another edition must be inserted. */
+	@Test public void testChangeDuringInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		changeTrust(o);
+		inserted(o, 1);
+		assertChangeIsKeptAndInserted(o);
+	}
+
+	@Test public void testNoChangeDuringInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		inserted(o, 1);
+		assertUnchanged(o, 1);
+	}
+
+	/** The IdentityDownloaderFast may download our edition before fred reports the success of the
+	 *  insert. This must not undo the change. */
+	@Test public void testChangeDuringInsert_DownloadedBeforeInsertFinished() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		changeTrust(o);
+		downloadEdition1(o);
+		inserted(o, 1);
+		assertChangeIsKeptAndInserted(o);
+	}
+
+	/** Same, but the change is made after the download. */
+	@Test public void testChangeAfterDownloadDuringInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		downloadEdition1(o);
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastChangeDate());
+		changeTrust(o);
+		inserted(o, 1);
+		assertChangeIsKeptAndInserted(o);
+	}
+
+	@Test public void testNoChangeDuringInsert_DownloadedBeforeInsertFinished() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		downloadEdition1(o);
+		inserted(o, 1);
+		assertUnchanged(o, 1);
+	}
+
+	/** The insert was aborted, but the edition has reached the network nevertheless. The same
+	 *  edition was exported again with the change. */
+	@Test public void testChangeDuringAbortedInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		changeTrust(o);
+		synchronized(mWebOfTrust) {
+			mInserter.insert(get(o));
+		}
+		downloadEdition1(o);
+		assertChangeIsKeptAndInserted(o);
+	}
+
+	/** Restoring an own identity must import the edition from the network even if we were
+	 *  inserting that edition before the identity was deleted. */
+	@Test public void testRestoreAfterChangeDuringInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		changeTrust(o);
+		mWebOfTrust.deleteOwnIdentity(o.getID());
+		mWebOfTrust.restoreOwnIdentity(new FreenetURI(IdentityXml.uriWithEdition(
+			Keys.INSERT_O, 1)));
+		downloadEdition1(o);
+		synchronized(mWebOfTrust) {
+			assertFalse(get(o).isRestoreInProgress());
+			assertEquals(10, mWebOfTrust.getTrust(get(o),
+				mWebOfTrust.getIdentityByURI(Keys.REQUEST_B)).getValue());
+		}
+		assertTrue(mWebOfTrust.verifyDatabaseIntegrity());
+		assertTrue(mWebOfTrust.verifyAndCorrectStoredScores());
+	}
+
+	/** Removing a trust value must be published like changing it. */
+	@Test public void testRemoveTrustNeedsInsert() throws Exception {
+		OwnIdentity o = startInsertOfEdition1();
+		inserted(o, 1);
+		waitUntilCurrentTimeUTCIsAfter(get(o).getLastInsertDate());
+		mWebOfTrust.removeTrust(o.getID(),
+			mWebOfTrust.getIdentityByURI(Keys.REQUEST_B).getID());
+		synchronized(mWebOfTrust) {
+			assertTrue(get(o).needsInsert());
+			assertFalse(IdentityInserter.isInsertDelayExpired(get(o)));
+			assertEquals(2, get(o).getNextEditionToInsert());
+		}
 	}
 }

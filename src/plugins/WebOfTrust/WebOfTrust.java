@@ -53,6 +53,7 @@ import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.ChangeSet;
 import plugins.WebOfTrust.ui.fcp.FCPInterface;
 import plugins.WebOfTrust.ui.web.WebInterface;
 import plugins.WebOfTrust.util.IdentifierHashSet;
+import plugins.WebOfTrust.util.RunningInserts;
 import plugins.WebOfTrust.util.StopWatch;
 
 
@@ -146,6 +147,9 @@ public final class WebOfTrust extends WebOfTrustQueries
 	 * Periodically wakes up and inserts any OwnIdentity which needs to be inserted.
 	 */
 	private IdentityInserter mInserter;
+	
+	/** The editions of the OwnIdentitys which the {@link #mInserter} is currently inserting. */
+	private final RunningInserts mRunningInserts = new RunningInserts();
 	
 	/**
 	 * Fetches remote {@link Identity}s when it is told to do so by the plugin.
@@ -2196,6 +2200,10 @@ public final class WebOfTrust extends WebOfTrustQueries
 		try {
 			try {
 				removeTrustWithoutCommit(getTrust(truster, trustee));
+				// Otherwise the IdentityInserter would not insert the change before the
+				// OwnIdentity is due for the regular insert without changes.
+				truster.updated();
+				truster.storeWithoutCommit();
 			} catch (NotTrustedException e) {
 				Logger.error(this, "Cannot remove trust - there is none - from " + truster.getNickname() + " to " + trustee.getNickname());
 			} 
@@ -4415,6 +4423,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 				assert(computeAllScoresWithoutCommit());
 
 				Persistent.checkedCommit(mDB, this);
+				mRunningInserts.forget(id);
 			}
 			catch(RuntimeException e) {
 				Persistent.checkedRollbackAndThrow(mDB, this, e);
@@ -4956,6 +4965,11 @@ public final class WebOfTrust extends WebOfTrustQueries
     public IdentityInserter getIdentityInserter() {
         return mInserter;
     }
+
+	/** You must synchronize on this WebOfTrust while using the returned object. */
+	RunningInserts getRunningInserts() {
+		return mRunningInserts;
+	}
 
 	public XMLTransformer getXMLTransformer() {
 		return mXMLTransformer;

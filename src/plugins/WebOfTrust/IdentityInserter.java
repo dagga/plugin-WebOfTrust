@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
@@ -17,6 +18,7 @@ import plugins.WebOfTrust.exceptions.UnknownIdentityException;
 import plugins.WebOfTrust.network.input.IdentityDownloader;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
 import plugins.WebOfTrust.util.Daemon;
+import plugins.WebOfTrust.util.RunningInserts;
 import plugins.WebOfTrust.util.TransferThread;
 import plugins.WebOfTrust.database.Database;
 
@@ -210,9 +212,11 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 	 * 
 	 * You have to synchronize on the WebOfTrust when calling this function.
 	 * 
+	 * Package-private for unit tests.
+	 * 
 	 * @throws IOException 
 	 */
-	private void insert(OwnIdentity identity) throws IOException {
+	void insert(OwnIdentity identity) throws IOException {
 		RandomAccessBucket tempB = null;
 		OutputStream os = null;
 
@@ -226,6 +230,9 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 			long edition = identity.getNextEditionToInsert();
 			InsertBlock ib = new InsertBlock(tempB, null, identity.getInsertURI().setSuggestedEdition(edition));
 			InsertContext ictx = mClient.getInsertContext(true);
+			
+			mWoT.getRunningInserts().onExported(
+				identity.getID(), edition, identity.getLastChangeDate());
 			
 			ClientPutter pu = mClient.insert(
 			    ib, null, false, ictx, mCallback, RequestStarter.IMMEDIATE_SPLITFILE_PRIORITY_CLASS);
@@ -285,7 +292,15 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 			OwnIdentity identity = mWoT.getOwnIdentityByURI(uri);
 			final OwnIdentity oldIdentity = identity.clone();
 			try {
-				identity.onInserted(uri.getEdition());
+				RunningInserts inserts = mWoT.getRunningInserts();
+				// The inserted edition doesn't contain changes which were made after its export,
+				// so they must cause another insert.
+				Date exportDate = inserts.getExportDateIfChangedSince(
+					identity.getID(), uri.getEdition(), identity.getLastChangeDate());
+				if(exportDate != null && !identity.isRestoreInProgress())
+					identity.onInsertedBeforeLastChange(uri.getEdition(), exportDate);
+				else
+					identity.onInserted(uri.getEdition());
 				mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
 				// onInserted() has marked the edition as fetched, like the XMLTransformer does when
 				// it imports an edition, so the IdentityDownloaders must be told the same as for
@@ -301,6 +316,7 @@ public final class IdentityInserter extends TransferThread implements Daemon {
 				if(identity.getCurrentEditionFetchState() != FetchState.NotFetched)
 					downloaders.onNewEditionImported(identity);
 				identity.storeAndCommit();
+				inserts.forget(identity.getID());
 			} catch(RuntimeException e) {
 				Persistent.checkedRollbackAndThrow(mDB, this, e);
 			}
