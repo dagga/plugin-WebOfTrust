@@ -7,7 +7,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -23,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.h2.Driver;
 import org.h2.engine.Constants;
 import org.h2.mvstore.MVStoreTool;
+import org.h2.store.fs.FilePath;
 
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.database.Database;
@@ -89,6 +89,18 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	 */
 	private static final int IDS_PER_SEQUENCE_VALUE = 1000 * 1000;
 
+	/** The time which a commit may need in addition to keep the file small. Usually it needs far less. */
+	private static final int MAX_COMPACTION_MS = 500;
+
+	/** With this, the file is not much larger than its content while it is closed. This usually takes one or two seconds. */
+	private static final int MIN_USED_PERCENT_WHEN_CLOSED = 80;
+
+	/** If the node was killed the file may be large, but opening it should not take longer than necessary. */
+	private static final int MIN_USED_PERCENT_WHEN_OPENED = 40;
+
+	/** {@link #copyFrom(Database)} commits, so the file does not become many times larger than its content. */
+	private static final int OBJECTS_PER_COMMIT_OF_COPY = 10 * 1000;
+
 	private final File mFile;
 
 	private final SnapshotPool mSnapshots;
@@ -143,7 +155,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		} finally {
 			connection.close(); // Also closes the database because there is no other connection
 		}
-		Files.move(temporaryFile.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+		FilePath.get(SafeFilePath.PREFIX + temporaryFile).moveTo(FilePath.get(SafeFilePath.PREFIX + file.getAbsolutePath()), true);
 	}
 
 	private static String getPathWithoutExtension(File file) {
@@ -182,6 +194,10 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			for(Table table : mSchema.mTables)
 				createTable(table);
 			mConnection.commit();
+			if(mConnection.getFileCompactor().getUsedPercent() < MIN_USED_PERCENT_WHEN_OPENED) {
+				closeConnection(MIN_USED_PERCENT_WHEN_OPENED);
+				connect();
+			}
 		} catch(SQLException e) {
 			mConnection.close();
 			throw e;
@@ -359,7 +375,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	/** Does not throw, because the transaction was already committed. */
 	private void compactFile() {
 		try {
-			mConnection.getFileCompactor().compactAfterCommit();
+			mConnection.getFileCompactor().compact(MAX_COMPACTION_MS);
 		} catch(SQLException | RuntimeException e) {
 			Logger.error(this, "Compacting the database failed, opening it again", e);
 			rollback();
@@ -417,20 +433,22 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		mObjects.clear();
 		mSnapshots.close();
 		try {
-			closeConnection();
+			closeConnection(MIN_USED_PERCENT_WHEN_CLOSED);
 		} catch(SQLException e) {
 			throw new DatabaseException(e);
 		}
 	}
 
 	/**
-	 * Also closes the database because there is no other connection. If most of the file is unused, copies the content to a new file, which then
-	 * replaces it: If the node is killed meanwhile, the complete old file is still there.
+	 * Also closes the database because there is no other connection. Everything which is not committed is lost.
+	 *
+	 * If less of the file is used, this copies the content to a new file, which then replaces it: If the node is killed meanwhile, the complete
+	 * old file is still there. Also see {@link SafeFilePath#moveTo(FilePath, boolean)}.
 	 */
-	private void closeConnection() throws SQLException {
+	private void closeConnection(int minUsedPercent) throws SQLException {
 		try {
 			mConnection.rollback(); // SHUTDOWN COMPACT would commit
-			if(mConnection.getFileCompactor().isMostlyUnused()) {
+			if(mConnection.getFileCompactor().getUsedPercent() < minUsedPercent) {
 				// H2 reads the pages in the order of the tables, which are spread over the whole file. This is slow on a hard disk, unless the
 				// operating system has the file in memory.
 				Files.copy(mFile.toPath(), OutputStream.nullOutputStream());
@@ -444,7 +462,8 @@ public final class H2Database extends H2Session implements SnapshotSource {
 
 	/**
 	 * Copies all objects of another database into this one, which must be empty. The objects keep their IDs. Then opens the file again and
-	 * compares its content with the other database.
+	 * compares its content with the other database. If this is interrupted, for example because the node is killed, the file contains only some
+	 * of the objects.
 	 *
 	 * @return The number of objects.
 	 * @throws RuntimeException If the content of the databases is different, or if the copy failed for another reason. This database must not
@@ -458,17 +477,22 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		mCopySource = source;
 		try {
 			long lastID = 0;
+			int insertedObjects = 0;
 			for(Persistent object : objects) {
 				final ClassMapping mapping = mSchema.getMapping(object.getClass());
 				executeUpdate(mapping.mInsertSQL, getRowForCopy(source, mapping, object));
 				lastID = Math.max(lastID, source.getID(object));
+				if(++insertedObjects % OBJECTS_PER_COMMIT_OF_COPY == 0) {
+					mConnection.commit();
+					mConnection.getFileCompactor().compact(Long.MAX_VALUE);
+				}
 			}
 
 			mConnection.execute("ALTER SEQUENCE \"" + ID_SEQUENCE + "\" RESTART WITH " + (lastID + 1));
 			mConnection.commit(); // Not done by ALTER SEQUENCE, unlike by most statements which change the schema
 			mConnection.execute(FORCE_TO_DISK);
 
-			closeConnection();
+			closeConnection(MIN_USED_PERCENT_WHEN_CLOSED);
 			connect();
 			long copiedObjects = 0;
 			for(Table table : mSchema.mTables)

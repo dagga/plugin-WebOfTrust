@@ -36,6 +36,8 @@ import plugins.WebOfTrust.database.Query;
  */
 public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 
+	private static final String RECORDED_FILE = "recorded" + H2Database.FILE_EXTENSION;
+
 	private static final int BLOCK_SIZE = 4096;
 
 	private static final int HEADER_SIZE = 2 * BLOCK_SIZE;
@@ -45,7 +47,10 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 
 	/** Something which was done with the file. */
 	private static final class Operation {
-		/** Null if the file was truncated to {@link #mPosition}, or synced if that is -1. */
+		/**
+		 * Null if the file was truncated to {@link #mPosition}. If that is -1 the file was synced, or
+		 * replaced by one with this content if it is not null, which is on the disk already.
+		 */
 		final byte[] mBytes;
 
 		final long mPosition;
@@ -84,14 +89,46 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		}
 	}
 
+	/** The copy by which H2 replaces the file when it is closed. */
+	private static final class TemporaryFile extends DiskFile {
+		TemporaryFile(String path, String mode) throws IOException {
+			super(path, mode);
+		}
+
+		@Override public void write(byte[] bytes, int offset, int length) throws IOException {
+			sReplacement.add("write");
+			super.write(bytes, offset, length);
+		}
+
+		@Override void sync() throws IOException {
+			sReplacement.add("sync");
+			super.sync();
+		}
+	}
+
 	/** Only public because H2 creates the objects by reflection. */
 	public static final class RecordingFilePath extends SafeFilePath {
 		@Override DiskFile openDiskFile(String path, String mode) throws IOException {
-			if(path.endsWith("recorded" + H2Database.FILE_EXTENSION))
+			if(path.endsWith(RECORDED_FILE))
 				return new RecordingFile(path, mode);
+			if(path.endsWith(".tempFile"))
+				return new TemporaryFile(path, mode);
 			return new DiskFile(path, mode) {
 				@Override void sync() { } // Faster
 			};
+		}
+
+		@Override void forceDirectory(File directory) {
+			sReplacement.add(directory.list().length + " file");
+			super.forceDirectory(directory);
+			final File file = new File(directory, RECORDED_FILE);
+			if(file.exists()) {
+				try {
+					sOperations.add(new Operation(Files.readAllBytes(file.toPath()), -1));
+				} catch(IOException e) {
+					throw new RuntimeException(e);
+				}
+			}
 		}
 	}
 
@@ -99,6 +136,10 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		= Collections.synchronizedList(new ArrayList<Operation>());
 
 	private static volatile int sConfirmed;
+
+	/** What was done with the {@link TemporaryFile} and the directory. */
+	private static final List<String> sReplacement
+		= Collections.synchronizedList(new ArrayList<String>());
 
 	private H2Database mDatabase;
 
@@ -119,6 +160,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 	@After public void tearDown() {
 		FilePath.register(new SafeFilePath());
 		sOperations.clear();
+		sReplacement.clear();
 	}
 
 	@Override protected WebOfTrust getWebOfTrust() {
@@ -132,6 +174,15 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		}
 	}
 
+	/** Otherwise the disk could have an incomplete file after a power failure, or the old one although
+	 *  commits were written to the new one. */
+	@Test public void testFileIsReplacedInTheRightOrder() throws Exception {
+		recordCommits(20);
+		final int size = sReplacement.size();
+		assertTrue(sReplacement.contains("write"));
+		assertEquals(Arrays.asList("sync", "1 file"), sReplacement.subList(size - 2, size));
+	}
+
 	private void recordCommits(int commits) throws Exception {
 		sOperations.clear();
 		sConfirmed = 0;
@@ -139,7 +190,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		mOthers = new ArrayList<Trust>();
 		mSizes = new ArrayList<Integer>(Arrays.asList(0));
 		mNextID = 0;
-		final File file = new File(mTempFolder.newFolder(), "recorded" + H2Database.FILE_EXTENSION);
+		final File file = new File(mTempFolder.newFolder(), RECORDED_FILE);
 		mDatabase = H2Database.open(file, PersistentObjects.CLASSES);
 		for(int i = 0; i < 20; ++i)
 			mFixed.add(newTrust());
@@ -194,8 +245,11 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		long length = 0;
 		for(int i = 0; i < sOperations.size(); ++i) {
 			final Operation operation = sOperations.get(i);
-			if(operation.isSync())
+			if(operation.isSync()) {
+				if(operation.mBytes != null)
+					length = operation.mBytes.length;
 				continue;
+			}
 			final boolean isTruncate = operation.mBytes == null;
 			final long end = operation.mPosition + (isTruncate ? 0 : operation.mBytes.length);
 			if(i >= first && !isTruncate && end < length && operation.mPosition >= HEADER_SIZE)
@@ -280,8 +334,13 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 
 		/** @param probability For each block, that the disk has it. */
 		void execute(Operation operation, Random random, double probability) {
-			if(operation.isSync())
+			if(operation.isSync()) {
+				if(operation.mBytes != null) {
+					mContent = operation.mBytes.clone();
+					mLength = mContent.length;
+				}
 				return;
+			}
 			if(operation.mBytes == null) {
 				if(random == null || random.nextDouble() < probability) {
 					final int length = Math.min(mLength, (int)operation.mPosition);

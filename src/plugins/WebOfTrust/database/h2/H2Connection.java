@@ -23,6 +23,8 @@ final class H2Connection {
 	/** Key = SQL. The number of different statements is limited because the values are parameters. */
 	private final Map<String, PreparedStatement> mStatements = new HashMap<String, PreparedStatement>();
 
+	private FileCompactor mFileCompactor = null;
+
 	H2Connection(Connection connection) {
 		mConnection = connection;
 	}
@@ -60,8 +62,12 @@ final class H2Connection {
 	}
 
 	FileCompactor getFileCompactor() throws SQLException {
-		final Session session = mConnection.unwrap(JdbcConnection.class).getSession();
-		return new FileCompactor(((SessionLocal)session).getDatabase().getStore().getMvStore());
+		if(mFileCompactor == null) {
+			final Session session = mConnection.unwrap(JdbcConnection.class).getSession();
+			mFileCompactor
+				= new FileCompactor(((SessionLocal)session).getDatabase().getStore().getMvStore());
+		}
+		return mFileCompactor;
 	}
 
 	/** Also closes the database if there is no other connection. Does nothing if H2 closed it already. */
