@@ -81,6 +81,9 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	/** For {@link #connect(File, String)}: Fails if the file does not exist, instead of creating it. */
 	static final String MUST_EXIST = ";IFEXISTS=TRUE";
 
+	/** See {@link Column#mSelectivity}. There are only a few classes. */
+	private static final int CLASS_SELECTIVITY = 1;
+
 	/** The IDs of new objects are taken from this sequence. An ID is never used again, so a reference to a deleted object stays invalid. */
 	private static final String ID_SEQUENCE = "OBJECT_ID_SEQUENCE";
 
@@ -153,12 +156,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	private static void create(File file) throws IOException, SQLException {
 		final File temporaryFile = new File(getPathWithoutExtension(file) + ".new" + FILE_EXTENSION);
 		Files.deleteIfExists(temporaryFile.toPath());
-		final H2Connection connection = connect(temporaryFile, "");
-		try {
-			connection.execute(FORCE_TO_DISK);
-		} finally {
-			connection.close(); // Also closes the database because there is no other connection
-		}
+		connect(temporaryFile, "").close(); // Also closes the database, as there is no other connection. H2 forces the file to the disk then.
 		FilePath.get(SafeFilePath.PREFIX + temporaryFile).moveTo(FilePath.get(SafeFilePath.PREFIX + file.getAbsolutePath()), true);
 	}
 
@@ -226,21 +224,23 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		finishAddingColumn(table);
 
 		final StringBuilder sql = new StringBuilder("CREATE TABLE IF NOT EXISTS \"" + table.mName + "\"(\"" + Table.ID_COLUMN
-			+ "\" BIGINT PRIMARY KEY, \"" + Table.CLASS_COLUMN + "\" VARCHAR NOT NULL");
+			+ "\" BIGINT PRIMARY KEY, \"" + Table.CLASS_COLUMN + "\" VARCHAR NOT NULL SELECTIVITY " + CLASS_SELECTIVITY);
 		for(Column column : table.mColumns.values())
-			sql.append(", \"").append(column.mName).append("\" ").append(column.mSQLType);
+			sql.append(", ").append(getDefinition(column));
 		mConnection.execute(sql.append(')').toString());
 
 		final Map<String, Integer> selectivities = getSelectivities(table);
 		for(Column column : table.mColumns.values()) {
 			if(!selectivities.containsKey(column.mName))
-				mConnection.execute("ALTER TABLE \"" + table.mName + "\" ADD COLUMN \"" + column.mName + "\" " + column.mSQLType);
+				mConnection.execute("ALTER TABLE \"" + table.mName + "\" ADD COLUMN " + getDefinition(column));
 		}
 
-		// Before the indices are used
-		setSelectivity(table, Table.CLASS_COLUMN, 1, selectivities);
-		for(Column column : table.mColumns.values())
-			setSelectivity(table, column.mName, column.mSelectivity, selectivities);
+		// Before the indices are used. Only changes something if an older version of WebOfTrust has created the column.
+		setSelectivity(table, Table.CLASS_COLUMN, CLASS_SELECTIVITY, selectivities);
+		for(Column column : table.mColumns.values()) {
+			if(selectivities.containsKey(column.mName))
+				setSelectivity(table, column.mName, column.mSelectivity, selectivities);
+		}
 
 		if(table.mClasses.size() > 1)
 			createIndex(table, Table.CLASS_COLUMN);
@@ -288,6 +288,11 @@ public final class H2Database extends H2Session implements SnapshotSource {
 				exists = true;
 			}
 		}
+	}
+
+	/** Contains the selectivity because each statement which changes the schema is a commit, which waits for the disk. */
+	private static String getDefinition(Column column) {
+		return "\"" + column.mName + "\" " + column.mSQLType + " SELECTIVITY " + column.mSelectivity;
 	}
 
 	/** @param oldValues See {@link #getSelectivities(Table)}. */

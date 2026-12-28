@@ -89,7 +89,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		}
 	}
 
-	/** The copy by which H2 replaces the file when it is closed. */
+	/** The copy by which H2 replaces the file when it is closed, or the file of a new database. */
 	private static final class TemporaryFile extends DiskFile {
 		TemporaryFile(String path, String mode) throws IOException {
 			super(path, mode);
@@ -111,7 +111,7 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		@Override DiskFile openDiskFile(String path, String mode) throws IOException {
 			if(path.endsWith(RECORDED_FILE))
 				return new RecordingFile(path, mode);
-			if(path.endsWith(".tempFile"))
+			if(path.endsWith(".tempFile") || path.endsWith(".new" + H2Database.FILE_EXTENSION))
 				return new TemporaryFile(path, mode);
 			return new DiskFile(path, mode) {
 				@Override void sync() { } // Faster
@@ -181,6 +181,14 @@ public final class H2PowerFailureTest extends AbstractJUnit4BaseTest {
 		final int size = sReplacement.size();
 		assertTrue(sReplacement.contains("write"));
 		assertEquals(Arrays.asList("sync", "1 file"), sReplacement.subList(size - 2, size));
+	}
+
+	@Test public void testNewFileIsRenamedInTheRightOrder() throws Exception {
+		H2Database.open(new File(mTempFolder.newFolder(), RECORDED_FILE), PersistentObjects.CLASSES)
+			.close();
+		final int renamed = sReplacement.indexOf("1 file");
+		assertTrue(sReplacement.subList(0, renamed).contains("write"));
+		assertEquals("sync", sReplacement.get(renamed - 1));
 	}
 
 	private void recordCommits(int commits) throws Exception {
