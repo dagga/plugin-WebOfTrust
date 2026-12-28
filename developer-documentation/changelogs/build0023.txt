@@ -1,8 +1,6 @@
 Web of Trust Version 0.5.2 build0023
 ------------------------------------------------------------------------
 
-DRAFT
-
 SUMMARY
 
 WoT now stores its data with the H2 database instead of db4o. db4o has
@@ -62,10 +60,22 @@ CHANGELOG
 - Issue #45, #40: Requests of clients which only read, such as
   GetIdentity, and most pages of the web interface do not wait anymore
   until a downloaded trust list is imported. They show the state from
-  before the import then. With 21 000 identities, GetIdentity took 0.1 ms
-  during imports instead of 78 ms, and at most 9 ms instead of 2.9 s.
-  GetIdentitiesByScore takes longer: 0.44 s instead of 0.3 s.
-  The Statistics page still waits.
+  before the import then. In rare cases they can still wait for some
+  seconds. The Statistics page still waits like before.
+
+- Issue #45: Measured for 33 minutes with a copy of a real database with
+  21 000 identities, 300 real trust lists and 512 MB of memory for Java:
+
+                                      build0021  build0022  build0023
+    Trust lists imported per minute          48        180        646
+    Same, while clients send requests        60         92        458
+    GetIdentity during imports, average  897 ms     626 ms     1.2 ms
+    GetIdentity during imports, worst    14.5 s      9.0 s      5.7 s
+    GetIdentitiesByScore, no imports     1.10 s     1.12 s     0.54 s
+    Memory of the process, maximum       827 MB     844 MB    1113 MB
+
+  So WoT now needs more memory. build0021 did not finish computing the
+  Scores after a single changed trust value within 36 minutes.
 
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
