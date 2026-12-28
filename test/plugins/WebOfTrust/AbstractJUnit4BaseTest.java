@@ -619,6 +619,13 @@ public abstract class AbstractJUnit4BaseTest {
 		
 		for(Field field : clazz.getDeclaredFields()) {
 			field.setAccessible(true);
+			
+			// The clone is not stored in the database, so it must not have a state there.
+			if(field.getDeclaringClass() == Persistent.class && field.getName().equals("mDatabaseState")) {
+				assertNull(field.get(clone));
+				continue;
+			}
+			
 			if(!field.getType().isArray()) {
 				assertEquals(field.toGenericString(), field.get(original), field.get(clone));
 			} else { // We need to check it deeply if it is an array
