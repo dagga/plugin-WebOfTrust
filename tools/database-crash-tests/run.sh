@@ -32,7 +32,7 @@ fi
 # filelog.c also ignores fsync(), which makes everything much faster. A killed process does not need it, as the
 # operating system continues to run, and PowerFailureTest simulates what it does.
 run() {
-	LD_PRELOAD=$WORK/libfilelog.so FILELOG_DIR=${OBSERVED:-$WORK} "${JAVA}java" -Xmx512m -Dfilelog="$WORK/libfilelog.so" \
+	LD_PRELOAD=$WORK/libfilelog.so FILELOG_DIR=${OBSERVED:-$WORK} "${JAVA}java" -Xmx512m -Dfilelog="$WORK/libfilelog.so" ${MOMENT:+"-Dmoment=$MOMENT"} \
 		-cp "$WORK/classes:dist/WebOfTrust.jar:$FRED/*" "plugins.WebOfTrust.$@" || FAILED=1
 }
 

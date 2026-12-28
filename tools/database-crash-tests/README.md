@@ -27,6 +27,7 @@ Environment variables:
 
 - `FRED_LIB_DIR`: The directory with the JARs of fred. The default is `../fred/build/output`.
 - `TRANSACTIONS`: How many are recorded at once by `kill-simulated` and `power`. The default is 60.
+- `MOMENT`: Only simulates failures at this moment, for example `COMMIT`. The others are in `PowerFailureRecorder`.
 - `PROCESSES`: How many are killed at the same time by `kill`. The default is 3.
 - `SEED`: Repeats the random choices of a previous run of the simulations.
 - `SKIP_BUILD=1`: Uses what the last run has compiled.
