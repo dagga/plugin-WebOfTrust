@@ -15,6 +15,8 @@ case "$TEST" in kill|kill-copy|power|power-copy|disk-full|all) ;; *) usage ;; es
 
 FRED=${FRED_LIB_DIR:-../fred/build/output}
 WORK=$PWD/build/database-crash-tests
+# Optional: A directory with classes which replace others, to try a change of H2
+PATCH=${PATCH:-}
 JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}
 # For all JVMs, also for the ones which the tests start. db4o needs --add-opens with Java >= 16.
 export JDK_JAVA_OPTIONS="--add-opens=java.base/java.lang=ALL-UNNAMED -Djava.awt.headless=true"
@@ -33,7 +35,7 @@ fi
 # operating system continues to run, and PowerFailureTest simulates what it does.
 run() {
 	LD_PRELOAD=$WORK/libfilelog.so FILELOG_DIR=${OBSERVED:-$WORK} "${JAVA}java" -Xmx512m -Dfilelog="$WORK/libfilelog.so" \
-		-cp "$WORK/classes:dist/WebOfTrust.jar:$FRED/*" "plugins.WebOfTrust.$@" || FAILED=1
+		-cp "${PATCH:+$PATCH:}$WORK/classes:dist/WebOfTrust.jar:$FRED/*" "plugins.WebOfTrust.$@" || FAILED=1
 }
 
 FAILED=0

@@ -26,8 +26,11 @@ import plugins.WebOfTrust.database.Database;
  */
 final class KillTest {
 
-	/** Afterwards a new database is created, so that is interrupted, too. */
+	/** Then another database is used. */
 	private static final int MAX_KILLS_PER_DATABASE = 25;
+
+	/** Contains the transaction 0. Null for "copy". */
+	private static File sTemplate = null;
 
 	private static final Map<String, Integer> sKills = new TreeMap<String, Integer>();
 
@@ -46,6 +49,8 @@ final class KillTest {
 
 	private int mTransactions = 0;
 
+	private boolean mUsesTemplate = false;
+
 	private KillTest(File directory, long endTime, String size, long seed) {
 		mDirectory = directory;
 		mEndTime = endTime;
@@ -56,6 +61,15 @@ final class KillTest {
 	public static void main(String[] arguments) throws Exception {
 		final long endTime = System.currentTimeMillis() + Integer.parseInt(arguments[1]) * 1000L;
 		final boolean isCopy = arguments[4].equals("copy");
+		if(!isCopy) {
+			sTemplate = new File(arguments[0], "template.mv.db");
+			Files.deleteIfExists(sTemplate.toPath());
+			final Database database = CrashFiles.openH2(sTemplate);
+			new CrashModel(arguments[3], true).store(database);
+			database.commit();
+			database.close();
+			System.out.println("Size of the database: " + sTemplate.length());
+		}
 		final List<Thread> threads = new ArrayList<Thread>();
 		final List<KillTest> tests = new ArrayList<KillTest>();
 		for(int i = 0; i < Integer.parseInt(arguments[2]); ++i) {
@@ -185,11 +199,21 @@ final class KillTest {
 	}
 
 
-	private void killWriting() throws Exception {
+	/**
+	 * Every second time there is no database, so the creation is interrupted, too. The other ones begin with a filled one: The
+	 * transaction 0 is much larger than the others, and most processes would be killed before they finished it.
+	 */
+	private void useNewDatabase() throws IOException {
 		clear();
+		if(mUsesTemplate = !mUsesTemplate)
+			CrashFiles.copy(sTemplate, new File(mDirectory, CrashFiles.NAME));
+	}
+
+	private void killWriting() throws Exception {
+		useNewDatabase();
 		int kills = 0;
-		int lastCommitted = -1; // Must be there after the next start
-		int lastBegun = -1; // May be there
+		int lastCommitted = mUsesTemplate ? 0 : -1; // Must be there after the next start
+		int lastBegun = lastCommitted; // May be there
 		while(System.currentTimeMillis() < mEndTime) {
 			final String task;
 			final Victim victim;
@@ -208,8 +232,9 @@ final class KillTest {
 			final int firstRead = getFirstRead(victim);
 			if(anomaly != null || !victim.mWasKilled) {
 				reportAnomaly(task + ": " + (anomaly != null ? anomaly : "It ended: " + victim.mOutput));
+				useNewDatabase();
 				kills = 0;
-				lastCommitted = lastBegun = -1;
+				lastCommitted = lastBegun = mUsesTemplate ? 0 : -1;
 				continue;
 			}
 			countKill(task);
@@ -217,8 +242,9 @@ final class KillTest {
 			if(firstRead != Integer.MIN_VALUE && (firstRead < lastCommitted || firstRead > lastBegun)) {
 				reportAnomaly(task + ": Read transaction " + firstRead + " after " + lastCommitted + " was committed, and "
 					+ lastBegun + " was begun");
+				useNewDatabase();
 				kills = 0;
-				lastCommitted = lastBegun = -1;
+				lastCommitted = lastBegun = mUsesTemplate ? 0 : -1;
 				continue;
 			}
 			if(firstRead != Integer.MIN_VALUE)
@@ -230,9 +256,9 @@ final class KillTest {
 
 			if(kills >= MAX_KILLS_PER_DATABASE) {
 				checkLast(lastCommitted, lastBegun);
-				clear();
+				useNewDatabase();
 				kills = 0;
-				lastCommitted = lastBegun = -1;
+				lastCommitted = lastBegun = mUsesTemplate ? 0 : -1;
 			}
 		}
 		if(kills > 0)
