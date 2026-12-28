@@ -213,7 +213,7 @@ def testJar = tasks.register('testJar', Jar) { configureJar(it, true) }
 //   -Ptest.class=SomeTest      Only run test classes matching the given simple name pattern.
 //   -Ptest.forks=N             Number of test JVMs in parallel, default: half the CPU cores.
 //   -Ptest.javaVersion=N       Run the tests on JDK N instead of the JDK which runs Gradle.
-//   -PtestDatabase=db4o|h2     Run the tests with this database, default: db4o.
+//   -PtestDatabase=db4o|h2     Run the tests with this database, default: h2.
 //   -Pcoverage                 Measure code coverage with JaCoCo and produce a report.
 //   -Ptest.seed=N              Seed of the random number generators, to reproduce a failed run.
 //   -Pgolden.update            Create / update the golden files of the non-regression tests in

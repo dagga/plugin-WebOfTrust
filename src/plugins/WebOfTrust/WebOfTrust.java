@@ -109,7 +109,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 	public static final int DATABASE_FORMAT_VERSION = 8;
 
 	/**
-	 * For unit tests only: This system property chooses the database, "db4o" or "h2", see
+	 * For unit tests only: This system property chooses the database, "db4o" or "h2" (default), see
 	 * {@link #openDatabase(File, boolean)}. A system property because some tests load WoT from its
 	 * JAR, with a class loader of its own. */
 	static final String TEST_DATABASE_PROPERTY = "WOT_test_database";
@@ -469,7 +469,7 @@ public final class WebOfTrust extends WebOfTrustInterface
 		if(mDB != null)
 			throw new RuntimeException("Database is opened already!");
 
-		final String testDatabase = System.getProperty(TEST_DATABASE_PROPERTY, "db4o");
+		final String testDatabase = System.getProperty(TEST_DATABASE_PROPERTY, "h2");
 		switch(testDatabase) {
 			case "db4o":
 				return Db4oDatabaseFile.open(this, file, mayUpgrade);

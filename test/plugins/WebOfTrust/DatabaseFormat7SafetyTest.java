@@ -89,7 +89,7 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		HashSet<String> expectedFiles
 			= new HashSet<String>(asList(database.getName(), backup.getName()));
 		// Restarting it with the H2 database has copied the upgraded database to that.
-		if("h2".equals(System.getProperty(WebOfTrust.TEST_DATABASE_PROPERTY))) {
+		if(!"db4o".equals(System.getProperty(WebOfTrust.TEST_DATABASE_PROPERTY))) {
 			String copy = DatabaseMigration.getFile(database).getName();
 			expectedFiles.add(copy);
 			expectedFiles.add(copy + DatabaseMigration.FINGERPRINT_FILE_EXTENSION);
