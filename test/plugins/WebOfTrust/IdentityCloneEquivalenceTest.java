@@ -60,7 +60,8 @@ public final class IdentityCloneEquivalenceTest extends AbstractJUnit4BaseTest {
 	 *  - mVersionID: The {@link SubscriptionManager} sets it on the clone.
 	 *  - The state of the activation by db4o. */
 	private static final Set<String> NOT_COPIED_FIELDS = new HashSet<String>(asList(
-		"Identity.mVersionID", "Persistent.mActivatedUpTo", "Identity.mPropertiesActivated"));
+		"Identity.mVersionID", "Persistent.mActivatedUpTo", "Identity.mPropertiesActivated",
+		"Persistent.mDatabaseState")); // The clone is not stored in the database
 
 	private WebOfTrust mWoT;
 
