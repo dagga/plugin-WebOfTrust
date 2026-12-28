@@ -19,8 +19,7 @@ import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.BeginSubscript
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.ChangeSet;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.EndSubscriptionSynchronizationHandler;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation.SubscribedObjectChangedHandler;
-
-import com.db4o.ObjectSet;
+import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;

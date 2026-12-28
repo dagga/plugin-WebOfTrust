@@ -12,8 +12,8 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.db4o.ext.ExtObjectContainer;
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Database;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.Identity.FetchState;
@@ -123,8 +123,7 @@ public final class SeedIdentitiesFetcherNotificationTest extends AbstractJUnit4B
 			Query q = mWoT.getDatabase().query();
 			q.constrain(StartDownloadCommand.class);
 			q.descend("mIdentityID").constrain(identity.getID());
-			@SuppressWarnings("unchecked")
-			List<StartDownloadCommand> result = q.execute();
+			List<StartDownloadCommand> result = q.<StartDownloadCommand>execute().toList();
 			return result;
 		}
 	}
@@ -134,8 +133,7 @@ public final class SeedIdentitiesFetcherNotificationTest extends AbstractJUnit4B
 			Query q = mWoT.getDatabase().query();
 			q.constrain(EditionHint.class);
 			q.descend("mTargetIdentity").constrain(target).identity();
-			@SuppressWarnings("unchecked")
-			List<EditionHint> result = q.execute();
+			List<EditionHint> result = q.<EditionHint>execute().toList();
 			for(EditionHint h : result)
 				h.initializeTransient(mWoT);
 			return result;
@@ -161,7 +159,7 @@ public final class SeedIdentitiesFetcherNotificationTest extends AbstractJUnit4B
 	private void deleteDownloaderState(Identity identity) {
 		synchronized(mWoT) {
 		synchronized(mWoT.getIdentityDownloaderController()) {
-			ExtObjectContainer db = mWoT.getDatabase();
+			Database db = mWoT.getDatabase();
 			synchronized(Persistent.transactionLock(db)) {
 				for(StartDownloadCommand c : getStartDownloadCommands(identity))
 					db.delete(c);

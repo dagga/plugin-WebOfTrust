@@ -64,7 +64,8 @@ public final class IncrementalScoreComputationBenchmark extends AbstractJUnit4Ba
 			= Boolean.parseBoolean(System.getProperty("wot.bench.verify", "true"));
 
 		mWoT = constructEmptyWebOfTrust();
-		EventRegistryFactory.forObjectContainer(mWoT.getDatabase()).queryStarted().addListener(
+		EventRegistryFactory.forObjectContainer(
+				((Db4oDatabase)mWoT.getDatabase()).getContainer()).queryStarted().addListener(
 			new EventListener4() {
 				@Override public void onEvent(Event4 e, EventArgs args) {
 					++mQueries;

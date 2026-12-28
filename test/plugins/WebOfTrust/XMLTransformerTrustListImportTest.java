@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 import org.junit.Test;
 
-import com.db4o.query.Query;
+import plugins.WebOfTrust.database.Query;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.Identity.FetchState;
