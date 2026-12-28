@@ -495,26 +495,36 @@ final class Db4oDatabaseFile {
 	/** Opens the database read-only.
 	 *  @return The format version of the database. -1 if the file does not exist, or if it does not
 	 *      contain exactly one {@link Configuration}. */
-	@SuppressWarnings("deprecation")
 	private static int peekFormatVersion(WebOfTrust wot, File file) {
 		if(!file.exists())
 			return -1;
 		
 		final ExtObjectContainer container = openContainer(file, true);
 		try {
-			final Db4oDatabase database = new Db4oDatabase(container);
-			final ObjectSet<Configuration> result = getAll(database, Configuration.class);
-			if(result.size() != 1)
-				return -1;
-
-			final Configuration config = result.next();
-			config.initializeTransient(wot, database);
-			// For the HashMaps to stay alive we need to activate to full depth.
-			config.checkedActivate(4);
-			return config.getDatabaseFormatVersion();
+			return getFormatVersion(wot, new Db4oDatabase(container));
 		} finally {
 			container.close(); // See peekTrustCount()
 		}
+	}
+
+	/** @return -1 if the database does not contain exactly one {@link Configuration}. */
+	@SuppressWarnings("deprecation")
+	private static int getFormatVersion(WebOfTrust wot, Db4oDatabase database) {
+		final ObjectSet<Configuration> result = getAll(database, Configuration.class);
+		if(result.size() != 1)
+			return -1;
+
+		final Configuration config = result.next();
+		config.initializeTransient(wot, database);
+		// For the HashMaps to stay alive we need to activate to full depth.
+		config.checkedActivate(4);
+		return config.getDatabaseFormatVersion();
+	}
+
+	/** @return True if {@link Db4oDatabaseUpgrade} must upgrade the given opened database. */
+	static boolean isUpgradeNeeded(WebOfTrust wot, Db4oDatabase database) {
+		final int formatVersion = getFormatVersion(wot, database);
+		return formatVersion != -1 && formatVersion < WebOfTrust.DATABASE_FORMAT_VERSION;
 	}
 
 	/**
