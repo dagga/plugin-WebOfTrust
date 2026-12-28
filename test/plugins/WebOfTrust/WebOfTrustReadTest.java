@@ -13,10 +13,14 @@ import static org.junit.Assert.fail;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Before;
 import org.junit.Test;
 
+import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.SnapshotSource;
 import plugins.WebOfTrust.database.h2.H2Database;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
@@ -157,6 +161,48 @@ public final class WebOfTrustReadTest extends AbstractJUnit4BaseTest {
 				} catch(AssertionError e) { }
 				assertFalse(isAllowed);
 			}
+		}
+	}
+
+	/** Clients may send requests while the plugin is unloaded: These may fail, but must not prevent that, or wait forever. */
+	@Test(timeout = 60 * 1000) public void testReadingDuringTermination() throws Exception {
+		if(!hasSnapshots())
+			return;
+		final WebOfTrust terminated = constructEmptyWebOfTrust(); // Not mWoT: The superclass terminates it
+		for(int i = 0; i < 20; ++i)
+			terminated.addIdentity(getRandomRequestURI().toString());
+		final Database database = terminated.getDatabase();
+		final AtomicInteger reads = new AtomicInteger();
+		final Queue<Throwable> errors = new ConcurrentLinkedQueue<Throwable>();
+		final List<Thread> threads = new ArrayList<Thread>();
+		for(int i = 0; i < 4; ++i) {
+			final Thread thread = new Thread(() -> {
+				try {
+					while(true) {
+						terminated.read(wot -> {
+							for(Identity identity : wot.getAllIdentities())
+								wot.getReceivedTrusts(identity).size();
+							return null;
+						});
+						reads.incrementAndGet();
+					}
+				} catch(Throwable e) {
+					errors.add(e);
+				}
+			});
+			threads.add(thread);
+			thread.start();
+		}
+		while(reads.get() < 100)
+			Thread.sleep(1);
+		terminated.terminate();
+		assertTrue(terminated.isTerminated());
+		for(Thread thread : threads)
+			thread.join();
+		assertEquals(threads.size(), errors.size());
+		for(Throwable error : errors) {
+			if(!database.isDatabaseFailure(error))
+				throw new AssertionError("Unexpected", error);
 		}
 	}
 
