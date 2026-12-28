@@ -421,7 +421,7 @@ final class QueryInventory {
 
 		/* The whole database */
 
-		add("WebOfTrust.getOrCreateConfig", AT_STARTUP, "1", ALL_ROWS,
+		add("WebOfTrust.getConfig", AT_STARTUP, "1", ALL_ROWS,
 			p -> p.query(Configuration.class));
 		// The condition is that one of two referred objects does not exist, see Constraint.or().
 		add("WebOfTrust.deleteOrphanObjects", AT_STARTUP, "0", FULL_SCAN,

@@ -513,16 +513,25 @@ public final class WebOfTrust extends WebOfTrustInterface
 	}
 
 	/** @return Null if the database is new. */
+	@SuppressWarnings("deprecation")
 	private Configuration getConfig(Database database) {
 		final Query query = database.query();
 		query.constrain(Configuration.class);
 		final ObjectSet<Configuration> result = query.execute();
-		if(result.isEmpty())
-			return null;
-		final Configuration config = result.next();
-		config.initializeTransient(this, database);
-		config.checkedActivate(4); // For the HashMaps
-		return config;
+
+		switch(result.size()) {
+			case 1: {
+				final Configuration config = result.next();
+				config.initializeTransient(this, database);
+				// For the HashMaps to stay alive we need to activate to full depth.
+				config.checkedActivate(4);
+				return config;
+			}
+			case 0:
+				return null;
+			default:
+				throw new RuntimeException("Multiple config objects found: " + result.size());
+		}
 	}
 
 	/**
@@ -896,28 +905,15 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 * @return The config object.
 	 */
 	private synchronized Configuration getOrCreateConfig() {
-		final Query query = mDB.query();
-		query.constrain(Configuration.class);
-		final ObjectSet<Configuration> result = new Persistent.InitializingObjectSet<Configuration>(this, query);
-
-		switch(result.size()) {
-			case 1: {
-				final Configuration config = result.next();
-				// For the HashMaps to stay alive we need to activate to full depth.
-				config.checkedActivate(4);
-				config.setDefaultValues(false);
-				config.storeAndCommit();
-				return config;
-			}
-			case 0: {
-				final Configuration config = new Configuration(this);
-				config.initializeTransient(this);
-				config.storeAndCommit();
-				return config;
-			}
-			default:
-				throw new RuntimeException("Multiple config objects found: " + result.size());
+		Configuration config = getConfig(mDB);
+		if(config != null)
+			config.setDefaultValues(false);
+		else {
+			config = new Configuration(this);
+			config.initializeTransient(this);
 		}
+		config.storeAndCommit();
+		return config;
 	}
 	
 	
