@@ -81,6 +81,15 @@ CHANGELOG
   took at most 660 MB with build0023 and 693 MB with build0022, and
   build0023 was still faster. With 192 MB both ran out of memory.
 
+- Issue #28: New editions of identities which you do not trust directly
+  are found sooner. build0022 only noticed them when another identity
+  published a file which mentions them: Of 100 active identities 18 had a
+  newer edition which the node did not know of. Now WoT also subscribes to
+  up to about 100 identities which were active in the last two weeks, and
+  changes them every hour. The Statistics page shows how many files this
+  has downloaded. This causes some more network traffic, but far less
+  than build0021, which subscribed to all identities.
+
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
   database, and undoes the whole transaction.
