@@ -411,8 +411,8 @@ public final class H2Database extends H2Session implements SnapshotSource {
 				lastID = Math.max(lastID, source.getID(object));
 			}
 
-			// This also commits.
 			mConnection.execute("ALTER SEQUENCE \"" + ID_SEQUENCE + "\" RESTART WITH " + (lastID + 1));
+			mConnection.commit(); // Not done by ALTER SEQUENCE, unlike by most statements which change the schema
 			mConnection.execute(FORCE_TO_DISK);
 
 			mConnection.close();
