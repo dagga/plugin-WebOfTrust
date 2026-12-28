@@ -309,6 +309,11 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		return mSnapshots.open();
 	}
 
+	/** For tests: Shows whether a snapshot was forgotten to be closed. */
+	public int getOpenSnapshotAmount() {
+		return mSnapshots.size();
+	}
+
 	@Override public synchronized void store(Object object) {
 		for(DatabaseListener listener : mListeners)
 			listener.beforeStore(object);
@@ -526,7 +531,7 @@ public final class H2Database extends H2Session implements SnapshotSource {
 				final Object[] expected = getRowForCopy(source, mapping, object);
 				final Object[] actual = readStoredRow(mapping, source.getID(object));
 				for(int i = 0; i < actual.length; ++i) {
-					if(!Column.isSameSQL(expected[i], actual[i]))
+					if(!mapping.mColumns.get(i).isSameSQL(expected[i], actual[i]))
 						throw new DatabaseException("The copy is different: " + mapping.mName + " " + source.getID(object) + " " + mapping.mColumns.get(i).mFieldName);
 				}
 			}

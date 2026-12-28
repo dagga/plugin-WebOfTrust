@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.OwnIdentity;
@@ -111,7 +110,7 @@ abstract class Column {
 	 * @return True if a value which {@link #read(ResultSet, int)} returned is the same as the one which
 	 *     {@link #toSQL(H2Session, Object)} returned.
 	 */
-	static boolean isSameSQL(Object expected, Object actual) {
+	boolean isSameSQL(Object expected, Object actual) {
 		if(expected instanceof Object[] && actual instanceof Object[])
 			return Arrays.equals((Object[])expected, (Object[])actual);
 		if(expected instanceof byte[] && actual instanceof byte[])
@@ -345,7 +344,14 @@ abstract class Column {
 	}
 
 
-	/** A HashMap whose keys are Strings, and whose values are Strings or Integers. The column contains key, value, key, value, ... */
+	/**
+	 * A HashMap whose keys are Strings, and whose values are Strings or Integers. The column contains
+	 * key, value, key, value, ...
+	 *
+	 * The order is the one of the HashMap which was stored, which depends on how it was created. Maps
+	 * of snapshots keep it: So clients get the properties of an identity in the same order, no matter
+	 * whether they are read from a snapshot or from the object which was stored.
+	 */
 	private static final class MapColumn extends Column {
 		private final boolean mValuesAreIntegers;
 
@@ -360,7 +366,7 @@ abstract class Column {
 			if(value == null)
 				return null;
 			final List<String> result = new ArrayList<String>();
-			for(Map.Entry<?, ?> entry : new TreeMap<Object, Object>((Map<?, ?>)value).entrySet()) { // Sorted: Same map = same content
+			for(Map.Entry<?, ?> entry : ((Map<?, ?>)value).entrySet()) {
 				result.add((String)entry.getKey());
 				result.add(entry.getValue() != null ? entry.getValue().toString() : null);
 			}
@@ -370,8 +376,11 @@ abstract class Column {
 		@Override Object fromSQL(H2Session session, Object value) {
 			if(value == null)
 				return null;
+			return read(value, session.createMap());
+		}
+
+		private HashMap<String, Object> read(Object value, HashMap<String, Object> result) {
 			final Object[] values = (Object[])value;
-			final HashMap<String, Object> result = new HashMap<String, Object>();
 			for(int i = 0; i < values.length; i += 2) {
 				final String entry = (String)values[i + 1];
 				result.put((String)values[i], mValuesAreIntegers && entry != null ? Integer.valueOf(entry) : entry);
@@ -381,6 +390,14 @@ abstract class Column {
 
 		@Override boolean isCollection() {
 			return true;
+		}
+
+		/** The order does not matter. */
+		@Override boolean isSameSQL(Object expected, Object actual) {
+			if(expected == null || actual == null)
+				return expected == actual;
+			return read(expected, new HashMap<String, Object>()).equals(
+				read(actual, new HashMap<String, Object>()));
 		}
 
 		@SuppressWarnings("unchecked")
