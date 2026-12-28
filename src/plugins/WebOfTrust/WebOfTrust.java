@@ -65,6 +65,7 @@ import freenet.l10n.BaseL10n;
 import freenet.l10n.BaseL10n.LANGUAGE;
 import freenet.l10n.PluginL10n;
 import freenet.node.RequestClient;
+import freenet.node.RequestClientBuilder;
 import freenet.pluginmanager.FredPlugin;
 import freenet.pluginmanager.FredPluginBaseL10n;
 import freenet.pluginmanager.FredPluginFCP;
@@ -267,19 +268,10 @@ public final class WebOfTrust extends WebOfTrustInterface
 			
 			mPuzzleStore = new IntroductionPuzzleStore(this);
 			
-			mRequestClient = new RequestClient() {
-	
-				@Override
-				public boolean persistent() {
-					return false;
-				}
-
-				@Override
-				public boolean realTimeFlag() {
-					return false;
-				}
-				
-			};
+			// Not an anonymous class: It would refer to this WebOfTrust, and fred keeps the
+			// RequestClient of some requests for long after they have finished. So WoT could not
+			// be garbage collected after it was unloaded.
+			mRequestClient = new RequestClientBuilder().build();
 
 
 			mIdentityFileQueue = new IdentityFileDiskQueue(getUserDataDirectory());

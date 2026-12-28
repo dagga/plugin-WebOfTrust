@@ -11,6 +11,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.net.URI;
@@ -21,6 +22,7 @@ import freenet.clients.fcp.FCPPluginConnection;
 import freenet.clients.fcp.FCPPluginMessage;
 import freenet.clients.http.SimpleToadletServer;
 import freenet.clients.http.Toadlet;
+import freenet.node.RequestClient;
 import plugins.WebOfTrust.SubscriptionManagerFCPTest.ReplyReceiver;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation;
@@ -113,6 +115,13 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 			assertTrue(reply.errorMessage, reply.success);
 		}
 		
+		// fred keeps those of some requests for long after they have finished, for example in
+		// freenet.client.async.ClientRequestSelector.recentSuccesses.
+		RequestClient[] requestClients = {
+			getWebOfTrust().getRequestClient(),
+			getWebOfTrust().getIntroductionServer().getRequestClient(),
+		};
+		
 		assertNotNull(wot.get());
 		unloadWoT();
 		
@@ -122,6 +131,7 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 			Thread.sleep(100);
 		}
 		assertNull("Something still refers to the unloaded WoT", wot.get());
+		Reference.reachabilityFence(requestClients);
 		
 		assertThrows(IOException.class, () -> connection.send(FCPPluginMessage.construct()));
 	}
