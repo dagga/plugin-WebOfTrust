@@ -43,9 +43,6 @@ abstract class H2Session implements Database {
 
 	boolean mClosed = false;
 
-	/** Increased by each rollback, which makes all objects inactive, see {@link StoredObject}. */
-	volatile int mRollbacks = 0;
-
 	H2Session(Schema schema) {
 		mSchema = schema;
 	}
@@ -74,14 +71,14 @@ abstract class H2Session implements Database {
 			// An active object of another session, for example of a database which was closed, does not need
 			// anything. An inactive one would silently seem to have no content, so getState() throws.
 			final StoredObject anyState = (StoredObject)persistent.getDatabaseState();
-			if(anyState != null && anyState.mSession != this && anyState.hasFields())
+			if(anyState != null && anyState.mSession != this && anyState.mActive)
 				return;
 
 			final StoredObject state = getState(persistent);
 			if(state == null)
 				return;
 
-			if(!state.isActive())
+			if(!state.mActive)
 				readFieldsIfInactive(persistent, state);
 
 			if(depth > 1) {
@@ -127,7 +124,7 @@ abstract class H2Session implements Database {
 	}
 
 	private synchronized void readFieldsIfInactive(Persistent object, StoredObject state) {
-		if(!state.isActive()) // Another thread may have read them
+		if(!state.mActive) // Another thread may have read them
 			readFields(object, state);
 	}
 
@@ -150,22 +147,7 @@ abstract class H2Session implements Database {
 		for(int i = 0; i < values.length; ++i)
 			mapping.mColumns.get(i).set(object, values[i]);
 		rememberCollections(mapping, object, state);
-		state.setActive();
-		refreshReferredObjects(mapping, object);
-	}
-
-	/**
-	 * The getters of WebOfTrust only activate an object if they did not do that before, so after a
-	 * rollback they would return the outdated values of an object which was obtained from another one,
-	 * for example by {@link plugins.WebOfTrust.Trust#getTruster()}.
-	 */
-	private void refreshReferredObjects(ClassMapping mapping, Persistent object) {
-		for(Column column : mapping.mReferences) {
-			final Persistent referred = (Persistent)column.get(object);
-			final StoredObject state = referred != null ? getOwnState(referred) : null;
-			if(state != null && state.isOutdated())
-				readFields(referred, state);
-		}
+		state.mActive = true;
 	}
 
 	/**
@@ -248,16 +230,16 @@ abstract class H2Session implements Database {
 		return state != null && state.mStored ? state.mID : 0;
 	}
 
-	final StoredObject addToMemory(Persistent object, long id, boolean stored) {
+	final StoredObject addToMemory(Persistent object, long id, boolean stored, boolean active) {
 		forgetCollectedObjects();
 		final StoredObject state
-			= new StoredObject(this, id, object, stored, mCollectedObjects);
+			= new StoredObject(this, id, object, stored, active, mCollectedObjects);
 		object.setDatabaseState(state);
 		mObjects.put(state);
 		return state;
 	}
 
-	private void forgetCollectedObjects() {
+	final void forgetCollectedObjects() {
 		Reference<? extends Persistent> state;
 		while((state = mCollectedObjects.poll()) != null)
 			mObjects.remove((StoredObject)state);
@@ -294,7 +276,7 @@ abstract class H2Session implements Database {
 			return null;
 
 		final Persistent result = mSchema.getMapping(className).newInstance();
-		addToMemory(result, id, true);
+		addToMemory(result, id, true, false);
 		return result;
 	}
 
@@ -327,7 +309,7 @@ abstract class H2Session implements Database {
 			return null;
 		object = mapping.newInstance();
 		// Before the fields are set, because the objects to which they refer may refer to this object.
-		state = addToMemory(object, id, true);
+		state = addToMemory(object, id, true, false);
 		setFields(mapping, object, state, values);
 		return object;
 	}

@@ -2092,21 +2092,74 @@ public abstract class DatabaseContract {
 		return result.next();
 	}
 
-	/** Threads can use an object for longer than a transaction, for example the client of a
-	 *  subscription. */
-	@Test public void testStoreOfObjectWhichWasInUseDuringRollback() {
+	/** IntroductionServer.onSuccess() does this: If the import of the identity which solved a puzzle
+	 *  fails, it marks the puzzle as solved after the rollback. Before that is stored,
+	 *  IntroductionPuzzleStore.storeAndCommit() executes a query which returns the puzzle. */
+	@Test public void testQueryKeepsChangesOfObjectWhichWasInUseDuringRollback() {
 		final Identity[] identities = storeIdentities("a", "b");
+		mDB.delete(identities[1]);
 		set(identities[0], "mNickname", "c");
+		rollback();
+		set(identities[0], "mLatestEditionHint", 7L);
+
+		assertSame(identities[0], byNickname("a"));
+		assertEquals("c", get(identities[0], "mNickname"));
+		assertEquals(7L, get(identities[0], "mLatestEditionHint"));
 		mDB.store(identities[0]);
+		commitAndReopen();
+		assertEquals(7L, get(byNickname("c"), "mLatestEditionHint"));
+	}
+
+	/** Threads can use an object for longer than a transaction, for example the client of a
+	 *  subscription. If they change it after a rollback, nothing may undo that before they store it,
+	 *  no matter whether the object was part of the transaction. */
+	@Test public void testChangesAfterRollbackOfObjectsInUse() {
+		final Trust trust = trust(identity("a"), identity("b"), 1);
+		mDB.store(trust);
+		commit();
+		final Identity truster = trust.getTruster();
+		final Identity trustee = trust.getTrustee();
+		set(truster, "mNickname", "rolled back");
+		getContexts(truster).add("rolled back");
+		mDB.store(truster);
+		set(trust, "mValue", (byte)2);
+		mDB.store(trust);
 		rollback();
 
-		set(identities[0], "mNickname", "d");
-		mDB.store(identities[0]);
-		set(identities[1], "mNickname", "e");
-		mDB.store(identities[1]);
+		// The setters of WoT do not always activate the object first, but its getters and
+		// storeWithoutCommit() do.
+		for(Identity identity : asList(truster, trustee)) {
+			set(identity, "mNickname", "new");
+			getContexts(identity).clear();
+			getContexts(identity).add("new");
+			mDB.activate(identity, 1);
+			mDB.activate(get(identity, "mContexts"), 2);
+		}
+		assertSame(trust, getOnly(Trust.class));
+		mDB.activate(trust, 5);
+		assertEquals(2, query(Identity.class).execute().toList().size());
+		for(Identity identity : asList(truster, trustee)) {
+			assertEquals("new", get(identity, "mNickname"));
+			assertEquals(asList("new"), getContexts(identity));
+			mDB.storeCollection(get(identity, "mContexts"), 1);
+			mDB.store(identity);
+		}
+
 		commitAndReopen();
-		assertNotNull(byNickname("d"));
-		assertNotNull(byNickname("e"));
+		int count = 0;
+		for(Identity identity : query(Identity.class).<Identity>execute()) {
+			assertEquals("new", get(identity, "mNickname"));
+			mDB.activate(get(identity, "mContexts"), 2);
+			assertEquals(asList("new"), getContexts(identity));
+			++count;
+		}
+		assertEquals(2, count);
+		assertEquals((byte)1, get(getOnly(Trust.class), "mValue"));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<String> getContexts(Identity identity) {
+		return (List<String>)get(identity, "mContexts");
 	}
 
 	@Test public void testRollbackOfDelete() {

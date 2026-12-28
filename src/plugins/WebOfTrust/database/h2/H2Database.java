@@ -6,6 +6,7 @@ package plugins.WebOfTrust.database.h2;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -314,16 +315,15 @@ public final class H2Database extends H2Session implements SnapshotSource {
 
 		if(isNew) {
 			if(state == null)
-				state = addToMemory(object, newID(), false);
+				state = addToMemory(object, newID(), false, true);
 			// Before the values of the fields are obtained, because the objects to which they refer may refer to this object.
 			state.mStored = true;
-		} else if(!state.hasFields())
+			state.mActive = true;
+		} else if(!state.mActive)
 			throw new IllegalStateException("Object must be activated before it is stored: " + object);
 		mStoredBeforeTransaction.putIfAbsent(state.mID, !isNew);
 
 		executeUpdate(isNew ? mapping.mInsertSQL : mapping.mUpdateSQL, getRow(mapping, object, state.mID));
-		// If it was in use during a rollback it was outdated, but its fields were stored nevertheless: The caller has changed them.
-		state.setActive();
 		rememberCollections(mapping, object, state);
 	}
 
@@ -384,8 +384,9 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	}
 
 	/**
-	 * The fields of all objects are read again when they are returned by a query or activated the next time, because any of them may have been
-	 * changed without storing it. They are not cleared until then, because another thread may be reading them.
+	 * Objects which are still in use keep the values of their fields, as with db4o: The thread which uses one can change it afterwards, and
+	 * store it later. Reading it again meanwhile, for example because a query returns it, would silently undo the change. All others are
+	 * read again.
 	 *
 	 * If writing to the file failed, for example because the disk is full, H2 has closed the database. Then this opens it again, so WebOfTrust
 	 * continues to work with what was committed before.
@@ -412,7 +413,6 @@ public final class H2Database extends H2Session implements SnapshotSource {
 			throw new DatabaseException(e);
 		}
 
-		++mRollbacks;
 		for(Map.Entry<Long, Boolean> change : mStoredBeforeTransaction.entrySet()) {
 			final StoredObject state = mObjects.get(change.getKey());
 			if(state == null)
@@ -423,6 +423,19 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		}
 		mStoredBeforeTransaction.clear();
 		mDeletedObjects.clear();
+		forgetUnusedObjects();
+	}
+
+	/**
+	 * WebOfTrust changes objects before it stores them. If something failed in between, nobody may get the changed values from a query
+	 * afterwards. We cannot know which objects were changed.
+	 */
+	private void forgetUnusedObjects() {
+		final WeakReference<Object> unused = new WeakReference<Object>(new Object());
+		System.gc();
+		if(unused.get() != null)
+			Logger.error(this, "System.gc() does nothing, so changes which were not stored may be used. Remove -XX:+DisableExplicitGC!");
+		forgetCollectedObjects();
 	}
 
 	/** Also closes all snapshots. */
