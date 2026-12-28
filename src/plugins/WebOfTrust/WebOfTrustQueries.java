@@ -267,6 +267,23 @@ public abstract class WebOfTrustQueries extends WebOfTrustInterface {
 	}
 	
 	/**
+	 * Returns the identities of which an edition was downloaded after the given date, the most recent
+	 * ones first. So the cost depends on how many are active, not on how many there are.
+	 * 
+	 * Includes own identities: Excluding them by a constraint would prevent the database from using
+	 * the index of the date.
+	 * 
+	 * You have to synchronize on this WoT when calling the function and processing the returned list!
+	 */
+	public ObjectSet<Identity> getIdentitiesFetchedAfter(final Date date) {
+		final Query q = getDatabase().query();
+		q.constrain(Identity.class);
+		q.descend("mLastFetchedDate").constrain(date).greater();
+		q.descend("mLastFetchedDate").orderDescending();
+		return new Persistent.InitializingObjectSet<Identity>(this, q);
+	}
+	
+	/**
 	 * Returns all own identities that are in the database
 	 * You have to synchronize on this WoT when calling the function and processing the returned list!
 	 * 

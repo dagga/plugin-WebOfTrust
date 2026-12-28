@@ -77,6 +77,13 @@ import freenet.support.io.NativeThread;
  * The amount of subscriptions is limited by {@link #MAX_SUBSCRIPTIONS}, which includes the ones of
  * the IdentityDownloaderFast. build0021 subscribed to all Identitys, i.e. more than 20 000.
  *
+ * <b>Scalability:</b>
+ * Neither the amount of subscriptions nor the work of choosing them may depend on the size of the
+ * network: The subscriptions are limited as described above, and at most {@link #MAX_EXAMINED}
+ * Identitys are examined once per hour. If there are more active Identitys than candidates then the
+ * most recent ones are preferred, and the others are still downloaded by the
+ * IdentityDownloaderSlow. So a growing network makes this class less complete, not more expensive.
+ *
  * <b>Attackers:</b>
  * Everyone can create many active Identitys and get a Trust of 0 for them by solving
  * {@link plugins.WebOfTrust.introduction.IntroductionPuzzle}s. They have a capacity of 0. So such
@@ -127,6 +134,10 @@ public final class IdentityDownloaderRandom implements
 	 * so {@link #MAX_INACTIVITY_MS} is not sufficient. */
 	public static final int MAX_ROUNDS_PER_TURN = 4;
 
+	/** Examining an Identity needs multiple database queries, so this limits how long a round can
+	 *  keep the lock of WoT, however many Identitys are active. */
+	public static final int MAX_EXAMINED = 4000;
+
 
 	private final WebOfTrust mWoT;
 
@@ -156,6 +167,9 @@ public final class IdentityDownloaderRandom implements
 	/** Value of {@link System#nanoTime()} at which the next round starts. Not the time of the
 	 *  computer's clock as it can be changed. */
 	private long mNextRoundNanos;
+
+	/** Is only changed by unit tests. */
+	int mMaxExamined = MAX_EXAMINED;
 
 	private final Random mRandom = new Random();
 
@@ -282,8 +296,9 @@ public final class IdentityDownloaderRandom implements
 		List<Identity> withCapacity = new ArrayList<>();
 		List<Identity> withoutCapacity = new ArrayList<>();
 		
-		for(Identity i : mWoT.getAllNonOwnIdentitiesSortedByModification()) {
-			if(i.getLastFetchedDate().before(oldest))
+		int examined = 0;
+		for(Identity i : mWoT.getIdentitiesFetchedAfter(oldest)) {
+			if(++examined > mMaxExamined)
 				break;
 			
 			if(!shouldDownload(i))

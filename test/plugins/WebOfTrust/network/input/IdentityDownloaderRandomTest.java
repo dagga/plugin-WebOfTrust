@@ -293,6 +293,18 @@ public final class IdentityDownloaderRandomTest extends AbstractJUnit4BaseTest {
 		assertEquals(perRound + perRound * MAX_ROUNDS_PER_TURN / 2, statistics().mCandidates);
 	}
 
+	/** The work must not grow with the amount of active Identitys: Only the most recent are
+	 *  examined. */
+	@Test public void testAmountOfExaminedIdentitiesIsLimited() throws Exception {
+		addIndirect(10, 50, 2);
+		List<String> recent = addIndirect(9, 50, 1);
+		// mOwn and mTrusted are examined as well as they are more recent, but are no candidates.
+		mDownloader.mMaxExamined = 11;
+		mDownloader.startRoundForUnitTests();
+		assertEquals(new HashSet<>(recent), mFake.mRunning.keySet());
+		assertEquals(9, statistics().mCandidates);
+	}
+
 	/** If there are few with capacity then the others get their subscriptions. */
 	@Test public void testUnusedSubscriptionsAreGivenToOthers() throws Exception {
 		final int perRound = MAX_SUBSCRIPTIONS - 2;
