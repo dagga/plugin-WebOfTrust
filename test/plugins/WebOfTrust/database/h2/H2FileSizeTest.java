@@ -5,12 +5,15 @@ package plugins.WebOfTrust.database.h2;
 
 import static org.junit.Assert.*;
 import static plugins.WebOfTrust.database.h2.PersistentObjects.create;
+import static plugins.WebOfTrust.database.h2.PersistentObjects.get;
 import static plugins.WebOfTrust.database.h2.PersistentObjects.set;
 
 import java.io.File;
 import java.sql.ResultSet;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.After;
 import org.junit.Before;
@@ -20,6 +23,7 @@ import plugins.WebOfTrust.AbstractJUnit4BaseTest;
 import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.database.DatabaseSnapshot;
+import plugins.WebOfTrust.database.Query;
 
 /** Tests that the file stays small, see {@link FileCompactor}. */
 public final class H2FileSizeTest extends AbstractJUnit4BaseTest {
@@ -93,6 +97,26 @@ public final class H2FileSizeTest extends AbstractJUnit4BaseTest {
 		}
 		changeRandomTrusts(100, 20);
 		assertTrue("Length: " + mFile.length(), mFile.length() < 3 * 1000 * 1000);
+	}
+
+	/** If the node is never shut down but only killed, the file must not stay large. */
+	@Test public void testFileIsMadeSmallWhenItIsOpenedAfterACrash() throws Exception {
+		mDatabase.openSnapshot();
+		changeRandomTrusts(100, 20);
+		mDatabase.getConnection().execute("SHUTDOWN IMMEDIATELY");
+		mDatabase.close();
+		assertTrue("Length: " + mFile.length(), mFile.length() > 3 * 1000 * 1000);
+
+		mDatabase = H2Database.open(mFile, PersistentObjects.CLASSES);
+		assertTrue("Length: " + mFile.length(), mFile.length() < 1000 * 1000);
+		final Query query = mDatabase.query();
+		query.constrain(Trust.class);
+		final Set<Object> expected = new HashSet<Object>();
+		for(Trust trust : mTrusts)
+			expected.add(get(trust, "mID"));
+		for(Trust trust : query.<Trust>execute())
+			assertTrue(expected.remove(get(trust, "mID")));
+		assertEquals(0, expected.size());
 	}
 
 	/** Getting IDs for new objects made H2 write all changed pages, again and again. */

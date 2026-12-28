@@ -11,12 +11,15 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.h2.mvstore.MVStore;
 import org.h2.store.fs.FileBase;
 import org.h2.store.fs.FilePath;
 import org.h2.store.fs.FilePathWrapper;
+
+import freenet.support.Logger;
 
 /**
  * The access of H2 to the file of the database, for file names which start with {@link #PREFIX}.
@@ -117,6 +120,25 @@ public class SafeFilePath extends FilePathWrapper {
 			throw new DatabaseException("The file of the database is damaged: " + fileName, error.get());
 		}
 		store.close();
+	}
+
+	/**
+	 * H2 replaces the file by a smaller copy, see {@link H2Database#close()}. The copy was closed, and thus
+	 * is on the disk already. Without forcing the directory, the disk could have the old file after a
+	 * power failure although commits were written to the new one.
+	 */
+	@Override public final void moveTo(FilePath target, boolean replace) {
+		super.moveTo(target, replace);
+		forceDirectory(new File(((SafeFilePath)target).getBase().toString()).getParentFile());
+	}
+
+	/** Must be called after renaming a file in the directory, before something else relies on it. */
+	void forceDirectory(File directory) {
+		try(FileChannel channel = FileChannel.open(directory.toPath(), StandardOpenOption.READ)) {
+			channel.force(true);
+		} catch(IOException e) { // Not possible on Windows
+			Logger.minor(SafeFilePath.class, "Cannot force the directory to the disk", e);
+		}
 	}
 
 	/** Tests override this to simulate a power failure. */
