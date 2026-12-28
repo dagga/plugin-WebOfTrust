@@ -3,10 +3,10 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.WebOfTrust.database.h2;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
-import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 
 import plugins.WebOfTrust.database.ObjectSet;
 
@@ -16,21 +16,27 @@ import plugins.WebOfTrust.database.ObjectSet;
  */
 final class H2ObjectSet<Type> implements ObjectSet<Type> {
 
-	private final H2Database mDatabase;
+	private final H2Session mSession;
 
-	private final List<ClassMapping> mClasses = new ArrayList<ClassMapping>();
+	private ClassMapping[] mClasses = new ClassMapping[16];
 
-	private final List<Long> mIDs = new ArrayList<Long>();
+	private long[] mIDs = new long[16];
+
+	private int mSize = 0;
 
 	private final Iterator<Type> mIterator = iterator();
 
-	H2ObjectSet(H2Database database) {
-		mDatabase = database;
+	H2ObjectSet(H2Session session) {
+		mSession = session;
 	}
 
 	void add(ClassMapping clazz, long id) {
-		mClasses.add(clazz);
-		mIDs.add(id);
+		if(mSize == mIDs.length) {
+			mClasses = Arrays.copyOf(mClasses, 2 * mSize);
+			mIDs = Arrays.copyOf(mIDs, 2 * mSize);
+		}
+		mClasses[mSize] = clazz;
+		mIDs[mSize++] = id;
 	}
 
 	@Override public boolean hasNext() {
@@ -44,15 +50,16 @@ final class H2ObjectSet<Type> implements ObjectSet<Type> {
 	/** @return Null if the object was deleted since the query. */
 	@SuppressWarnings("unchecked")
 	@Override public Type get(int index) {
-		return (Type)mDatabase.getActiveObject(mClasses.get(index), mIDs.get(index));
+		Objects.checkIndex(index, mSize);
+		return (Type)mSession.getActiveObject(mClasses[index], mIDs[index]);
 	}
 
 	@Override public int size() {
-		return mIDs.size();
+		return mSize;
 	}
 
 	@Override public boolean isEmpty() {
-		return mIDs.isEmpty();
+		return mSize == 0;
 	}
 
 	@Override public Iterator<Type> iterator() {

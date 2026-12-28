@@ -16,4 +16,8 @@ public final class DatabaseException extends RuntimeException {
 		super(message);
 	}
 
+	DatabaseException(String message, Throwable cause) {
+		super(message, cause);
+	}
+
 }
