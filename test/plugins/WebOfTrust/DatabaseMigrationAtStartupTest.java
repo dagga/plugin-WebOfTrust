@@ -96,6 +96,17 @@ public final class DatabaseMigrationAtStartupTest extends AbstractJUnit4BaseTest
 		assertFiles("WebOfTrust.mv.db");
 	}
 
+	/** For example by tools/wotutil. */
+	@Test public void testH2DatabaseCanBeOpenedByItsFileName() throws Exception {
+		WebOfTrust wot = open("h2", H2Database.class);
+		wot.createOwnIdentity(getRandomInsertURI(), "third", true, null);
+		final String content = close(wot);
+
+		mDb4oFile = DatabaseMigration.getFile(mDb4oFile);
+		assertEquals(content, close(open("h2", H2Database.class)));
+		assertFiles("WebOfTrust.db4o", "WebOfTrust.mv.db", "WebOfTrust.mv.db.copied-from");
+	}
+
 	/** If copying fails WebOfTrust must work with db4o, and copy at the next start. */
 	@Test public void testDb4oDatabaseIsUsedIfCopyingFails() throws Exception {
 		// Cannot be replaced by the temporary file of the copy, because it is not empty.

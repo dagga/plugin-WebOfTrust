@@ -489,6 +489,9 @@ public final class WebOfTrust extends WebOfTrustInterface
 	 *     upgrade it before it can be copied at the next start. Also if copying failed.
 	 */
 	private Database openH2Database(File db4oFile, boolean mayUpgrade) {
+		if(db4oFile.getName().endsWith(H2Database.FILE_EXTENSION)) // WOTUtil was started with the new file
+			return H2Database.open(db4oFile, PersistentClasses.CLASSES);
+
 		final File file = DatabaseMigration.getFile(db4oFile);
 		if(DatabaseMigration.isCopyNeeded(db4oFile, file)) {
 			final Db4oDatabase db4o = Db4oDatabaseFile.open(this, db4oFile, mayUpgrade);

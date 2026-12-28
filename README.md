@@ -210,6 +210,8 @@ builders on the filesystem already, so you can fix Eclipse to notice them by:
 
 Do **not** use the following tool upon your database while Freenet is running!  
 **Backup your database** before using it!
+The database is `WebOfTrust/WebOfTrust.mv.db` in the directory of your node. `WebOfTrust.db4o` is the one of
+build0022 and older, it is not used anymore after it was copied.
 
 ```bash
 # Validate semantic integrity of the database and recompute all score values (= "computed trust" in the UI).
