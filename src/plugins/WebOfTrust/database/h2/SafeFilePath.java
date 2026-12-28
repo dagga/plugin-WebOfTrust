@@ -25,7 +25,7 @@ import org.h2.store.fs.FilePathWrapper;
  */
 public final class SafeFilePath extends FilePathWrapper {
 
-	private static final String SCHEME = "freetalk";
+	private static final String SCHEME = "weboftrust";
 
 	static final String PREFIX = SCHEME + ":";
 

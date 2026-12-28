@@ -4,10 +4,12 @@
 package plugins.WebOfTrust.database.h2;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import plugins.WebOfTrust.Persistent;
+import sun.reflect.ReflectionFactory;
 
 /** How the objects of a persistent class which is not abstract are stored in a {@link Table}. */
 final class ClassMapping {
@@ -22,6 +24,9 @@ final class ClassMapping {
 	/** The columns of the fields of the class and of its parent classes. */
 	final List<Column> mColumns;
 
+	/** Those of {@link #mColumns} which refer to persistent objects. */
+	final List<Column> mReferences;
+
 	/** Parameter: The ID. */
 	final String mSelectSQL;
 
@@ -34,7 +39,12 @@ final class ClassMapping {
 	/** Parameter: The ID. */
 	final String mDeleteSQL;
 
-	private final Constructor<? extends Persistent> mConstructor;
+	/**
+	 * Creates an object without executing the constructors and initializers of its class, as the
+	 * deserialization of Java and db4o do: Most persistent classes only have constructors which need
+	 * valid parameters.
+	 */
+	private final Constructor<?> mConstructor;
 
 	ClassMapping(Table table, Class<? extends Persistent> clazz, List<Column> columns) {
 		mTable = table;
@@ -42,12 +52,19 @@ final class ClassMapping {
 		mName = clazz.getSimpleName();
 		mColumns = columns;
 
-		try {
-			mConstructor = clazz.getDeclaredConstructor();
-		} catch(NoSuchMethodException e) {
-			throw new IllegalArgumentException("A persistent class needs a constructor without parameters: " + clazz, e);
+		final List<Column> references = new ArrayList<Column>();
+		for(Column column : columns) {
+			if(column.isReference())
+				references.add(column);
 		}
-		mConstructor.setAccessible(true);
+		mReferences = Collections.unmodifiableList(references);
+
+		try {
+			mConstructor = ReflectionFactory.getReflectionFactory()
+				.newConstructorForSerialization(clazz, Object.class.getDeclaredConstructor());
+		} catch(NoSuchMethodException e) {
+			throw new RuntimeException(e);
+		}
 
 		final StringBuilder names = new StringBuilder();
 		final StringBuilder parameters = new StringBuilder();
@@ -65,21 +82,13 @@ final class ClassMapping {
 		mDeleteSQL = "DELETE FROM \"" + table.mName + "\"" + whereID;
 	}
 
-	/** @return A new object which is not active: Its fields are null, 0 or false. */
+	/** @return A new object which is not active: All its fields are null, 0 or false. */
 	Persistent newInstance() {
-		final Persistent result;
 		try {
-			result = mConstructor.newInstance();
-		} catch(InstantiationException e) {
-			throw new RuntimeException(e);
-		} catch(IllegalAccessException e) {
-			throw new RuntimeException(e);
-		} catch(InvocationTargetException e) {
+			return (Persistent)mConstructor.newInstance();
+		} catch(ReflectiveOperationException e) {
 			throw new RuntimeException(e);
 		}
-		for(Column column : mColumns)
-			column.clear(result);
-		return result;
 	}
 
 }
