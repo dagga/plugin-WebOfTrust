@@ -19,9 +19,9 @@ import freenet.pluginmanager.PluginRespirator;
  * For legacy reasons, the subsystems of WoT expect only a single instance of
  * {@link IdentityDownloader} to exist.
  * On the other hand, to improve code quality, there nowadays
- * are two different implementations running in parallel to deal with different subsets of
+ * are three different implementations running in parallel to deal with different subsets of
  * {@link Identity}s.
- * Thus, this class exists to encapsulate instances of the both of them in a single object.
+ * Thus, this class exists to encapsulate instances of all of them in a single object.
  * 
  * <b>Locking:</b>
  * All implementations of {@link IdentityDownloader} MUST synchronize their database transactions
@@ -48,6 +48,7 @@ import freenet.pluginmanager.PluginRespirator;
  *
  * @see IdentityDownloaderFast
  * @see IdentityDownloaderSlow
+ * @see IdentityDownloaderRandom
  */
 public final class IdentityDownloaderController implements IdentityDownloader, Daemon {
 
@@ -73,6 +74,8 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 
 	private final IdentityDownloaderFast mIdentityDownloaderFast;
 
+	private final IdentityDownloaderRandom mIdentityDownloaderRandom;
+
 	private final IdentityDownloader[] mDownloaders;
 
 
@@ -81,13 +84,17 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		if(!USE_LEGACY_REFERENCE_IMPLEMENTATION) {
 			mIdentityDownloaderSlow = new IdentityDownloaderSlow(this);
 			mIdentityDownloaderFast = new IdentityDownloaderFast(this);
+			mIdentityDownloaderRandom
+				= new IdentityDownloaderRandom(this, mIdentityDownloaderFast);
 			mDownloaders = new IdentityDownloader[] {
 				mIdentityDownloaderFast,
-				mIdentityDownloaderSlow
+				mIdentityDownloaderSlow,
+				mIdentityDownloaderRandom
 			};
 		} else {
 			mIdentityDownloaderSlow = null;
 			mIdentityDownloaderFast = null;
+			mIdentityDownloaderRandom = null;
 			mDownloaders = new IdentityDownloader[] {
 				new IdentityFetcher(wot, pr, q, this)
 			};
@@ -112,6 +119,14 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 	 * Otherwise returns null. */
 	public IdentityDownloaderFast getIdentityDownloaderFast() {
 		return mIdentityDownloaderFast;
+	}
+
+	/**
+	 * If {@link #USE_LEGACY_REFERENCE_IMPLEMENTATION} is false, returns our
+	 * {@link IdentityDownloaderRandom}.
+	 * Otherwise returns null. */
+	public IdentityDownloaderRandom getIdentityDownloaderRandom() {
+		return mIdentityDownloaderRandom;
 	}
 
 	@Override public void start() {

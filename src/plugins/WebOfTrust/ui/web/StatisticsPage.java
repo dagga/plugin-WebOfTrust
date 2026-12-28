@@ -36,6 +36,8 @@ import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast.IdentityDownloaderFastStatistics;
+import plugins.WebOfTrust.network.input.IdentityDownloaderRandom;
+import plugins.WebOfTrust.network.input.IdentityDownloaderRandom.IdentityDownloaderRandomStatistics;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow.IdentityDownloaderSlowStatistics;
 import plugins.WebOfTrust.ui.web.WebInterface.StatisticsPNGWebInterfaceToadlet;
@@ -72,6 +74,7 @@ public class StatisticsPage extends WebPageImpl {
 		makeSummary();
 		makePlotBox();
 		makeIdentityDownloaderFastBox();
+		makeIdentityDownloaderRandomBox();
 		makeIdentityDownloaderSlowBox();
 		makeIdentityDownloaderSlowQueueBox();
 		makeIdentityFileQueueBox();
@@ -336,6 +339,33 @@ public class StatisticsPage extends WebPageImpl {
 			+ " " + s.mScheduledForStoppingDownloads));
 		ul.addChild(new HTMLNode("li", l.getString(p + "RunningDownloads")
 			+ " " + s.mRunningDownloads));
+		ul.addChild(new HTMLNode("li", l.getString(p + "DownloadedEditions")
+			+ " " + s.mDownloadedEditions));
+		ul.addChild(new HTMLNode("li", l.getString(p + "DownloadProcessingFailures")
+			+ " " + s.mDownloadProcessingFailures));
+		
+		box.addChild(ul);
+	}
+
+	private void makeIdentityDownloaderRandomBox() {
+		IdentityDownloaderRandom downloader
+			= mWebOfTrust.getIdentityDownloaderController().getIdentityDownloaderRandom();
+		
+		if(downloader == null)
+			return;
+		
+		BaseL10n l = l10n();
+		String p = "StatisticsPage.IdentityDownloaderRandomBox.";
+		HTMLNode box = addContentBox(l.getString(p + "Header"));
+		HTMLNode ul = new HTMLNode("ul");
+		IdentityDownloaderRandomStatistics s = downloader.new IdentityDownloaderRandomStatistics();
+		
+		ul.addChild(new HTMLNode("li", l.getString(p + "RunningDownloads")
+			+ " " + s.mRunningDownloads));
+		ul.addChild(new HTMLNode("li", l.getString(p + "Candidates")
+			+ " " + s.mCandidates));
+		ul.addChild(new HTMLNode("li", l.getString(p + "Rounds")
+			+ " " + s.mRounds));
 		ul.addChild(new HTMLNode("li", l.getString(p + "DownloadedEditions")
 			+ " " + s.mDownloadedEditions));
 		ul.addChild(new HTMLNode("li", l.getString(p + "DownloadProcessingFailures")

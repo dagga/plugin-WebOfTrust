@@ -80,6 +80,8 @@ import freenet.node.Node;
  * {@link IdentityInserter#insertNowForUnitTests(String)}. Without that, a new edition of D would
  * reach A only after up to 3 days per hop.
  *
+ * Then the test checks that the {@link IdentityDownloaderRandom} finds an edition without hints.
+ *
  * Last, the test checks that inserts are recorded without error although the
  * IdentityDownloaderFast usually imports a new edition of an OwnIdentity before the
  * IdentityInserter has noticed the end of its insert, see the end of the test.
@@ -204,6 +206,7 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		return "freenet:NONE,"
 		     + "plugins.WebOfTrust.IdentityInserter:DEBUG,"
 		     + "plugins.WebOfTrust.network.input.IdentityDownloaderFast:MINOR,"
+		     + "plugins.WebOfTrust.network.input.IdentityDownloaderRandom:MINOR,"
 		     + "plugins.WebOfTrust.network.input.IdentityDownloaderSlow:MINOR";
 	}
 
@@ -298,6 +301,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		assertDownloadedBySlowOnly();
 		assertScoresEqualRebuiltDatabase();
 
+		assertRandomSubscriptionFindsEditionWithoutHint();
+
 		System.out.println(LOG + "Test finished! Total time: " + total);
 		printNodeStatistics();
 
@@ -315,6 +320,31 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 				insertErrors.add(e);
 		}
 		assertEquals(new ArrayList<String>(), insertErrors);
+	}
+
+	/**
+	 * Phase 5 (GitHub issue #28): A must download a new edition of D although no one publishes a hint
+	 * about it: C and B are not inserted again. The {@link IdentityDownloaderRandom} of A must find it
+	 * when its first round starts. */
+	private void assertRandomSubscriptionFindsEditionWithoutHint() throws Exception {
+		long editionOfD = forceReinsert(D);
+		waitForFetchBySubscription(C, D, editionOfD);
+		IdentityDownloaderRandom random
+			= mWoTs[A].getIdentityDownloaderController().getIdentityDownloaderRandom();
+		synchronized(mWoTs[A]) {
+			assertEquals("There must be no hint which A could have got", editionOfD - 1,
+				mWoTs[A].getIdentityByID(mOwnIdentities[D].getID()).getLastFetchedEdition());
+		}
+		assertEquals(0, random.new IdentityDownloaderRandomStatistics().mRunningDownloads);
+		random.startRoundForUnitTests();
+		assertEquals("Must subscribe to C and D", 2,
+			random.new IdentityDownloaderRandomStatistics().mRunningDownloads);
+		// No nudge: The new subscription must find it on its own.
+		waitForFetchByHint(A, D, editionOfD);
+		IdentityDownloaderRandom.IdentityDownloaderRandomStatistics s
+			= random.new IdentityDownloaderRandomStatistics();
+		assertTrue(s.mDownloadedEditions >= 1);
+		assertEquals(0, s.mDownloadProcessingFailures);
 	}
 
 	/** Trust value which D gives to E in phase 4 of the test. */

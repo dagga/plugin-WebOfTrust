@@ -89,7 +89,8 @@ import freenet.support.io.NativeThread;
  * {@link IdentityDownloaderSlow} which deals with the rest of them in a less expensive manner:  
  * It downloads editions only when there is an {@link EditionHint} indicating that the editions do
  * very likely exist.  
- * EditionHints are obtained from remote Identitys (and thus could be fake).
+ * EditionHints are obtained from remote Identitys (and thus could be fake).  
+ * {@link IdentityDownloaderRandom} also subscribes to a small, changing group of the others.
  * 
  * (Therefore IdentityDownloaderFast does *not* use {@link USKManager#hintUpdate(USK, long,
  * ClientContext)} like its predecessor {@link IdentityFetcher} did.  
@@ -539,7 +540,7 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/** Must be called while synchronized on {@link #mWoT}. */
-	private boolean shouldDownload(Identity identity) {
+	boolean shouldDownload(Identity identity) {
 		for(Score s : mWoT.getScores(identity)) {
 			if(shouldDownload(s))
 				return true;
@@ -595,7 +596,7 @@ public final class IdentityDownloaderFast implements
 	 * value of >= 0, so only those are checked.
 	 * 
 	 * Must be called while synchronized on {@link #mWoT}. */
-	private IdentifierHashSet<Identity> getIdentitiesToDownload() {
+	IdentifierHashSet<Identity> getIdentitiesToDownload() {
 		// TODO: Performance: Use an initial size of MAX_OWNIDENTITY_TRUSTEE_AMOUNT * 2 once such a
 		// constant exists. Since WoT currently is intended to be used by a single user this will
 		// typically contain the number of trustees of an OwnIdentity, so this fits into memory.
@@ -1420,6 +1421,13 @@ public final class IdentityDownloaderFast implements
 				throw new IllegalStateException("Downloads were started already!");
 			
 			mUSKSubscriber = subscriber;
+		}
+	}
+
+	/** For {@link IdentityDownloaderRandom}. Is null in unit tests. */
+	USKSubscriber getUSKSubscriber() {
+		synchronized(mLock) {
+			return mUSKSubscriber;
 		}
 	}
 
