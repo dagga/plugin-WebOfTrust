@@ -88,7 +88,8 @@ CHANGELOG
   up to about 100 identities which were active in the last two weeks, and
   changes them every hour. The Statistics page shows how many files this
   has downloaded. This causes some more network traffic, but far less
-  than build0021, which subscribed to all identities.
+  than build0021, which subscribed to all identities. The number of
+  subscriptions does not grow with the size of the network.
 
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
