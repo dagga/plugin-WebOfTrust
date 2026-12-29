@@ -74,6 +74,10 @@ CHANGELOG
     GetIdentitiesByScore, no imports     1.10 s     1.12 s     0.54 s
     Memory of the process, maximum       827 MB     844 MB    1113 MB
 
+  This was measured before issues #39 and #40 were done. A shorter
+  measurement afterwards, with another copy and other lists: about 4400
+  trust lists per minute, 269 with build0022, and 884 MB of memory at most.
+
   build0021 did not finish computing the Scores after a single changed
   trust value within 36 minutes.
   build0023 does not need more memory than build0022, Java only uses more
