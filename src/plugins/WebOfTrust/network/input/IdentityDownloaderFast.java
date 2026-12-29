@@ -33,6 +33,7 @@ import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
+import plugins.WebOfTrust.exceptions.DuplicateTrustException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.util.DetachableClientCallback;
@@ -608,6 +609,13 @@ public final class IdentityDownloaderFast implements
 						return true;
 				} catch(NotTrustedException e) {
 					// The rank did not come from the OwnIdentity which provided the Score.
+				} catch(DuplicateTrustException e) {
+					// Only happens while WebOfTrust.deleteDuplicateObjects() repairs the database,
+					// which must not fail because of this.
+					for(Trust t : mWoT.getReceivedTrusts(s.getTrustee())) {
+						if(t.getTruster().getID().equals(s.getTruster().getID()) && t.getValue() >= 0)
+							return true;
+					}
 				}
 			}
 		
