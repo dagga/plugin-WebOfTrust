@@ -39,6 +39,8 @@ import freenet.support.Logger;
  * <li>{@link Thread#interrupt()} does not close the file, as it does for the {@link FileChannel}s of
  * Java.</li>
  * </ul>
+ * Like with the default one, reading does not wait for a write or for the disk: Otherwise clients which
+ * only read would be slow while trust lists are imported, as each commit waits for the disk.
  * Only public because H2 creates the objects by reflection.
  */
 public class SafeFilePath extends FilePathWrapper {
@@ -83,7 +85,13 @@ public class SafeFilePath extends FilePathWrapper {
 			}
 			hasClosedMark = hasClosedMark(path);
 		}
-		return new SafeFile(openDiskFile(path, mode), hasClosedMark);
+		final DiskFile file = openDiskFile(path, mode);
+		try {
+			return new SafeFile(file, new RandomAccessFile(path, "r"), hasClosedMark);
+		} catch(IOException e) {
+			file.close();
+			throw e;
+		}
 	}
 
 	/** @return True if the file was closed, and nothing was written afterwards. */
@@ -166,14 +174,22 @@ public class SafeFilePath extends FilePathWrapper {
 
 		private final DiskFile mFile;
 
+		/**
+		 * The same file, for {@link #read(ByteBuffer, long)}. The operating system returns what was
+		 * written with {@link #mFile} at once. H2 only reads what was written completely, and does not
+		 * overwrite what may still be read.
+		 * Is its own lock, which is only held while reading. It is needed because of the position. */
+		private final RandomAccessFile mReader;
+
 		/** True if something was written since the last {@link #force(boolean)}. */
 		private boolean mIsDirty = false;
 
 		private boolean mHasClosedMark;
 
 		/** @param hasClosedMark See {@link #hasClosedMark(String)}. */
-		SafeFile(DiskFile file, boolean hasClosedMark) {
+		SafeFile(DiskFile file, RandomAccessFile reader, boolean hasClosedMark) {
 			mFile = file;
+			mReader = reader;
 			mHasClosedMark = hasClosedMark;
 		}
 
@@ -191,16 +207,23 @@ public class SafeFilePath extends FilePathWrapper {
 		}
 
 		@Override public synchronized int read(ByteBuffer target) throws IOException {
+			return read(mFile, target);
+		}
+
+		/** Not synchronized, see {@link #mReader}. */
+		@Override public int read(ByteBuffer target, long position) throws IOException {
+			synchronized(mReader) {
+				mReader.seek(position);
+				return read(mReader, target);
+			}
+		}
+
+		private static int read(RandomAccessFile file, ByteBuffer target) throws IOException {
 			final byte[] bytes = new byte[target.remaining()];
-			final int length = mFile.read(bytes);
+			final int length = file.read(bytes);
 			if(length > 0)
 				target.put(bytes, 0, length);
 			return length;
-		}
-
-		@Override public synchronized int read(ByteBuffer target, long position) throws IOException {
-			mFile.seek(position);
-			return read(target);
 		}
 
 		@Override public synchronized int write(ByteBuffer source) throws IOException {
@@ -255,7 +278,11 @@ public class SafeFilePath extends FilePathWrapper {
 		}
 
 		@Override protected void implCloseChannel() throws IOException {
-			mFile.close();
+			try {
+				mFile.close();
+			} finally {
+				mReader.close();
+			}
 		}
 	}
 
