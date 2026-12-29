@@ -819,6 +819,106 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		while(q.poll() != null);
 	}
 
+	// getMaxRunningDownloadCount() ///////////////////////////////////////////////////////////////
+
+	/** A and A2 give hints for 500 identities each. */
+	private void setUpLongQueue() {
+		for(String source : new String[] { URI_A, URI_A2 }) {
+			IdentityXml xml = new IdentityXml("A", true);
+			for(int i = 0; i < 500; ++i)
+				xml.trust(getRandomRequestURI().toString(), 1, 100, "");
+			xml.importAs(mWoT, source, 1);
+		}
+	}
+
+	/** Lets all running downloads fail in a way which deletes their hints, then starts others. */
+	private void finishAllAndRefill() {
+		for(FakeGetter g : mFetches)
+			callOnFailure(g, FetchExceptionMode.DATA_NOT_FOUND);
+		mFetches.clear();
+		mSlow.run();
+	}
+
+	private AdaptiveDownloadLimit getLimit() throws Exception {
+		return (AdaptiveDownloadLimit)getField(mSlow, "mMaxRunningDownloads");
+	}
+
+	/** GitHub issue #31: If no downloads were left when new ones could be started then more are
+	 *  started at once. */
+	@Test public void testLimitIsRaisedIfDownloadsRunOut() throws Exception {
+		setUpLongQueue();
+		mSlow.run();
+		for(int i = 1; i < AdaptiveDownloadLimit.OBSERVATIONS; ++i) {
+			finishAllAndRefill();
+			assertEquals(64, mFetches.size());
+		}
+		assertEquals(64, mSlow.getMaxRunningDownloadCount());
+		assertEquals(32, mSlow.getMinRunningDownloadCount());
+		finishAllAndRefill();
+		assertEquals(80, mFetches.size());
+		assertEquals(80, statistics().mRunningDownloads);
+		assertEquals(80, statistics().mMaxRunningDownloads);
+		assertEquals(40, mSlow.getMinRunningDownloadCount());
+		assertNoErrorsLogged();
+	}
+
+	/** If the IdentityFileQueue is full then a higher limit would only make it fuller. */
+	@Test public void testLimitIsNotRaisedIfOutputQueueWasFull() throws Exception {
+		setUpLongQueue();
+		mSlow.run();
+		for(int i = 1; i < AdaptiveDownloadLimit.OBSERVATIONS; ++i)
+			finishAllAndRefill();
+		IdentityFileQueue q = mWoT.getIdentityFileQueue();
+		for(int i = 0; i <= q.getSizeSoftLimit(); ++i) {
+			q.add(new IdentityFileQueue.IdentityFileStream(
+				new FreenetURI(IdentityXml.uriWithEdition(URI_D, i)),
+				new ByteArrayInputStream(new byte[0])));
+		}
+		finishAllAndRefill();
+		assertEquals(0, mFetches.size());
+		while(q.poll() != null);
+		mSlow.run();
+		assertEquals(64, mFetches.size());
+		finishAllAndRefill();
+		assertEquals(64, mFetches.size());
+	}
+
+	@Test public void testLimitIsNotRaisedIfQueueIsShort() throws Exception {
+		setUpChain();
+		for(int i = 0; i < 3 * AdaptiveDownloadLimit.OBSERVATIONS; ++i)
+			mSlow.run();
+		assertEquals(1, statistics().mRunningDownloads);
+		assertEquals(64, mSlow.getMaxRunningDownloadCount());
+	}
+
+	/** If the limit is lowered below the number of running downloads then none are cancelled, but
+	 *  no new ones are started until enough have finished. */
+	@Test public void testLimitIsLoweredBelowRunningDownloads() throws Exception {
+		setUpLongQueue();
+		AdaptiveDownloadLimit limit = getLimit();
+		for(int i = 0; i <= AdaptiveDownloadLimit.OBSERVATIONS; ++i) {
+			limit.onRefillStarted(0, 0);
+			limit.onRefillFinished(limit.get(), 0);
+		}
+		mSlow.run();
+		assertEquals(80, mFetches.size());
+		for(int i = 0; i <= AdaptiveDownloadLimit.OBSERVATIONS; ++i) {
+			limit.onRefillFinished(limit.get(), 0);
+			limit.onRefillStarted(80, AdaptiveDownloadLimit.MIN_INTERVAL_MS);
+		}
+		assertEquals(64, mSlow.getMaxRunningDownloadCount());
+
+		mSlow.run();
+		assertEquals(80, mFetches.size());
+		assertEquals(80, statistics().mRunningDownloads);
+		for(int i = 0; i < 17; ++i)
+			fail(mFetches.get(i), FetchExceptionMode.DATA_NOT_FOUND);
+		mSlow.run();
+		assertEquals(81, mFetches.size());
+		assertEquals(64, statistics().mRunningDownloads);
+		assertNoErrorsLogged();
+	}
+
 	// onFailure() ////////////////////////////////////////////////////////////////////////////////
 
 	/** DataNotFound deletes all hints for the edition, also if multiple sources gave a hint for
