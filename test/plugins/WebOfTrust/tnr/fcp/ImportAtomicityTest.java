@@ -97,14 +97,21 @@ public final class ImportAtomicityTest extends AbstractJUnit4BaseTest {
 
 	/** @return Everything which an import changes, except the identity H itself. */
 	private static String dump(NamedNetwork network) throws Exception {
+		String h = network.id("H");
+		StringBuilder result = new StringBuilder();
+		for(String line : dumpEverything(network).split("\n")) {
+			if(!line.startsWith(h + " type="))
+				result.append(line).append('\n');
+		}
+		return result.toString();
+	}
+
+	/** @return Everything which an import changes. */
+	static String dumpEverything(NamedNetwork network) throws Exception {
 		WebOfTrust wot = network.mWoT;
 		StringBuilder result = new StringBuilder();
 		synchronized(wot) {
-			String h = network.id("H");
-			for(String line : new CanonicalDump().dump(wot).split("\n")) {
-				if(!line.startsWith(h + " type="))
-					result.append(line).append('\n');
-			}
+			result.append(new CanonicalDump().dump(wot));
 			IdentityDownloaderController controller = wot.getIdentityDownloaderController();
 			synchronized(controller) {
 				List<String> lines = new ArrayList<String>();
