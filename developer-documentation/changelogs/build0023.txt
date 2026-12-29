@@ -94,6 +94,10 @@ CHANGELOG
   it on to WoT. WoT now notices this within two minutes and downloads
   the file. This also applies to directly trusted identities.
 
+- Assigning or removing a trust value of 0 now always starts or stops the
+  subscription to the identity. This was forgotten if the score of the
+  identity stayed the same.
+
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
   database, and undoes the whole transaction.

@@ -3440,6 +3440,21 @@ public final class WebOfTrust extends WebOfTrustQueries
 			mFullScoreComputationNeeded = true;
 		}
 
+		// IdentityDownloaderFast downloads the Identitys to which an OwnIdentity gives a Trust >= 0.
+		// A Trust of 0 can be created or removed without changing the Score, e.g. if the trustee
+		// also received a Trust of 0 from someone else. So ensure that it is always told about the
+		// trustee by storeFetchCommandsAfterScoreChangesWithoutCommit().
+		// No Score was changed yet, so this is the state before the change.
+		final Trust anyTrust = newTrust != null ? newTrust : oldTrust;
+		if(!trustWasModified && anyTrust.getTruster() instanceof OwnIdentity) {
+			try {
+				// Must re-query the identity since oldTrust can be a clone()
+				storeFetchStateBeforeScoreChange(getIdentityByID(anyTrust.getTrustee().getID()));
+			} catch(UnknownIdentityException e) {
+				throw new RuntimeException(e);
+			}
+		}
+
 		if(!mFullScoreComputationNeeded && (trustWasCreated || trustWasModified)) {
 			// We've determined that the conditions are met for this function to be able to do its
 			// main job of updating the Scores so we do that now.
