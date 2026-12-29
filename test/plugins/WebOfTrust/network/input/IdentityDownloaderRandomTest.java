@@ -44,6 +44,7 @@ import freenet.client.async.USKRetriever;
 import freenet.client.async.USKRetrieverCallback;
 import freenet.keys.USK;
 import freenet.node.RequestClient;
+import freenet.node.RequestStarter;
 
 /** Tests {@link IdentityDownloaderRandom} without a Freenet node. */
 public final class IdentityDownloaderRandomTest extends AbstractJUnit4BaseTest {
@@ -430,5 +431,20 @@ public final class IdentityDownloaderRandomTest extends AbstractJUnit4BaseTest {
 		assertTrue(IdentityDownloaderRandom.ROUND_DURATION_MS >= MINUTES.toMillis(15));
 		assertTrue(IdentityDownloaderRandom.ROUND_DURATION_MS * MAX_ROUNDS_PER_TURN
 			<= MINUTES.toMillis(90));
+	}
+
+	/**
+	 * With a higher priority the searches of the random subscriptions occupied all SSK requests of a
+	 * new node, and the downloads of its 33 000 {@link EditionHint}s almost stopped.
+	 * In RequestStarter of fred a higher number is a lower priority. */
+	@Test public void testPriorityIsLowerThanOfEditionHints() {
+		// fred uses the progress priority for the first search of each subscription.
+		assertTrue(mDownloader.getPollingPriorityProgress() > IdentityDownloaderSlow.DOWNLOAD_PRIORITY);
+		assertTrue(mDownloader.getPollingPriorityNormal() > IdentityDownloaderSlow.DOWNLOAD_PRIORITY);
+		// Would never be downloaded otherwise.
+		assertTrue(mDownloader.getPollingPriorityProgress()
+			<= RequestStarter.MINIMUM_FETCHABLE_PRIORITY_CLASS);
+		assertTrue(mDownloader.getPollingPriorityNormal()
+			<= RequestStarter.MINIMUM_FETCHABLE_PRIORITY_CLASS);
 	}
 }

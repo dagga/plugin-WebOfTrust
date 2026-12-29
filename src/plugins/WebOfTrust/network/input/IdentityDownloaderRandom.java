@@ -47,6 +47,7 @@ import freenet.client.async.USKRetrieverCallback;
 import freenet.keys.FreenetURI;
 import freenet.keys.USK;
 import freenet.node.PrioRunnable;
+import freenet.node.RequestStarter;
 import freenet.pluginmanager.PluginRespirator;
 import freenet.support.CurrentTimeUTC;
 import freenet.support.Logger;
@@ -127,6 +128,19 @@ public final class IdentityDownloaderRandom implements
 	/** We use this many subscriptions even if this exceeds {@link #MAX_SUBSCRIPTIONS} because the
 	 *  {@link IdentityDownloaderFast} has many. */
 	public static final int MIN_RANDOM_SUBSCRIPTIONS = 32;
+
+	/**
+	 * Is lower than {@link IdentityDownloaderSlow#DOWNLOAD_PRIORITY}: A new subscription starts many
+	 * requests which search for editions which probably do not exist, while an {@link EditionHint}
+	 * almost always is about one which does. When this was higher the searches occupied all SSK
+	 * requests which the node may run at once, so on a new node only 15 instead of 700 files per
+	 * minute were downloaded.
+	 *
+	 * Is used for both the normal and the progress polling priority because fred does the first
+	 * search of a subscription with the latter.
+	 *
+	 * Also see the file "developer-documentation/RequestClient and priority map.txt" */
+	public static final short DOWNLOAD_PRIORITY = RequestStarter.PREFETCH_PRIORITY_CLASS;
 
 	/** Identitys of which we have not downloaded anything for this time are considered as
 	 *  inactive. */
@@ -499,11 +513,11 @@ public final class IdentityDownloaderRandom implements
 	}
 
 	@Override public short getPollingPriorityNormal() {
-		return IdentityDownloaderFast.DOWNLOAD_PRIORITY_POLLING;
+		return DOWNLOAD_PRIORITY;
 	}
 
 	@Override public short getPollingPriorityProgress() {
-		return IdentityDownloaderFast.DOWNLOAD_PRIORITY_PROGRESS;
+		return DOWNLOAD_PRIORITY;
 	}
 
 	/* IdentityDownloader */
