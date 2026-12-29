@@ -339,7 +339,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		random.startRoundForUnitTests();
 		assertEquals("Must subscribe to C and D", 2,
 			random.new IdentityDownloaderRandomStatistics().mRunningDownloads);
-		// No nudge: The new subscription must find it on its own.
+		// No nudge: The new subscription must find it on its own. It also must get it if fred holds
+		// it back, see FoundEditionsChecker, which then takes up to two minutes.
 		waitForFetchByHint(A, D, editionOfD);
 		IdentityDownloaderRandom.IdentityDownloaderRandomStatistics s
 			= random.new IdentityDownloaderRandomStatistics();

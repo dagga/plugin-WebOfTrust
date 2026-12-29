@@ -237,6 +237,12 @@ public final class IdentityDownloaderFast implements
 	private volatile DelayedBackgroundJob mDownloadSchedulerThread
 		= MockDelayedBackgroundJob.DEFAULT;
 
+	/** Regularly runs the {@link FoundEditionsChecker} of the {@link FredUSKSubscriber}, which also
+	 *  is the one of {@link IdentityDownloaderRandom}.
+	 *  Stays the default if there is no node, i.e. in unit tests. */
+	private volatile DelayedBackgroundJob mFoundEditionsCheckerThread
+		= MockDelayedBackgroundJob.DEFAULT;
+
 	/**
 	 * Key = {@link Identity#getID()}.
 	 * 
@@ -399,6 +405,21 @@ public final class IdentityDownloaderFast implements
 					};
 				}
 				
+				if(mUSKSubscriber instanceof FredUSKSubscriber) {
+					final FoundEditionsChecker checker
+						= ((FredUSKSubscriber)mUSKSubscriber).mFoundEditionsChecker;
+					mFoundEditionsCheckerThread = new TickerDelayedBackgroundJob(new Runnable() {
+						@Override public void run() {
+							try {
+								checker.run();
+							} finally {
+								mFoundEditionsCheckerThread.triggerExecution();
+							}
+						}
+					}, "WoT FoundEditionsChecker", FoundEditionsChecker.CHECK_DELAY_MS, ticker);
+					mFoundEditionsCheckerThread.triggerExecution();
+				}
+				
 				// Set the volatile mDownloadSchedulerThread after everything which stop() must
 				// cleanup is initialized to ensure that stop() can use the variable (without
 				// synchronization) to check whether cleanup will cover everything.
@@ -467,7 +488,10 @@ public final class IdentityDownloaderFast implements
 		assert !mDownloadSchedulerThread.isTerminated() : "stop() called already";
 		
 		mDownloadSchedulerThread.terminate();
+		mFoundEditionsCheckerThread.terminate();
 		try {
+			mFoundEditionsCheckerThread.waitForTermination(Long.MAX_VALUE);
+			
 			// We must wait without timeout since we need to cancel our requests at the core of
 			// Freenet (see below synchronized(mLock)) and the job thread might create requests
 			// until it is terminated.
@@ -1371,7 +1395,21 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/** {@link USKSubscriber} which uses fred's {@link USKManager}. */
-	private final class FredUSKSubscriber implements USKSubscriber {
+	private final class FredUSKSubscriber
+			implements USKSubscriber, FoundEditionsChecker.USKTracker {
+
+		private final FoundEditionsChecker mFoundEditionsChecker = new FoundEditionsChecker(this);
+
+		@Override public long getLatestFoundEdition(USK usk) {
+			return mUSKManager.lookupLatestSlot(usk);
+		}
+
+		/** Does the same as fred does when it delivers an edition. */
+		@Override public void download(USKRetriever retriever, USK usk, long edition) {
+			retriever.onFoundEdition(edition, usk.copy(edition), mClientContext, false, (short)-1,
+				null, false, false);
+		}
+
 		@Override public USKRetriever subscribe(USK usk, USKRetrieverCallback callback) {
 			FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
 			// Because archives can become huge and WoT does not use them, we should disallow them.
@@ -1399,11 +1437,16 @@ public final class IdentityDownloaderFast implements
 			// getPollingPriorityProgress() which it could use to obtain the priority?
 			short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
 
-			return mUSKManager.subscribeContent(
-				usk, callback, true, fetchContext, fetchPriority, mRequestClient);
+			FoundEditionsChecker.Subscription subscription
+				= new FoundEditionsChecker.Subscription(usk, callback);
+			USKRetriever retriever = mUSKManager.subscribeContent(
+				usk, subscription, true, fetchContext, fetchPriority, mRequestClient);
+			mFoundEditionsChecker.add(retriever, subscription);
+			return retriever;
 		}
 
 		@Override public void unsubscribe(USKRetriever retriever) {
+			mFoundEditionsChecker.remove(retriever);
 			retriever.cancel(mClientContext);
 			mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
 		}
