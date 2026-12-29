@@ -3814,11 +3814,13 @@ public final class WebOfTrust extends WebOfTrustQueries
 								oldGivenTrust.getValue(), oldGivenTrust.getComment());
 						// IdentityDownloaderSlow re-creates its EditionHints from it.
 						newGivenTrust.setTrusteeEdition(oldGivenTrust.getTrusteeEdition());
-						// The clients of the SubscriptionManager are not told about the new Trust, so it
-						// must be equal. But if newIdentity is fetched its edition is required, see
-						// Trust.startupDatabaseIntegrityTest(): OwnIdentitys don't update it.
-						if(newIdentity.getCurrentEditionFetchState() != FetchState.Fetched)
-							newGivenTrust.forceSetTrusterEdition(oldGivenTrust.getTrusterEdition());
+						// The clients of the SubscriptionManager are not told about the new Trust, so -1,
+						// i.e. "none", must not become 0. But if newIdentity is fetched its edition is
+						// required, see Trust.startupDatabaseIntegrityTest().
+						// TODO: Other editions are still changed to the one of newIdentity.
+						if(oldGivenTrust.getTrusterEdition() == -1
+								&& newIdentity.getCurrentEditionFetchState() != FetchState.Fetched)
+							newGivenTrust.forceSetTrusterEdition(-1);
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
