@@ -90,7 +90,7 @@ CHANGELOG
   published a file which mentions them: Of 100 active identities 18 had a
   newer edition which the node did not know of. Now WoT also subscribes to
   up to about 100 identities which were active in the last two weeks, and
-  changes them every hour. The Statistics page shows how many files this
+  changes them every 20 minutes. The Statistics page shows how many files this
   has downloaded. This causes some more network traffic, but far less
   than build0021, which subscribed to all identities. The number of
   subscriptions does not grow with the size of the network.

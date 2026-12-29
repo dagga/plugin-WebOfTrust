@@ -80,7 +80,7 @@ import freenet.support.io.NativeThread;
  * <b>Scalability:</b>
  * Neither the amount of subscriptions nor the work of choosing them may depend on the size of the
  * network: The subscriptions are limited as described above, and at most {@link #MAX_EXAMINED}
- * Identitys are examined once per hour. If there are more active Identitys than candidates then the
+ * Identitys are examined once per round. If there are more active Identitys than candidates then the
  * most recent ones are preferred, and the others are still downloaded by the
  * IdentityDownloaderSlow. So a growing network makes this class less complete, not more expensive.
  *
@@ -101,8 +101,14 @@ public final class IdentityDownloaderRandom implements
 		Daemon,
 		USKRetrieverCallback {
 
-	/** After this time the Identitys are replaced by others. */
-	public static final long ROUND_DURATION_MS = HOURS.toMillis(1);
+	/**
+	 * After this time the Identitys are replaced by others.
+	 * Is long enough for the search which fred does when a subscription is started: On a real node
+	 * almost all files arrived in the first 8 minutes of a round. When this was an hour there was
+	 * hardly any download for the rest of it.
+	 * The load on the network is still limited, see {@link #MAX_SUBSCRIPTIONS}: A round starts at
+	 * most that many searches, however large the network is. */
+	public static final long ROUND_DURATION_MS = MINUTES.toMillis(20);
 
 	/**
 	 * Delay of the first round after startup. Lets the node connect to its peers first.

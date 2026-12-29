@@ -6,6 +6,7 @@ package plugins.WebOfTrust.network.input;
 import static java.util.concurrent.TimeUnit.DAYS;
 import static org.junit.Assert.*;
 import static plugins.WebOfTrust.network.input.IdentityDownloaderFast.DOWNLOAD_PRIORITY_POLLING;
+import static java.util.concurrent.TimeUnit.MINUTES;
 import static plugins.WebOfTrust.network.input.IdentityDownloaderRandom.MAX_ROUNDS_PER_TURN;
 import static plugins.WebOfTrust.network.input.IdentityDownloaderRandom.MAX_SUBSCRIPTIONS;
 import static plugins.WebOfTrust.network.input.IdentityDownloaderRandom.MIN_RANDOM_SUBSCRIPTIONS;
@@ -420,5 +421,14 @@ public final class IdentityDownloaderRandomTest extends AbstractJUnit4BaseTest {
 
 	@Override protected WebOfTrust getWebOfTrust() {
 		return mWebOfTrust;
+	}
+
+	/**
+	 * On a real node almost all files arrived in the first 8 minutes of a round, so with rounds of
+	 * an hour WoT did nothing most of the time and an edition could be noticed 4 hours late. */
+	@Test public void testDurationUntilNextTurn() {
+		assertTrue(IdentityDownloaderRandom.ROUND_DURATION_MS >= MINUTES.toMillis(15));
+		assertTrue(IdentityDownloaderRandom.ROUND_DURATION_MS * MAX_ROUNDS_PER_TURN
+			<= MINUTES.toMillis(90));
 	}
 }
