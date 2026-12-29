@@ -90,6 +90,9 @@ CHANGELOG
   has downloaded. This causes some more network traffic, but far less
   than build0021, which subscribed to all identities. The number of
   subscriptions does not grow with the size of the network.
+  Also, sometimes Freenet had found a new identity file but did not pass
+  it on to WoT. WoT now notices this within two minutes and downloads
+  the file. This also applies to directly trusted identities.
 
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
