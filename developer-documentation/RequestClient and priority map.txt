@@ -2,8 +2,9 @@ All priority-classes are defined in class RequestStarter.
 
 Fetches:
   RequestClient WebOfTrust.mRequestClient:
-	Identity USK subscriptions (IdentityDownloaderFast and IdentityDownloaderRandom): Normal polling priority: UPDATE_PRIORITY_CLASS, Progress polling priority: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+	Identity USK subscriptions (IdentityDownloaderFast): Normal polling priority: UPDATE_PRIORITY_CLASS, Progress polling priority: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
 	Identity SSK edition hint fetches: BULK_SPLITFILE_PRIORITY_CLASS
+	Identity USK subscriptions of a random group (IdentityDownloaderRandom): PREFETCH_PRIORITY_CLASS for both polling priorities. Must be lower than the one of the edition hint fetches.
 
   RequestClient IdentityDownloaderRealtime.REQUEST_CLIENT (the only one with the realtime flag):
 	One download of an Identity which the user starts to trust: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
