@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import plugins.WebOfTrust.database.Constraint;
 import plugins.WebOfTrust.database.Database;
@@ -60,11 +61,54 @@ public final class Db4oDatabase implements Database {
 		mContainer.store(object);
 	}
 
+	@Override public void readFields(Class<? extends Persistent> type, Consumer<Object[]> reader,
+			String... fieldNames) {
+
+		final Field[] fields = new Field[fieldNames.length];
+		for(int i = 0; i < fields.length; ++i) {
+			fields[i] = getField(type, fieldNames[i]);
+			if(Persistent.class.isAssignableFrom(fields[i].getType()))
+				throw new IllegalArgumentException("Refers to a persistent object: " + fields[i]);
+		}
+
+		final Query query = query();
+		query.constrain(type);
+		for(Persistent object : query.<Persistent>execute()) {
+			// The object itself can contain changes which were not stored, or which were rolled back.
+			final Object stored = mContainer.ext().peekPersisted(object, 1, false);
+			final Object[] values = new Object[fields.length];
+			try {
+				for(int i = 0; i < values.length; ++i)
+					values[i] = fields[i].get(stored);
+			} catch(IllegalAccessException e) {
+				throw new RuntimeException(e);
+			}
+			reader.accept(values);
+		}
+	}
+
+	/** The field may belong to a parent class. */
+	private static Field getField(Class<?> type, String name) {
+		for(Class<?> c = type; c != null; c = c.getSuperclass()) {
+			try {
+				final Field result = c.getDeclaredField(name);
+				result.setAccessible(true);
+				return result;
+			} catch(NoSuchFieldException e) { } // Try the parent class
+		}
+		throw new IllegalArgumentException("Field not found: " + type + '.' + name);
+	}
+
 	@Override public void storeCollection(Object collection, int depth) {
 		mContainer.store(collection, depth);
 	}
 
 	@Override public void delete(Object object) {
+		if(mContainer.isStored(object)) {
+			for(DatabaseListener listener : mListeners)
+				listener.beforeDelete(object);
+		}
+
 		mContainer.delete(object);
 	}
 
@@ -110,6 +154,9 @@ public final class Db4oDatabase implements Database {
 		System.gc();
 		mContainer.rollback();
 		System.gc();
+
+		for(DatabaseListener listener : mListeners)
+			listener.afterRollback();
 	}
 
 	@Override public void purge() {

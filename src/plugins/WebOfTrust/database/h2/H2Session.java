@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import plugins.WebOfTrust.Persistent;
 import plugins.WebOfTrust.database.Database;
@@ -28,6 +29,9 @@ import plugins.WebOfTrust.database.Query;
  * of another class of WebOfTrust is taken while holding it, so it cannot cause a deadlock.
  */
 abstract class H2Session implements Database {
+
+	/** For {@link #readFields(Class, Consumer, String...)}: H2 has the whole result in memory. */
+	private static final int ROWS_PER_READ = 10 * 1000;
 
 	final Schema mSchema;
 
@@ -61,6 +65,50 @@ abstract class H2Session implements Database {
 
 	@Override public final Query query() {
 		return new H2Query(this);
+	}
+
+	@Override public final synchronized void readFields(Class<? extends Persistent> type,
+			Consumer<Object[]> reader, String... fields) {
+
+		final Table table = mSchema.getTable(type);
+		for(ClassMapping mapping : table.mClasses) {
+			if(!type.isAssignableFrom(mapping.mClass))
+				throw new IllegalArgumentException("Not a direct subclass of Persistent: " + type);
+		}
+
+		final StringBuilder sql = new StringBuilder("SELECT \"" + Table.ID_COLUMN + '"');
+		final Column[] columns = new Column[fields.length];
+		for(int i = 0; i < fields.length; ++i) {
+			columns[i] = table.getColumn(fields[i]);
+			if(columns[i].isReference())
+				throw new IllegalArgumentException("Refers to a persistent object: " + fields[i]);
+			sql.append(", \"").append(columns[i].mName).append('"');
+		}
+		sql.append(" FROM \"").append(table.mName).append("\" WHERE \"" + Table.ID_COLUMN
+			+ "\" > ? ORDER BY \"" + Table.ID_COLUMN + "\" FETCH FIRST " + ROWS_PER_READ
+			+ " ROWS ONLY");
+
+		try {
+			long lastID = 0; // The first one is 1
+			int count;
+			do {
+				count = 0;
+				final ResultSet rows = getConnection().query(sql.toString(), lastID);
+				try {
+					for(; rows.next(); ++count) {
+						lastID = rows.getLong(1);
+						final Object[] values = new Object[columns.length];
+						for(int i = 0; i < values.length; ++i)
+							values[i] = columns[i].fromSQL(this, Column.read(rows, i + 2));
+						reader.accept(values);
+					}
+				} finally {
+					rows.close();
+				}
+			} while(count == ROWS_PER_READ);
+		} catch(SQLException e) {
+			throw new DatabaseException(e);
+		}
 	}
 
 	@Override public final void activate(Object object, int depth) {

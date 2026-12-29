@@ -364,6 +364,9 @@ public final class H2Database extends H2Session implements SnapshotSource {
 		if(state == null || !state.mStored)
 			return;
 
+		for(DatabaseListener listener : mListeners)
+			listener.beforeDelete(object);
+
 		mStoredBeforeTransaction.putIfAbsent(state.mID, true);
 		executeUpdate(mSchema.getMapping(object.getClass()).mDeleteSQL, state.mID);
 		state.mStored = false;
@@ -408,6 +411,15 @@ public final class H2Database extends H2Session implements SnapshotSource {
 	 * continues to work with what was committed before.
 	 */
 	@Override public synchronized void rollback() {
+		try {
+			undoChanges();
+		} finally {
+			for(DatabaseListener listener : mListeners)
+				listener.afterRollback();
+		}
+	}
+
+	private void undoChanges() {
 		boolean isOpenedAgain = false;
 		try {
 			try {

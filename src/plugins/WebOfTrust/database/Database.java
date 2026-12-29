@@ -3,6 +3,8 @@
  * http://www.gnu.org/ for further details of the GPL. */
 package plugins.WebOfTrust.database;
 
+import java.util.function.Consumer;
+
 import plugins.WebOfTrust.Persistent;
 
 /**
@@ -24,6 +26,17 @@ public interface Database {
 
 	/** @return A new query, see {@link Query}. */
 	Query query();
+
+	/**
+	 * Reads some fields of all objects of a class, including its subclasses, without creating the objects. This is much faster if there are
+	 * many. As with a query, the uncommitted changes are included, but not the changes of objects which were not stored yet.
+	 *
+	 * @param type The class. For {@link plugins.WebOfTrust.database.h2.H2Database}, it must be a direct subclass of {@link Persistent}.
+	 * @param reader Called for each object with the values of the fields, in the order in which a query without a sort order returns the
+	 *     objects. Must not use the database.
+	 * @param fields The names of the fields. They must not refer to persistent objects.
+	 */
+	void readFields(Class<? extends Persistent> type, Consumer<Object[]> reader, String... fields);
 
 	/**
 	 * Stores the current values of the fields of the object, whether it is stored already or not. An object which was deleted can be stored
@@ -102,7 +115,6 @@ public interface Database {
 	 */
 	boolean isDatabaseFailure(Throwable error);
 
-	/** Only for unit tests. */
 	void addListener(DatabaseListener listener);
 
 }
