@@ -94,6 +94,35 @@ CHANGELOG
   it on to WoT. WoT now notices this within two minutes and downloads
   the file. This also applies to directly trusted identities.
 
+- Issue #15: Identities which you start to trust are downloaded at once,
+  with high priority, and imported without the previous delays of at least
+  2 minutes. This is limited to 10 downloads at the same time.
+
+- Issue #40: Importing a trust list which removes trust values, or changes
+  them to negative ones, does not block WoT for seconds to minutes
+  anymore. The affected scores are computed with a compact copy of the
+  trust values in memory. It needs about 11 MB for 21 000 identities and
+  370 000 trust values, and grows in proportion to them. With a database
+  of this size, removing 100 trust values took 0.1 seconds instead of 226.
+
+- Issue #39: If many downloaded identity files wait, for example with a
+  new node or one which was offline for long, WoT imports several of them
+  in one transaction. The first 6000 files of an empty database took 2.5
+  instead of 15 minutes. If the node crashes, files which were being
+  imported are not lost anymore.
+
+- Issue #44: Creating an own identity only computes the scores of the new
+  identity instead of those of all own identities. With 21 000 identities
+  and 1 or 2 existing own identities, WoT is blocked for about 5 instead
+  of 20 seconds.
+
+- Issue #31: The number of simultaneous downloads of editions which other
+  identities have mentioned adapts between 64, the previous constant, and
+  128: It is raised if downloads run out before WoT can start new ones.
+
+- Issue #30: The Statistics page has a graph of these downloads during the
+  last 24 hours.
+
 - Assigning or removing a trust value of 0 now always starts or stops the
   subscription to the identity. This was forgotten if the score of the
   identity stayed the same.
@@ -129,6 +158,9 @@ FOR DEVELOPERS
   plugins.WebOfTrust.database.Database. H2 is in the package
   "database.h2", db4o is only used to copy the old database.
 - "./gradlew test -PtestDatabase=db4o" runs the unit tests with db4o.
+- Issue #41: Tests with several nodes do not stall for 5 minutes anymore.
+- Issue #14: Freenet delivers most editions two or three times to a
+  subscription. This is harmless, WoT ignores the repetitions.
 - tools/database-crash-tests/ contains the tests with killed processes,
   power failures and full disks. They must be repeated before H2 is
   updated.
