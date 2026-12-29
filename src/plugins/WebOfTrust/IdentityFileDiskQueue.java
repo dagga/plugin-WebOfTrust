@@ -8,7 +8,9 @@ import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import plugins.WebOfTrust.Identity.IdentityID;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
@@ -26,8 +28,7 @@ import freenet.support.io.Closer;
  * 
  * NOTICE: While this implementation does preserve some files across restarts of WoT, it does not
  * preserve all of them!  
- * E.g. if a file had been {@link #poll()}ed during shutdown but processing of it had not been
- * marked as finished by {@link IdentityFileStreamWrapper#close()} the file will be lost.  
+ * E.g. a file which was damaged because the power failed is deleted.  
  * Thus users of this implementation must be safe against complete loss of the queue across
  * restarts.  
  * This is also demanded by the JavaDoc of the interface {@link IdentityFileQueue} for other, more
@@ -148,6 +149,27 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 	private synchronized void cleanDirectories() {
 		Logger.normal(this, "cleanDirectories(): Inspecting old files...");
 		
+		// Processing dir policy:
+		// WoT was killed while it imported these files. We cannot know whether the import was
+		// committed, so we queue them again: XMLTransformer ignores editions which were imported.
+		// Must happen before the queued files are counted.
+		for(File file : mProcessingDir.listFiles()) {
+			if(!file.getName().endsWith(IdentityFile.FILE_EXTENSION)) {
+				Logger.warning(this, "cleanDirectories(): Unexpected file type: " + file);
+				continue;
+			}
+			
+			try {
+				moveBackToQueue(file);
+				Logger.normal(this, "cleanDirectories(): Queued old processing file: " + file);
+			} catch(RuntimeException e) {
+				Logger.error(this, "cleanDirectories(): Cannot queue old processing file, "
+				                 + "deleting it: " + file, e);
+				if(!file.delete())
+					Logger.error(this, "cleanDirectories(): Cannot delete: " + file);
+			}
+		}
+		
 		// Queue dir policy:
 		// - Keep all queued files so we don't have to download them again.
 		// - Count them so mStatistics.mQueuedFiles is correct.
@@ -164,27 +186,6 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		
 		Logger.normal(this, "cleanDirectories(): Old queued files: " + mStatistics.mQueuedFiles);
 
-		// Processing dir policy:
-		// In theory we could move the files back to the queue. But its possible that a colliding
-		// filename exists there, which would need special code to handle.
-		// Since there should only be 1 file at a time in processing, and the parent interface's
-		// JavaDoc allows us to delete queue contents during restarts of WoT, we just delete it to
-		// avoid the hassle of writing code for moving it back.
-		for(File file : mProcessingDir.listFiles()) {
-			if(!file.getName().endsWith(IdentityFile.FILE_EXTENSION)) {
-				Logger.warning(this, "cleanDirectories(): Unexpected file type: " + file);
-				continue;
-			}
-			
-			if(!file.delete())  {
-				Logger.error(this, "cleanDirectories(): Cannot delete old file in mProcessingDir: "
-			                     + file);
-			} else {
-				Logger.normal(this, "cleanDirectories(): Deleted old processing file: " + file);
-			}
-		}
-		
-		
 		// Finished dir policy:
 		// The finished dir is an archival dir which archives old identity files for debug purposes.
 		// Thus, we want to keep all files in mFinishedDir.
@@ -226,6 +227,35 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		*/
 		
 		Logger.normal(this, "cleanDirectories(): Finished.");
+	}
+
+	/**
+	 * Moves a file from {@link #mProcessingDir} to {@link #mQueueDir}. If another edition of it was
+	 * queued meanwhile, only the higher one of both is kept.
+	 * Must be called while synchronized(this). Does not update {@link #mStatistics}.
+	 * 
+	 * @return True if the number of files in {@link #mQueueDir} has increased. */
+	private boolean moveBackToQueue(File processedFile) {
+		final File queuedFile = new File(mQueueDir, processedFile.getName());
+		final boolean isQueued = queuedFile.exists();
+		
+		if(isQueued) {
+			// With mDeduplicationEnabled the names don't contain the edition, see
+			// getQueueFilename().
+			final boolean isObsolete = IdentityFile.read(processedFile).getURI().getEdition()
+				<= IdentityFile.read(queuedFile).getURI().getEdition();
+			final File obsoleteFile = isObsolete ? processedFile : queuedFile;
+			if(!obsoleteFile.delete())
+				throw new RuntimeException("Cannot delete file: " + obsoleteFile);
+			if(isObsolete)
+				return false;
+		}
+		
+		if(!processedFile.renameTo(queuedFile)) {
+			throw new RuntimeException("Cannot move file, source: " + processedFile
+			                         + "; dest: " + queuedFile);
+		}
+		return !isQueued;
 	}
 
 	/** FIXME: This doesn't seem to need to be synchronized based on what it does! I.e. computing
@@ -405,7 +435,13 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		return IdentityID.constructAndValidateFromURI(identityURI).toStringBase32();
 	}
 
-	@Override public synchronized IdentityFileStreamWrapper poll() {
+	@Override public IdentityFileStreamWrapper poll() {
+		final List<IdentityFileStreamWrapper> result = poll(1);
+		return result.isEmpty() ? null : result.get(0);
+	}
+
+	@Override public synchronized List<IdentityFileStreamWrapper> poll(int maxFiles) {
+		assert(maxFiles <= MAX_POLLED_FILES);
 		// Concurrent processing of files returned by poll() is not allowed, as specified in the
 		// parent interface. So mProcessingFiles should be 0 here unless the user violated that, or
 		// forgot to call close() upon a previously returned IdentityFileStreamWrapper.
@@ -425,9 +461,18 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 		// However, to be robust against things such as the user sticking arbitrary files in the
 		// directory, we loop over the files in the queue dir nevertheless:
 		// If processing a file fails, we try the others until we succeed. 
+		final List<IdentityFileStreamWrapper> result = new ArrayList<>();
+		int bytes = 0;
 		for(File queuedFile : queue) {
+			if(result.size() == maxFiles)
+				break;
+			
 			try {
 				IdentityFile fileData = IdentityFile.read(queuedFile);
+				
+				bytes += fileData.mXML.length;
+				if(!result.isEmpty() && bytes > XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE)
+					break;
 				
 				// Before we can return the file data, we must move the on-disk file from mQueueDir
 				// to mProcessingDir due to potential download of newer editions with the same
@@ -450,19 +495,18 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 				// mProcessingDir once the stream is close()d.
 				// TODO: Code quality: Close inner streams upon construction failure of outer ones.
 				// Not critical to fix: The streams do not lock any resources.
-				IdentityFileStreamWrapper result =  new IdentityFileStreamWrapperImpl(
+				result.add(new IdentityFileStreamWrapperImpl(
 					dequeuedFile, fileData, new IdentityFileStream(fileData.getURI(),
-						new ByteArrayInputStream(fileData.mXML)));
+						new ByteArrayInputStream(fileData.mXML))));
 				
 				++mStatistics.mProcessingFiles;
-				assert(mStatistics.mProcessingFiles == 1);
+				assert(mStatistics.mProcessingFiles == result.size());
 				
 				--mStatistics.mQueuedFiles;
 				assert(mStatistics.checkConsistency());
 				assert(checkDiskConsistency());
 				
 				if(logDEBUG) Logger.debug(this, "poll(): Yielded " + queuedFile.getName());
-				return result;
 			} catch(RuntimeException e) {
 				Logger.error(this, "Error in poll() for queued file: " + queuedFile, e);
 				
@@ -485,8 +529,8 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 			}
 		}
 
-		if(logDEBUG) Logger.debug(this, "poll(): Yielded no file" );
-		return null; // Queue is empty
+		if(logDEBUG && result.isEmpty()) Logger.debug(this, "poll(): Yielded no file" );
+		return result;
 	}
 
 	@Override public synchronized int getSize() {
@@ -539,17 +583,30 @@ final class IdentityFileDiskQueue implements IdentityFileQueue {
 					if(mClosedAlready)
 						return;
 
-					assert(mStatistics.mProcessingFiles == 1);
-
 					if(!logDEBUG)
 						deleteFile();
 					else
 						archiveFile();
-					
-					assert(mStatistics.mProcessingFiles == 0);
 
 					mClosedAlready = true;
 				}
+			}
+		}
+
+		@Override public void returnToQueue() {
+			synchronized(IdentityFileDiskQueue.this) {
+				if(mClosedAlready)
+					return;
+
+				if(moveBackToQueue(mSourceFile))
+					++mStatistics.mQueuedFiles;
+				else
+					++mStatistics.mDeduplicatedFiles;
+				--mStatistics.mProcessingFiles;
+				mClosedAlready = true;
+
+				assert(mStatistics.checkConsistency());
+				assert(checkDiskConsistency());
 			}
 		}
 

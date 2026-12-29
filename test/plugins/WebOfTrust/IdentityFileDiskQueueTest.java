@@ -9,6 +9,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Before;
@@ -255,6 +259,146 @@ public final class IdentityFileDiskQueueTest extends AbstractJUnit4BaseTest {
 		w.close();
 		assertNull(restarted.poll());
 		restarted.stop();
+	}
+
+	private List<IdentityFileStreamWrapper> pollSeveral(int maxFiles, int expectedFiles) {
+		List<IdentityFileStreamWrapper> result = mQueue.poll(maxFiles);
+		assertEquals(expectedFiles, result.size());
+		assertEquals(expectedFiles, mQueue.getStatistics().mProcessingFiles);
+		assertEquals(expectedFiles, processingDir().listFiles().length);
+		return result;
+	}
+
+	@Test public void testPollSeveral() throws IOException {
+		pollSeveral(3, 0);
+		for(int i = 0; i < 5; ++i)
+			mQueue.add(newStream(Identity.testAndNormalizeRequestURI(getRandomRequestURI()), i));
+
+		List<Long> editions = new ArrayList<Long>();
+		for(int expected : new int[] { 3, 2 }) {
+			for(IdentityFileStreamWrapper w : pollSeveral(3, expected)) {
+				FreenetURI uri = w.getIdentityFileStream().mURI;
+				editions.add(uri.getEdition());
+				assertArrayEquals(xml(uri.getEdition()), readFully(w));
+				assertTrue(mQueue.containsAnyEditionOf(uri));
+				w.close();
+				assertFalse(mQueue.containsAnyEditionOf(uri));
+			}
+		}
+		Collections.sort(editions);
+		assertEquals(Arrays.asList(0L, 1L, 2L, 3L, 4L), editions);
+		assertEquals(5, mQueue.getStatistics().mFinishedFiles);
+		pollSeveral(3, 0);
+	}
+
+	/** Together the files must not need more memory than the largest possible one. */
+	@Test public void testPollSeveralLimitsBytes() throws IOException {
+		for(int size : new int[] { 1, 1, XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE }) {
+			mQueue.add(new IdentityFileStream(
+				Identity.testAndNormalizeRequestURI(getRandomRequestURI()),
+				new ByteArrayInputStream(new byte[size])));
+		}
+		int files = 0;
+		for(List<IdentityFileStreamWrapper> polled;
+				!(polled = mQueue.poll(IdentityFileQueue.MAX_POLLED_FILES)).isEmpty(); ) {
+			int bytes = 0;
+			for(IdentityFileStreamWrapper w : polled) {
+				bytes += readFully(w).length;
+				w.close();
+				++files;
+			}
+			assertTrue(bytes <= XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE);
+		}
+		assertEquals(3, files);
+	}
+
+	@Test public void testReturnToQueue() throws IOException {
+		FreenetURI otherURI = Identity.testAndNormalizeRequestURI(getRandomRequestURI());
+		mQueue.add(newStream(mURI, 1));
+		mQueue.add(newStream(otherURI, 1));
+		List<IdentityFileStreamWrapper> polled = pollSeveral(2, 2);
+		mQueue.add(newStream(otherURI, 2)); // Is kept instead of edition 1
+		for(IdentityFileStreamWrapper w : polled) {
+			w.returnToQueue();
+			w.returnToQueue();
+			w.close(); // Must not delete it anymore
+		}
+		assertEquals(2, mQueue.getSize());
+		IdentityFileQueueStatistics s = mQueue.getStatistics();
+		assertEquals(3, s.mTotalQueuedFiles);
+		assertEquals(0, s.mProcessingFiles);
+		assertEquals(0, s.mFinishedFiles);
+		assertEquals(1, s.mDeduplicatedFiles);
+
+		for(IdentityFileStreamWrapper w : pollSeveral(2, 2)) {
+			FreenetURI uri = w.getIdentityFileStream().mURI;
+			assertEquals(uri.equalsKeypair(mURI) ? 1 : 2, uri.getEdition());
+			w.close();
+			w.returnToQueue(); // Too late
+		}
+		assertEquals(0, mQueue.getSize());
+	}
+
+	/**
+	 * If the node is killed while files are being processed then nobody knows whether their
+	 * import was committed, so they must be queued again: Importing one twice does no harm. */
+	@Test public void testFilesInProcessingAreQueuedAgainAfterCrash() throws IOException {
+		mQueue.add(newStream(mURI, 1));
+		assertNotNull(mQueue.poll());
+		// No close() and no stop(): The node was killed.
+
+		IdentityFileDiskQueue restarted = new IdentityFileDiskQueue(mQueueParentDir);
+		assertEquals(0, processingDir().listFiles().length);
+		assertEquals(1, restarted.getSize());
+		IdentityFileQueueStatistics s = restarted.getStatistics();
+		assertEquals(1, s.mTotalQueuedFiles);
+		assertEquals(1, s.mLeftoverFilesOfLastSession);
+		IdentityFileStreamWrapper w = restarted.poll();
+		assertEquals(mURI.setSuggestedEdition(1), w.getIdentityFileStream().mURI);
+		assertArrayEquals(xml(1), readFully(w));
+		w.close();
+		assertNull(restarted.poll());
+	}
+
+	/** Same, if another edition was downloaded during the processing: The higher one is kept. */
+	@Test public void testFilesInProcessingAreDeduplicatedAfterCrash() throws IOException {
+		FreenetURI otherURI = Identity.testAndNormalizeRequestURI(getRandomRequestURI());
+		mQueue.add(newStream(mURI, 1));
+		assertNotNull(mQueue.poll());
+		mQueue.add(newStream(mURI, 2));
+
+		mQueue = new IdentityFileDiskQueue(mQueueParentDir);
+		assertEquals(1, mQueue.getSize());
+		IdentityFileStreamWrapper w = mQueue.poll();
+		assertEquals(mURI.setSuggestedEdition(2), w.getIdentityFileStream().mURI);
+		w.close();
+
+		mQueue.add(newStream(otherURI, 4));
+		assertNotNull(mQueue.poll());
+		mQueue.add(newStream(otherURI, 3));
+
+		mQueue = new IdentityFileDiskQueue(mQueueParentDir);
+		assertEquals(1, mQueue.getSize());
+		w = mQueue.poll();
+		assertEquals(otherURI.setSuggestedEdition(4), w.getIdentityFileStream().mURI);
+		assertArrayEquals(xml(4), readFully(w));
+		w.close();
+	}
+
+	/** A damaged file must not prevent WoT from starting. */
+	@Test public void testDamagedFileInProcessingIsDeletedAfterCrash() throws IOException {
+		mQueue.add(newStream(mURI, 1));
+		assertNotNull(mQueue.poll());
+		mQueue.add(newStream(mURI, 2));
+		FileUtil.writeTo(new ByteArrayInputStream(new byte[] { 1, 2, 3 }),
+			processingDir().listFiles()[0]);
+
+		mQueue = new IdentityFileDiskQueue(mQueueParentDir);
+		assertEquals(0, processingDir().listFiles().length);
+		assertEquals(1, mQueue.getSize());
+		IdentityFileStreamWrapper w = mQueue.poll();
+		assertEquals(mURI.setSuggestedEdition(2), w.getIdentityFileStream().mURI);
+		w.close();
 	}
 
 	/**
