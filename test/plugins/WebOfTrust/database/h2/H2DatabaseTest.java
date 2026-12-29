@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import org.h2.engine.Constants;
 import org.h2.engine.SessionLocal;
 import org.h2.jdbc.JdbcConnection;
 import org.h2.store.fs.FilePath;
@@ -465,8 +466,14 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 
 	/** Its thread would write a part of a transaction at any time. */
 	@Test public void testH2HasNoBackgroundThread() {
-		for(Thread thread : Thread.getAllStackTraces().keySet())
-			assertFalse(thread.getName(), thread.getName().startsWith("MVStore background writer"));
+		for(Thread thread : Thread.getAllStackTraces().keySet()) {
+			final String name = thread.getName();
+			// SHUTDOWN COMPACT writes the new file with such a thread, and doesn't wait for its end. So it can
+			// be left over from closing the database of the previous test. No transaction uses that file.
+			if(name.endsWith(Constants.SUFFIX_MV_STORE_TEMP_FILE))
+				continue;
+			assertFalse(name, name.startsWith("MVStore background writer"));
+		}
 	}
 
 	/** {@link #tearDown()} checks this. */
