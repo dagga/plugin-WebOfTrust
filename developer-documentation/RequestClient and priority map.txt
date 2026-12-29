@@ -5,6 +5,9 @@ Fetches:
 	Identity USK subscriptions (IdentityDownloaderFast and IdentityDownloaderRandom): Normal polling priority: UPDATE_PRIORITY_CLASS, Progress polling priority: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
 	Identity SSK edition hint fetches: BULK_SPLITFILE_PRIORITY_CLASS
 
+  RequestClient IdentityDownloaderRealtime.REQUEST_CLIENT (the only one with the realtime flag):
+	One download of an Identity which the user starts to trust: IMMEDIATE_SPLITFILE_PRIORITY_CLASS
+
   RequestClient WebOfTrust.mPuzzleStore.mRequestClient:
 	Puzzle SSK fetches: Less than 20 puzzles stored: IMMEDIATE_SPLITFILE_PRIORITY_CLASS, otherwise UPDATE_PRIORITY_CLASS
 	Puzzle solution KSK fetches: UPDATE_PRIORITY_CLASS

@@ -2170,7 +2170,11 @@ public final class WebOfTrust extends WebOfTrustQueries
 		synchronized(mSubscriptionManager) {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
+				final boolean startsToTrust = newValue >= 0 && truster instanceof OwnIdentity
+					&& !isTrustedBy(truster, trustee);
 				setTrustWithoutCommit(truster, trustee, newValue, newComment);
+				if(startsToTrust)
+					mFetcher.onTrustedByUser(trustee);
 				Persistent.checkedCommit(mDB, this);
 			}
 			catch(RuntimeException e) {
@@ -2181,6 +2185,15 @@ public final class WebOfTrust extends WebOfTrustQueries
 		}
 	}
 	
+	/** @return True if the truster has given a Trust >= 0 to the trustee. */
+	private boolean isTrustedBy(Identity truster, Identity trustee) {
+		try {
+			return getTrust(truster, trustee).getValue() >= 0;
+		} catch(NotTrustedException e) {
+			return false;
+		}
+	}
+
 	/**
 	 * Deletes a trust object.
 	 * 
@@ -4183,9 +4196,10 @@ public final class WebOfTrust extends WebOfTrustQueries
 					try {
 						FreenetURI seedURI = new FreenetURI(seedURIString);
 						
-						setTrustWithoutCommit(
-							identity, getIdentityByURI(seedURI), seedURI.getEdition(),
+						final Identity seed = getIdentityByURI(seedURI);
+						setTrustWithoutCommit(identity, seed, seedURI.getEdition(),
 							(byte)100, "Automatically assigned trust to a seed identity.");
+						mFetcher.onTrustedByUser(seed);
 						
 						// FIXME: Call mFetcher.storeNewEditionHintCommandWithoutCommit()
 					} catch(MalformedURLException e) {
