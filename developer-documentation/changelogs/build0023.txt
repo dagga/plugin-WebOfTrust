@@ -94,6 +94,8 @@ CHANGELOG
   has downloaded. This causes some more network traffic, but far less
   than build0021, which subscribed to all identities. The number of
   subscriptions does not grow with the size of the network.
+  These searches have a lower priority than the downloads of editions which
+  WoT already knows of, so they do not delay a new node.
   Also, sometimes Freenet had found a new identity file but did not pass
   it on to WoT. WoT now notices this within two minutes and downloads
   the file. This also applies to directly trusted identities.
