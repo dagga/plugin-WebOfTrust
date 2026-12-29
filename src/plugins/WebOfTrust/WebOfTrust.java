@@ -11,6 +11,7 @@ import static plugins.WebOfTrust.DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMP
 
 import java.io.File;
 import java.net.MalformedURLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -1550,6 +1551,96 @@ public final class WebOfTrust extends WebOfTrustQueries
 		}
 		
 		return returnValue;
+	}
+	
+	/**
+	 * Computes the {@link Score}s of the trust tree of an {@link OwnIdentity} which was just created,
+	 * except for the one which {@link #initTrustTreeWithoutCommit(OwnIdentity)} has stored.
+	 * 
+	 * Does the same as {@link #computeAllScoresWithoutCommit()}, which explains the rules for the rank
+	 * and the value, also with regard to the {@link SubscriptionManager} and the
+	 * {@link IdentityDownloader}, but does not look at the trees of the other OwnIdentitys: They
+	 * cannot change, because nobody trusts the new one yet.
+	 * As all Scores of the tree are missing, it is sufficient to walk the given {@link Trust}s of each
+	 * identity once: When the breadth-first search reaches an identity its rank is final, so what its
+	 * Trusts contribute to the Scores of its trustees is known.
+	 * 
+	 * It is counted as a full computation by {@link #getNumberOfFullScoreRecomputations()}.
+	 * 
+	 * Synchronization: Same as {@link #computeAllScoresWithoutCommit()}.
+	 * 
+	 * @param treeOwner All Trusts which it gives must be stored already. */
+	private void computeScoresOfNewOwnIdentityWithoutCommit(OwnIdentity treeOwner) {
+		assert(getReceivedTrusts(treeOwner).isEmpty());
+		assert(getGivenScores(treeOwner).size() == 1);
+		
+		final long beginTime = CurrentTimeUTC.getInMillis();
+		
+		// Leftovers of a computation whose transaction was rolled back, see
+		// updateScoresWithoutCommit().
+		mFetchStatesBeforeScoreChange.clear();
+		
+		// Key = Identity.getID(). Contain the identities which get a Score. (The first one also
+		// contains the treeOwner, which already has one.)
+		final HashMap<String, Integer> ranks = new HashMap<>();
+		final HashMap<String, Integer> values = new HashMap<>();
+		
+		// The decision of the treeOwner about them overrides the ones of all others.
+		final HashSet<String> trusteesOfTreeOwner = new HashSet<>();
+		
+		final ArrayDeque<Identity> unprocessedTrusters = new ArrayDeque<>();
+		ranks.put(treeOwner.getID(), OWN_IDENTITY_RANK);
+		unprocessedTrusters.add(treeOwner);
+		
+		while(!unprocessedTrusters.isEmpty()) {
+			final Identity truster = unprocessedTrusters.remove();
+			final int trusterRank = ranks.get(truster.getID());
+			final int trusterCapacity = computeCapacity(treeOwner, truster, trusterRank, null);
+			
+			for(Trust trust : getGivenTrusts(truster)) {
+				final Identity trustee = trust.getTrustee();
+				final String trusteeID = trustee.getID();
+				final byte value = trust.getValue();
+				
+				if(truster == treeOwner)
+					trusteesOfTreeOwner.add(trusteeID);
+				else if(trusteesOfTreeOwner.contains(trusteeID))
+					continue;
+				
+				final Integer oldRank = ranks.get(trusteeID);
+				if(value > 0 && (oldRank == null || oldRank == Integer.MAX_VALUE)) {
+					ranks.put(trusteeID, trusterRank + 1);
+					unprocessedTrusters.add(trustee);
+				} else if(oldRank == null)
+					ranks.put(trusteeID, Integer.MAX_VALUE);
+				
+				values.merge(trusteeID, (value * trusterCapacity) / 100, Integer::sum);
+			}
+		}
+		
+		// In the order of computeAllScoresWithoutCommit(), as it is the one of the notifications.
+		for(Identity target : getAllIdentities()) {
+			final Integer rank = ranks.get(target.getID());
+			if(rank == null || target == treeOwner)
+				continue;
+			
+			storeFetchStateBeforeScoreChange(target);
+			final Score score = new Score(this, treeOwner, target, values.get(target.getID()), rank,
+				computeCapacity(treeOwner, target, rank, null));
+			score.storeWithoutCommit();
+			mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(null, score);
+		}
+		
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
+		
+		mFullScoreComputationNeeded = false;
+		
+		++mFullScoreRecomputationCount;
+		mFullScoreRecomputationMilliseconds += CurrentTimeUTC.getInMillis() - beginTime;
+		
+		// Checked before the full computation, which would process them if this forgot to do it.
+		assert(mFetchStatesBeforeScoreChange.isEmpty());
+		assert(computeAllScoresWithoutCommit());
 	}
 	
 	private synchronized void createSeedIdentities() {
@@ -4188,8 +4279,8 @@ public final class WebOfTrust extends WebOfTrustQueries
 
 				beginTrustListImport();
 
-				// Incremental score computation has proven to be very very slow when creating identities so we just schedule a full computation.
-				// TODO: Performance: Only recompute the Score tree of the created identity.
+				// Updating the Scores after each of the Trusts has proven to be very slow, so this
+				// prevents it. They are computed at once below.
 				mFullScoreComputationNeeded = true;
 
 				for(String seedURIString : WebOfTrustInterface.SEED_IDENTITIES) {
@@ -4209,6 +4300,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 					}
 				}
 
+				computeScoresOfNewOwnIdentityWithoutCommit(identity);
 				finishTrustListImport();
 				Persistent.checkedCommit(mDB, this);
 
