@@ -106,8 +106,8 @@ import freenet.node.Node;
  * polling: The edition reaches WoT only if the IdentityDownloaderFast is subscribed to the USK.
  * The downloads of the IdentityDownloaderSlow do not depend on such timing, they fetch the hinted
  * edition directly, so {@link #waitForFetchByHint(int, int, long)} doesn't help them.
- * What remains timing-dependent is the first insert of the OwnIdentitys, see
- * {@link #INITIAL_INSERT_TIMEOUT_MS}.
+ * Also nodes with less than 3 peers did not start any request for 5 minutes, which
+ * {@link AbstractMultiNodeTest} prevents now.
  *
  * As explained at {@link AbstractMultiNodeTest}, the Nodes cannot be shut down without killing the
  * JVM, so this class contains a single test. */
@@ -134,13 +134,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	 * same effect. Restarting the insert does not help.
 	 * fred only does RecentlyFailed with ULPRs, which this test disables, see
 	 * {@link #isULPRsEnabled()}.
-	 * Without ULPRs it usually takes 30 to 50 seconds, but in 3 of 11 runs all requests for the
-	 * date hint keys of one or two of the USKs still stalled for 5 minutes 15 seconds, the ones of
-	 * the USK subscription and the ones of the lookup of the insert, which waits for them. So the
-	 * first insert took 6 to 6.5 minutes twice, and once more than this timeout. This is inside fred's
-	 * request layer, the logs of fred's USKFetcher and USKInserter do not show why. Inserting with
-	 * fred's InsertContext.ignoreUSKDatehints would avoid the lookup of the date hints, but the
-	 * IdentityInserter does not do that in production.
+	 * Without ULPRs it takes 30 to 60 seconds. It used to stall for 5 minutes if a node had only 2
+	 * peers, which was the case in every fifth run, see AbstractMultiNodeTest.MIN_PEERS.
 	 * {@link #testChainOfTrustIsDownloadedAndScoresAreStable()} still creates all OwnIdentitys at
 	 * once, before any Trust, so the first inserts run in parallel.
 	 * Notice: The subscription of the IdentityDownloaderFast to new OwnIdentitys may delay their

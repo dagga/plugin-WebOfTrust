@@ -4,6 +4,7 @@
 package plugins.WebOfTrust;
 
 import static java.lang.Math.max;
+import static java.lang.Math.min;
 import static java.lang.Math.round;
 import static java.lang.Thread.sleep;
 import static org.junit.Assert.*;
@@ -93,6 +94,14 @@ public abstract class AbstractMultiNodeTest
      * place of this class due to {@link Node#start(boolean)} wanting the value again even though we
      * already told it by {@link TestNodeParameters}. */
     private static final boolean ENABLE_SWAPPING = false;
+
+	/**
+	 * Amount of peers which each node must have if there are enough nodes.
+	 * A node with less than 3 connected peers does not start any request or insert of its local
+	 * clients during the first 5 minutes if opennet is enabled, which it is: See
+	 * RequestStarter.realRun() of fred. This made tests with 4 nodes stall for 5 minutes in about
+	 * every fifth run, whenever the random connections left out a pair of nodes (issue #41). */
+	private static final int MIN_PEERS = 3;
 
     /** Needed for calling {@link NodeStarter#globalTestInit(File, boolean, LogLevel, String,
      *  boolean, RandomSource)} only once per VM as it requires that. */
@@ -426,6 +435,9 @@ public abstract class AbstractMultiNodeTest
                 sleep(100);
         } while(!connected);
         System.out.println("AbstractMultiNodeTest: Nodes connected! Time: " + time);
+
+        for(Node n : mNodes)
+            assertTrue(n.peers.countValidPeers() >= min(MIN_PEERS, mNodes.length - 1));
         
         // Don't wait for the network to settle, e.g. backoff to reduce:
         // While this does speed up the inserts/requests of e.g. IdentityFetcherTest a bit as of
@@ -480,6 +492,11 @@ public abstract class AbstractMultiNodeTest
 				connect(nodes[i], nodes[next]);
 				
 			}
+		}
+		// The random connections below may leave nodes with only the 2 neighbours from above.
+		for(int i = 0; i < nodes.length; ++i) {
+			for(int j = 2; j < nodes.length && nodes[i].peers.countValidPeers() < MIN_PEERS; ++j)
+				connect(nodes[i], nodes[(i + j) % nodes.length]);
 		}
 		for (int i=0; i<nodes.length; i++) {
 			Node a = nodes[i];
