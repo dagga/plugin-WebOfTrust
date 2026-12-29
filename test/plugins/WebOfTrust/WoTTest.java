@@ -28,6 +28,7 @@ import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.ObjectSet;
 
 import freenet.keys.FreenetURI;
+import freenet.keys.InsertableClientSSK;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 
 /**
@@ -1306,6 +1307,40 @@ public class WoTTest extends AbstractJUnit3BaseTest {
 		assertTrue(restoredOwnIdentity.getLastInsertDate().after(beforeRestore));
 	}
 	
+	/**
+	 * Deleting or restoring an OwnIdentity replaces the Trusts from and to it by new objects, without
+	 * telling the clients of the SubscriptionManager. So everything which they were told before must
+	 * stay the same. This was not the case for {@link Trust#getTrusterEdition()} if the truster was
+	 * not fetched yet, which made SubscriptionManagerFCPTest.testAllRandomized() fail sometimes. */
+	public void testTrusterEditionIsKeptIfOwnIdentityIsReplaced() throws Exception {
+		final Identity other = addRandomIdentities(1).get(0);
+		final FreenetURI insertURI = InsertableClientSSK.createRandom(mRandom, "").getInsertURI();
+		mWoT.restoreOwnIdentity(insertURI); // Thus also not fetched
+		final String ownID = mWoT.getOwnIdentityByURI(insertURI).getID();
+		// The edition is only set to "none" by the second change.
+		for(int value = 1; value <= 2; ++value) {
+			setTrust(other.getID(), ownID, value);
+			setTrust(ownID, other.getID(), value);
+		}
+		assertEquals(-1, mWoT.getTrust(other.getID(), ownID).getTrusterEdition());
+		assertEquals(-1, mWoT.getTrust(ownID, other.getID()).getTrusterEdition());
+
+		mWoT.deleteOwnIdentity(ownID);
+		assertEquals(-1, mWoT.getTrust(other.getID(), ownID).getTrusterEdition());
+		assertEquals(-1, mWoT.getTrust(ownID, other.getID()).getTrusterEdition());
+
+		mWoT.restoreOwnIdentity(insertURI);
+		assertEquals(-1, mWoT.getTrust(other.getID(), ownID).getTrusterEdition());
+	}
+
+	private void setTrust(String trusterID, String trusteeID, int value) throws Exception {
+		mWoT.beginTrustListImport();
+		mWoT.setTrustWithoutCommit(mWoT.getIdentityByID(trusterID), mWoT.getIdentityByID(trusteeID),
+			(byte)value, "");
+		mWoT.finishTrustListImport();
+		Persistent.checkedCommit(mWoT.getDatabase(), this);
+	}
+
 	/**
 	 * Test for {@link deleteOwnIdentity}:
 	 * - The identity which shall be deleted was created by using the {@link WebOfTrust.restoreOwnIdentity()} function.

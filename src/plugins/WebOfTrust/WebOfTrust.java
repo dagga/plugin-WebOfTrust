@@ -3746,6 +3746,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 								oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
 						// IdentityDownloaderSlow re-creates its EditionHints from it.
 						newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
+						newReceivedTrust.forceSetTrusterEdition(oldReceivedTrust.getTrusterEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -3813,6 +3814,11 @@ public final class WebOfTrust extends WebOfTrustQueries
 								oldGivenTrust.getValue(), oldGivenTrust.getComment());
 						// IdentityDownloaderSlow re-creates its EditionHints from it.
 						newGivenTrust.setTrusteeEdition(oldGivenTrust.getTrusteeEdition());
+						// The clients of the SubscriptionManager are not told about the new Trust, so it
+						// must be equal. But if newIdentity is fetched its edition is required, see
+						// Trust.startupDatabaseIntegrityTest(): OwnIdentitys don't update it.
+						if(newIdentity.getCurrentEditionFetchState() != FetchState.Fetched)
+							newGivenTrust.forceSetTrusterEdition(oldGivenTrust.getTrusterEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -3967,6 +3973,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 							oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
 					// IdentityDownloaderSlow re-creates its EditionHints from it.
 					newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
+					newReceivedTrust.forceSetTrusterEdition(oldReceivedTrust.getTrusterEdition());
 					
 					// The following assert() cannot be added because it would always fail:
 					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:

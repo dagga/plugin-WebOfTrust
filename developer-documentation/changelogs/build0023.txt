@@ -144,6 +144,10 @@ CHANGELOG
 - Removing a trust value is uploaded after the usual delay like other
   changes, instead of after up to 3 days.
 
+- When an own identity was deleted or restored, the field TrusterEdition of
+  trust values could change without telling the clients of WoT. This only
+  happened if the truster was not downloaded yet.
+
 - The database file keeps the permissions of the old one.
 
 - After an own identity was deleted, the next start removes what is left
