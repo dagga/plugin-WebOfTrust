@@ -16,6 +16,7 @@ import java.lang.reflect.Proxy;
 import java.net.MalformedURLException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -48,6 +49,9 @@ import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.tnr.IdentityXml;
 import plugins.WebOfTrust.tnr.Keys;
+import plugins.WebOfTrust.ui.web.StatisticsPage.StatisticsPlotType;
+import plugins.WebOfTrust.util.Pair;
+import plugins.WebOfTrust.util.RingBuffer;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 
 /**
@@ -917,6 +921,81 @@ public final class IdentityDownloaderSlowTest extends AbstractJUnit4BaseTest {
 		assertEquals(81, mFetches.size());
 		assertEquals(64, statistics().mRunningDownloads);
 		assertNoErrorsLogged();
+	}
+
+	// getDownloadCounts() ////////////////////////////////////////////////////////////////////////
+
+	private static List<Integer> values(RingBuffer<Pair<Long, Integer>> samples) {
+		ArrayList<Integer> result = new ArrayList<Integer>();
+		for(Pair<Long, Integer> sample : samples)
+			result.add(sample.y);
+		return result;
+	}
+
+	/** GitHub issue #30. The last value is always the current one. */
+	@Test public void testDownloadCounts() throws Exception {
+		DownloadCountHistory h = mSlow.getDownloadCounts();
+		assertEquals(Arrays.asList(0, 0), values(h.mRunning));
+		assertEquals(Arrays.asList(0, 0), values(h.mRunningAfterRefill));
+		assertEquals(Arrays.asList(64, 64), values(h.mLimit));
+
+		new IdentityXml("A", true).trust(URI_B, 3, 100, "").trust(URI_C, 2, 100, "")
+			.importAs(mWoT, URI_A, 1);
+		mSlow.run();
+		mSlow.new DownloadCountSampler().run();
+		fail(fetchOf(URI_B, 3), FetchExceptionMode.DATA_NOT_FOUND);
+		h = mSlow.getDownloadCounts();
+		assertEquals(Arrays.asList(0, 2, 1), values(h.mRunning));
+		assertEquals(Arrays.asList(0, 2, 2), values(h.mRunningAfterRefill));
+		assertEquals(Arrays.asList(64, 64, 64), values(h.mLimit));
+
+		// The queue is empty now.
+		mSlow.run();
+		h = mSlow.getDownloadCounts();
+		assertEquals(Arrays.asList(0, 2, 1), values(h.mRunning));
+		assertEquals(Arrays.asList(0, 2, 1), values(h.mRunningAfterRefill));
+	}
+
+	/** The sampler schedules its next execution, and the memory usage does not grow forever. */
+	@Test public void testDownloadCountSampler() throws Exception {
+		RecordingJob job = new RecordingJob(
+			(DelayedBackgroundJob)getField(mSlow, "mDownloadCountSampler"));
+		setField(mSlow, "mDownloadCountSampler", job);
+		mSlow.new DownloadCountSampler().run();
+		assertEquals(delays(-1L), job.mDelays);
+		assertEquals(3, mSlow.getDownloadCounts().mRunning.size());
+
+		for(int i = 0; i < DownloadCountHistory.MAX_SAMPLES; ++i)
+			mSlow.new DownloadCountSampler().run();
+		DownloadCountHistory h = mSlow.getDownloadCounts();
+		assertEquals(2880, DownloadCountHistory.MAX_SAMPLES);
+		assertEquals(2880, h.mRunning.size());
+		assertEquals(2880, h.mRunningAfterRefill.size());
+		assertEquals(2880, h.mLimit.size());
+	}
+
+	/** Holding the locks of WoT for long is a reason for too few running downloads, so the graph
+	 *  must show what happens meanwhile: fred is idle although WoT didn't notice it yet. */
+	@Test public void testDownloadCountsDoNotWaitForWoTLocks() throws Exception {
+		setUpChain();
+		mSlow.run();
+		final FakeGetter b = fetchOf(URI_B, 3);
+		final List<List<Integer>> running
+			= Collections.synchronizedList(new ArrayList<List<Integer>>());
+		LockHolder locks = new LockHolder(mWoT);
+		try {
+			locks.assertCompletesWhileLocked("getDownloadCounts()", new Runnable() {
+				@Override public void run() {
+					mSlow.new DownloadCountSampler().run();
+					callOnFailure(b, FetchExceptionMode.DATA_NOT_FOUND);
+					running.add(values(mSlow.getDownloadCounts().mRunning));
+					byte[] png = StatisticsPlotType.RunningHintDownloads.getPNG(mWoT);
+					assertTrue(png.length > 0);
+				}});
+		} finally {
+			locks.release();
+		}
+		assertEquals(Arrays.asList(Arrays.asList(0, 1, 0)), running);
 	}
 
 	// onFailure() ////////////////////////////////////////////////////////////////////////////////

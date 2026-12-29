@@ -12,6 +12,7 @@ import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
+import static plugins.WebOfTrust.network.input.DownloadCountHistory.SAMPLE_INTERVAL_MS;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 
 import plugins.WebOfTrust.Identity;
 import plugins.WebOfTrust.Identity.FetchState;
@@ -312,7 +314,9 @@ public final class IdentityDownloaderSlow implements
 	/** @see #getMaxRunningDownloadCount() */
 	private final AdaptiveDownloadLimit mMaxRunningDownloads = new AdaptiveDownloadLimit();
 
-	private final HashMap<FreenetURI, ClientGetter> mDownloads;
+	/** Is a ConcurrentHashMap so {@link #getDownloadCounts()} can use its size without waiting for
+	 *  {@link #mLock}. Everything else must synchronize upon mLock. */
+	private final ConcurrentHashMap<FreenetURI, ClientGetter> mDownloads;
 
 	/** Is given to fred instead of this for all {@link #mDownloads}. */
 	private final DetachableClientCallback mCallback = new DetachableClientCallback(this);
@@ -350,6 +354,20 @@ public final class IdentityDownloaderSlow implements
 	 * Entries are removed by run() once they have expired.
 	 * Guarded by {@link #mLock}. */
 	private final HashMap<FreenetURI, Long> mTemporarilyFailedDownloads = new HashMap<>();
+
+	/** {@link #getRunningDownloadCount()} at the end of the last {@link #run()} which was not
+	 *  postponed. Volatile as {@link #getDownloadCounts()} reads it without {@link #mLock}. */
+	private volatile int mRunningAfterRefill = 0;
+
+	/** Guarded by itself. No other lock may be acquired while holding it, except for the one of
+	 *  {@link #mFinishedDownloads}. */
+	private final DownloadCountHistory mDownloadCounts;
+
+	/**
+	 * Adds a sample to {@link #mDownloadCounts} every
+	 * {@link DownloadCountHistory#SAMPLE_INTERVAL_MS}.
+	 * Lifecycle like {@link #mFinishedDownloadsProcessor}. */
+	private volatile DelayedBackgroundJob mDownloadCountSampler = MockDelayedBackgroundJob.DEFAULT;
 
 	/**
 	 * TODO: Code quality: This is incremented inside transactions but not decremented upon
@@ -404,7 +422,8 @@ public final class IdentityDownloaderSlow implements
 		mLock = controller;
 		mDB = mWoT.getDatabase();
 		mOutputQueue = mWoT.getIdentityFileQueue();
-		mDownloads = new HashMap<>(getMaxRunningDownloadCount() * 2);
+		mDownloads = new ConcurrentHashMap<>(getMaxRunningDownloadCount() * 2);
+		mDownloadCounts = new DownloadCountHistory(getMaxRunningDownloadCount());
 	}
 
 	/**
@@ -446,11 +465,13 @@ public final class IdentityDownloaderSlow implements
 			Ticker ticker;
 			Runnable jobRunnable;
 			Runnable processorRunnable;
+			Runnable samplerRunnable;
 			
 			if(respirator != null) { // We are connected to a node
 				ticker = respirator.getNode().getTicker();
 				jobRunnable = this;
 				processorRunnable = new FinishedDownloadsProcessor();
+				samplerRunnable = new DownloadCountSampler();
 			} else { // We are inside of a unit test
 				Logger.warning(this,
 				    "No PluginRespirator available, will never run mDownloadSchedulerThread. "
@@ -473,10 +494,14 @@ public final class IdentityDownloaderSlow implements
 				}};
 				// Unit tests call processFinishedDownloads() manually, for the same reasons.
 				processorRunnable = jobRunnable;
+				samplerRunnable = jobRunnable;
 			}
 
 			mFinishedDownloadsProcessor = new TickerDelayedBackgroundJob(processorRunnable,
 				"WoT IdentityDownloaderSlow finished downloads", 0, ticker);
+			mDownloadCountSampler = new TickerDelayedBackgroundJob(samplerRunnable,
+				"WoT IdentityDownloaderSlow statistics", SAMPLE_INTERVAL_MS, ticker);
+			mDownloadCountSampler.triggerExecution();
 			
 			// Set the volatile mDownloadSchedulerThread after everything which terminate() must
 			// cleanup is initialized to ensure that terminate() can use the variable (without
@@ -553,8 +578,10 @@ public final class IdentityDownloaderSlow implements
 		// Results of finished downloads which arrive from now on are applied by the loop at the
 		// end of this function.
 		mFinishedDownloadsProcessor.terminate();
+		mDownloadCountSampler.terminate();
 		try {
 			mFinishedDownloadsProcessor.waitForTermination(Long.MAX_VALUE);
+			mDownloadCountSampler.waitForTermination(Long.MAX_VALUE);
 		} catch (InterruptedException e) {
 			Logger.error(this, "stop() should not be interrupt()ed.", e);
 		}
@@ -886,11 +913,11 @@ public final class IdentityDownloaderSlow implements
 				Logger.error(this, "Error in run()! Retrying later...", e);
 				mDownloadSchedulerThread.triggerExecution(QUEUE_BATCHING_DELAY_MS);
 			} finally {
-				int runningNow = getRunningDownloadCount();
-				mMaxRunningDownloads.onRefillFinished(runningNow,
+				mRunningAfterRefill = getRunningDownloadCount();
+				mMaxRunningDownloads.onRefillFinished(mRunningAfterRefill,
 					NANOSECONDS.toMillis(System.nanoTime()));
 				// More than the maximum can be running if it was lowered.
-				assert(runningNow <= max(runningBefore, getMaxRunningDownloadCount()));
+				assert(mRunningAfterRefill <= max(runningBefore, getMaxRunningDownloadCount()));
 				// There is intentionally no assert(getRunningDownloadCount() <= getQueue().size()):
 				// A running download can legitimately have no hint in the queue anymore, so the
 				// number of running downloads can exceed the queue size: onNewEditionImported()
@@ -1487,6 +1514,47 @@ public final class IdentityDownloaderSlow implements
 			mTemporarilyFailedDownloads.put(uri, System.nanoTime() + delay);
 		}
 		mDownloadSchedulerThread.triggerExecution(TEMPORARY_FAILURE_RETRY_DELAY_MS);
+	}
+
+	/**
+	 * Does not wait for {@link #mWoT} or {@link #mLock}: WoT not being able to start new downloads
+	 * while they are held for a long time is one of the things which the statistics shall show.
+	 * For the same reason downloads which fred has finished are not included even if
+	 * {@link #processFinishedDownloads()} did not notice it yet. */
+	private void addDownloadCountSampleTo(DownloadCountHistory history) {
+		int finished;
+		synchronized(mFinishedDownloads) {
+			finished = mFinishedDownloads.size();
+		}
+		// Can be negative for a moment as the both are not read at once.
+		int running = max(0, mDownloads.size() - finished);
+		history.add(running, mRunningAfterRefill, getMaxRunningDownloadCount());
+	}
+
+	/** Does not need any lock of WoT nor access the database.
+	 *  @return A copy whose last sample is of the current time. */
+	public DownloadCountHistory getDownloadCounts() {
+		DownloadCountHistory result;
+		synchronized(mDownloadCounts) {
+			result = new DownloadCountHistory(mDownloadCounts);
+		}
+		addDownloadCountSampleTo(result);
+		return result;
+	}
+
+	/** Adds a sample to {@link IdentityDownloaderSlow#mDownloadCounts}, executed by
+	 *  {@link IdentityDownloaderSlow#mDownloadCountSampler}. Package-private for unit tests. */
+	final class DownloadCountSampler implements PrioRunnable {
+		@Override public void run() {
+			synchronized(mDownloadCounts) {
+				addDownloadCountSampleTo(mDownloadCounts);
+			}
+			mDownloadCountSampler.triggerExecution();
+		}
+
+		@Override public int getPriority() {
+			return DOWNLOADER_THREAD_PRIORITY;
+		}
 	}
 
 	private void dequeueNotDownloadableEdition(FreenetURI uri, FetchException e) {

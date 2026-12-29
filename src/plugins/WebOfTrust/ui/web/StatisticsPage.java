@@ -33,6 +33,7 @@ import plugins.WebOfTrust.SubscriptionManager;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.WebOfTrustQueries;
 import plugins.WebOfTrust.introduction.IntroductionPuzzleStore;
+import plugins.WebOfTrust.network.input.DownloadCountHistory;
 import plugins.WebOfTrust.network.input.EditionHint;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
 import plugins.WebOfTrust.network.input.IdentityDownloaderFast.IdentityDownloaderFastStatistics;
@@ -42,6 +43,7 @@ import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow.IdentityDownloaderSlowStatistics;
 import plugins.WebOfTrust.ui.web.WebInterface.StatisticsPNGWebInterfaceToadlet;
 import plugins.WebOfTrust.util.Pair;
+import plugins.WebOfTrust.util.RingBuffer;
 import plugins.WebOfTrust.util.plotting.XYChartUtils;
 import plugins.WebOfTrust.util.plotting.XYChartUtils.TimeChart;
 import freenet.clients.http.ToadletContext;
@@ -283,6 +285,34 @@ public class StatisticsPage extends WebPageImpl {
 					chart.size() > 0 ? chart.peekLast().y : 0d));
 			}
 
+		}),
+		RunningHintDownloads(new StatisticsPlotRenderer() {
+			/**
+			 * Renders a chart where the X-axis is the uptime of WoT, and the Y-axis is the number
+			 * of running downloads of the {@link IdentityDownloaderSlow}, and how many it could
+			 * have been running.
+			 * 
+			 * @see DownloadCountHistory */
+			@Override public byte[] getPNG(WebOfTrust wot) {
+				DownloadCountHistory h = wot.getIdentityDownloaderController()
+					.getIdentityDownloaderSlow().getDownloadCounts();
+				
+				String l10n = "StatisticsPage.PlotBox.RunningHintDownloadsPlot.";
+				// The last one is drawn above the others.
+				return getTimeBasedPlotPNG(wot.getBaseL10n(), l10n + "Title", l10n + "XAxis.Hours",
+					l10n + "XAxis.Minutes",  l10n + "YAxis", arrayList(
+						chart(h.mLimit, h, l10n + "Limit"),
+						chart(h.mRunningAfterRefill, h, l10n + "AfterRefill"),
+						chart(h.mRunning, h, l10n + "Running")));
+			}
+			
+			private TimeChart<Integer> chart(RingBuffer<Pair<Long, Integer>> samples,
+					DownloadCountHistory h, String label) {
+				
+				TimeChart<Integer> result = new TimeChart<>(samples, h.mStartupTimeMilliseconds);
+				result.setLabel(label);
+				return result;
+			}
 		});
 
 		private final StatisticsPlotRenderer mRenderer;
