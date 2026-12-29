@@ -39,6 +39,12 @@ public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob
 	/**
 	 * We wait for this delay before processing to give some time for deduplication.<br><br>
 	 * 
+	 * This is not only needed for different editions: A USK subscription of fred delivers most
+	 * editions two or three times, usually within 10 seconds, at most 40, see GitHub issue #14.
+	 * Files which are not deduplicated are harmless, {@link XMLTransformer} ignores editions which
+	 * were imported already. So a shorter delay is allowed, see
+	 * {@link #triggerExecution(long)}.<br><br>
+	 * 
 	 * TODO: Performance: Make configurable. Tell the user that very high delays will increase
 	 * performance since {@link IdentityFileQueue} will deduplicate a lot of files then - at the
 	 * cost of higher latency for remote trust updates to have an effect.<br><br>
