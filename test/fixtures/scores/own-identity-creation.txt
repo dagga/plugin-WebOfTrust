@@ -1,0 +1,101 @@
+Identity N: none -> Fetched@1
+Trust N@S0: none -> 100
+Trust N@S1: none -> 100
+Trust N@S2: none -> 100
+Trust N@S3: none -> 100
+Trust N@S4: none -> 100
+Identity X23: Fetched@6 -> NotFetched@5
+Identity S0: NotFetched@1614 -> NotFetched@1613
+Score N@C0: none -> value 40, rank 2, capacity 16
+Score N@C1: none -> value 16, rank 3, capacity 6
+Score N@C2: none -> value 6, rank 4, capacity 2
+Score N@C3: none -> value 2, rank 5, capacity 1
+Score N@C4: none -> value 1, rank 6, capacity 1
+Score N@C5: none -> value 1, rank 7, capacity 1
+Score N@C6: none -> value 1, rank 8, capacity 1
+Score N@C7: none -> value 1, rank 9, capacity 1
+Score N@C8: none -> value 1, rank 10, capacity 1
+Score N@N: none -> value 2147483647, rank 0, capacity 100
+Score N@O1: none -> value 10, rank 2, capacity 16
+Score N@O2: none -> value -21, rank 2147483647, capacity 0
+Score N@S0: none -> value 100, rank 1, capacity 40
+Score N@S1: none -> value 100, rank 1, capacity 40
+Score N@S2: none -> value 100, rank 1, capacity 40
+Score N@S3: none -> value 100, rank 1, capacity 40
+Score N@S4: none -> value 100, rank 1, capacity 40
+Score N@X0: none -> value 35, rank 2, capacity 16
+Score N@X10: none -> value 16, rank 3, capacity 6
+Score N@X11: none -> value 5, rank 4, capacity 2
+Score N@X12: none -> value -6, rank 3, capacity 6
+Score N@X13: none -> value -10, rank 3, capacity 6
+Score N@X14: none -> value 25, rank 2, capacity 16
+Score N@X15: none -> value 5, rank 4, capacity 2
+Score N@X16: none -> value 3, rank 4, capacity 2
+Score N@X18: none -> value 47, rank 2, capacity 16
+Score N@X19: none -> value 64, rank 2, capacity 16
+Score N@X1: none -> value -4, rank 2, capacity 16
+Score N@X20: none -> value 26, rank 3, capacity 6
+Score N@X21: none -> value 16, rank 3, capacity 6
+Score N@X22: none -> value 25, rank 3, capacity 6
+Score N@X23: none -> value 0, rank 7, capacity 1
+Score N@X24: none -> value -3, rank 3, capacity 6
+Score N@X2: none -> value 42, rank 2, capacity 16
+Score N@X3: none -> value 0, rank 3, capacity 6
+Score N@X4: none -> value 16, rank 3, capacity 6
+Score N@X5: none -> value 41, rank 3, capacity 6
+Score N@X6: none -> value 18, rank 3, capacity 6
+Score N@X7: none -> value 21, rank 2, capacity 16
+Score N@X8: none -> value 27, rank 3, capacity 6
+Score N@X9: none -> value 13, rank 3, capacity 6
+StartFetch N
+StartFetch C2
+StartFetch S0
+StartFetch C0
+StartFetch C7
+StartFetch C3
+StartFetch C6
+StartFetch C4
+StartFetch C5
+StartFetch C1
+StartFetch C8
+Refetch X23
+ScoresChanged S2
+ScoresChanged X18
+ScoresChanged O1
+ScoresChanged O2
+ScoresChanged S4
+ScoresChanged S3
+ScoresChanged X1
+ScoresChanged X4
+ScoresChanged X16
+ScoresChanged X10
+ScoresChanged X11
+ScoresChanged C2
+ScoresChanged X2
+ScoresChanged X24
+ScoresChanged X20
+ScoresChanged X23
+ScoresChanged X8
+ScoresChanged S0
+ScoresChanged X13
+ScoresChanged C0
+ScoresChanged C7
+ScoresChanged C3
+ScoresChanged X15
+ScoresChanged X21
+ScoresChanged C6
+ScoresChanged C4
+ScoresChanged C5
+ScoresChanged X12
+ScoresChanged X3
+ScoresChanged C1
+ScoresChanged X22
+ScoresChanged X7
+ScoresChanged S1
+ScoresChanged X9
+ScoresChanged X5
+ScoresChanged X6
+ScoresChanged X0
+ScoresChanged C8
+ScoresChanged X19
+ScoresChanged X14
