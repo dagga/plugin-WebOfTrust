@@ -7,8 +7,6 @@ import static org.junit.Assert.*;
 
 import java.net.MalformedURLException;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map.Entry;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.Before;
@@ -21,20 +19,16 @@ import plugins.WebOfTrust.util.StopWatch;
 import freenet.support.TimeUtil;
 
 /**
- * Tests whether the 4 implementations of rank computation yield the same results:
- * - {@link WebOfTrust#computeRankFromScratch_Caching(OwnIdentity, Identity, java.util.Map)}
+ * Tests whether the 5 implementations of rank computation yield the same results:
+ * - {@link TrustGraph#computeAllRanks(TrustGraph.Tree)}
+ * - {@link TrustGraph#computeRank(TrustGraph.Tree, TrustGraph.Node)}
  * - {@link WebOfTrust#computeRankFromScratch(OwnIdentity, Identity)}
  * - {@link WebOfTrust#computeRankFromScratch_Forward(OwnIdentity, Identity)}
  * - {@link WebOfTrust#computeAllScoresWithoutCommit()}
  * 
- * For the caching function, tests whether the cache it produces is correct.
- * Notice: For using this to debug wrong cache entries, you might have to comment out the assert
- * which checks the returned rank before checking the cache. This is because if it produces wrong
- * cache entries, the assert which tests its returned rank value (and determine it
- * to be wrong maybe) could make this test fail before it reaches the stage of testing the cache.
- * 
- * Also measures the execution time per rank for the first 3 of them. The last currently only
- * receives measurement of the total time for a Score, which includes more computation than a rank.
+ * Also measures the execution time per rank, except for computeRank() and for the last one. The last
+ * one only receives measurement of the total time for a Score, which includes more computation than a
+ * rank.
  * TODO: Performance: Measure rank computation time of
  * {@link WebOfTrust#computeAllScoresWithoutCommit()}. This requires extracting a function
  * from it which only computes ranks, not Scores. Also the assert()s in it which compare
@@ -74,14 +68,16 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 		// Cannot measure computeAllScoresWithoutCommit() per-rank time, see function JavaDoc
 		System.out.println("computeAllScores() avg. time per SCORE: " + computeAllScoresTime);
 		
-		long time_rank_computeRankFromScratch_Caching = 0;
+		long time_rank_TrustGraph = 0;
 		long time_rank_computeRankFromScratch = 0;
 		long time_rank_computeRankFromScratch_Forward = 0;
 		
-		// For WebOfTrust.computeRankFromScratch_Caching()
-		final HashMap<String, Integer> rankCache = new HashMap<String, Integer>();
-		
 		for(OwnIdentity source : ownIdentitys) {
+			final TrustGraph.Tree tree = mWebOfTrust.getTrustGraph().getTree(source);
+			StopWatch t0 = new StopWatch();
+			final TrustGraph.Ranks ranks = mWebOfTrust.getTrustGraph().computeAllRanks(tree);
+			time_rank_TrustGraph += t0.getNanos();
+			
 			for(Identity target : identitys) {
 				int rank_computeAllScores;
 				try {
@@ -90,12 +86,7 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 					rank_computeAllScores = -1;
 				}
 				
-				StopWatch t0 = new StopWatch();
-				int rank_computeRankFromScratch_Caching
-					= mWebOfTrust.computeRankFromScratch_Caching(source, target, rankCache);
-				time_rank_computeRankFromScratch_Caching += t0.getNanos();
-				
-				// System.out.println("computeRankFromScratch_Caching() time: " + t0);
+				final TrustGraph.Node node = mWebOfTrust.getTrustGraph().getNode(target);
 				
 				StopWatch t1 = new StopWatch();
 				int rank_computeRankFromScratch
@@ -111,32 +102,20 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 				
 				// System.out.println("computeRankFromScratch_Forward() time: " + t2);
 				
-				assertEquals(rank_computeAllScores, rank_computeRankFromScratch_Caching);
+				assertEquals(rank_computeAllScores, ranks.get(node));
+				assertEquals(rank_computeAllScores, TrustGraph.computeRank(tree, node));
 				assertEquals(rank_computeAllScores, rank_computeRankFromScratch);
 				assertEquals(rank_computeAllScores, rank_computeRankFromScratch_Forward);
-				
-				for(Entry<String, Integer> cacheEntry : rankCache.entrySet()) {
-					try {
-						assertEquals(mWebOfTrust.getScore(cacheEntry.getKey()).getRank(),
-							cacheEntry.getValue().intValue());
-					} catch (NotInTrustTreeException e) {
-						assertEquals(-1, cacheEntry.getValue().intValue());
-					}
-				}
 			}
 		}
 		
-		// Make sure the above for() loop didn't falsely indicate a correct cache when the
-		// cache was just empty and thus invalid.
-		assertEquals(rankCount, rankCache.size());
-		
-		time_rank_computeRankFromScratch_Caching /= rankCount;
+		time_rank_TrustGraph /= rankCount;
 		time_rank_computeRankFromScratch /= rankCount;
 		time_rank_computeRankFromScratch_Forward /= rankCount;
 		
 		// TimeUtil wants millis, not nanos
-		time_rank_computeRankFromScratch_Caching
-			= TimeUnit.NANOSECONDS.toMillis(time_rank_computeRankFromScratch_Caching);
+		time_rank_TrustGraph
+			= TimeUnit.NANOSECONDS.toMillis(time_rank_TrustGraph);
 
 		time_rank_computeRankFromScratch
 			= TimeUnit.NANOSECONDS.toMillis(time_rank_computeRankFromScratch);
@@ -144,8 +123,8 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 		time_rank_computeRankFromScratch_Forward
 			= TimeUnit.NANOSECONDS.toMillis(time_rank_computeRankFromScratch_Forward);
 		
-		System.out.println("computeRankFromScratch_Caching() avg. time per rank: "
-			+ TimeUtil.formatTime(time_rank_computeRankFromScratch_Caching, 3, true));
+		System.out.println("TrustGraph.computeAllRanks() avg. time per rank: "
+			+ TimeUtil.formatTime(time_rank_TrustGraph, 3, true));
 		
 		System.out.println("computeRankFromScratch() avg. time per rank: "
 			+ TimeUtil.formatTime(time_rank_computeRankFromScratch, 3, true));
@@ -159,8 +138,7 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 	 * which the identity has received, see {@link WebOfTrust#computeAllScoresWithoutCommit()}:
 	 * A positive one gives it rank 1, a zero or negative one rank Integer.MAX_VALUE.
 	 * Tests this for the rank computation functions, and for the incremental Score computation
-	 * after a distrust, which uses {@link WebOfTrust#computeRankFromScratch_Caching(OwnIdentity,
-	 * Identity, java.util.Map)} with one rank cache for all ranks it computes. */
+	 * after a distrust, which uses the functions of {@link TrustGraph}. */
 	@Test public void testTrustOfSourceOverridesOtherRankPaths() throws Exception {
 		final OwnIdentity o = addRandomOwnIdentities(1).get(0);
 		final ArrayList<Identity> ids = addRandomIdentities(6);
@@ -211,7 +189,8 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 	private void assertRanks(OwnIdentity source, Identity[] targets, int[] expectedRanks)
 			throws Exception {
 		
-		final HashMap<String, Integer> sharedRankCache = new HashMap<String, Integer>();
+		final TrustGraph graph = mWebOfTrust.getTrustGraph();
+		final TrustGraph.Tree tree = graph.getTree(source);
 		for(int i = 0; i < targets.length; ++i) {
 			final Identity target = targets[i];
 			final int expected = expectedRanks[i];
@@ -227,18 +206,8 @@ public final class RankComputationTest extends AbstractJUnit4BaseTest {
 			assertEquals(message, expected, mWebOfTrust.computeRankFromScratch(source, target));
 			assertEquals(message, expected,
 				mWebOfTrust.computeRankFromScratch_Forward(source, target));
-			assertEquals(message, expected, mWebOfTrust.computeRankFromScratch_Caching(
-				source, target, new HashMap<String, Integer>()));
-			assertEquals(message, expected,
-				mWebOfTrust.computeRankFromScratch_Caching(source, target, sharedRankCache));
-		}
-		for(Entry<String, Integer> cacheEntry : sharedRankCache.entrySet()) {
-			try {
-				assertEquals(mWebOfTrust.getScore(cacheEntry.getKey()).getRank(),
-					cacheEntry.getValue().intValue());
-			} catch (NotInTrustTreeException e) {
-				assertEquals(-1, cacheEntry.getValue().intValue());
-			}
+			assertEquals(message, expected, graph.computeAllRanks(tree).get(graph.getNode(target)));
+			assertEquals(message, expected, TrustGraph.computeRank(tree, graph.getNode(target)));
 		}
 	}
 
