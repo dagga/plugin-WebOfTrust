@@ -33,6 +33,7 @@ import plugins.WebOfTrust.Trust;
 import plugins.WebOfTrust.WebOfTrust;
 import plugins.WebOfTrust.XMLTransformer;
 import plugins.WebOfTrust.exceptions.DuplicateObjectException;
+import plugins.WebOfTrust.exceptions.DuplicateTrustException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
 import plugins.WebOfTrust.introduction.IntroductionPuzzle;
 import plugins.WebOfTrust.util.DetachableClientCallback;
@@ -89,7 +90,8 @@ import freenet.support.io.NativeThread;
  * {@link IdentityDownloaderSlow} which deals with the rest of them in a less expensive manner:  
  * It downloads editions only when there is an {@link EditionHint} indicating that the editions do
  * very likely exist.  
- * EditionHints are obtained from remote Identitys (and thus could be fake).
+ * EditionHints are obtained from remote Identitys (and thus could be fake).  
+ * {@link IdentityDownloaderRandom} also subscribes to a small, changing group of the others.
  * 
  * (Therefore IdentityDownloaderFast does *not* use {@link USKManager#hintUpdate(USK, long,
  * ClientContext)} like its predecessor {@link IdentityFetcher} did.  
@@ -234,6 +236,12 @@ public final class IdentityDownloaderFast implements
 	 * {@link IdentityDownloaderSlow#mDownloadSchedulerThread} and {@link SubscriptionManager#mJob}
 	 * are related to this, please apply changes there as well. */
 	private volatile DelayedBackgroundJob mDownloadSchedulerThread
+		= MockDelayedBackgroundJob.DEFAULT;
+
+	/** Regularly runs the {@link FoundEditionsChecker} of the {@link FredUSKSubscriber}, which also
+	 *  is the one of {@link IdentityDownloaderRandom}.
+	 *  Stays the default if there is no node, i.e. in unit tests. */
+	private volatile DelayedBackgroundJob mFoundEditionsCheckerThread
 		= MockDelayedBackgroundJob.DEFAULT;
 
 	/**
@@ -398,6 +406,21 @@ public final class IdentityDownloaderFast implements
 					};
 				}
 				
+				if(mUSKSubscriber instanceof FredUSKSubscriber) {
+					final FoundEditionsChecker checker
+						= ((FredUSKSubscriber)mUSKSubscriber).mFoundEditionsChecker;
+					mFoundEditionsCheckerThread = new TickerDelayedBackgroundJob(new Runnable() {
+						@Override public void run() {
+							try {
+								checker.run();
+							} finally {
+								mFoundEditionsCheckerThread.triggerExecution();
+							}
+						}
+					}, "WoT FoundEditionsChecker", FoundEditionsChecker.CHECK_DELAY_MS, ticker);
+					mFoundEditionsCheckerThread.triggerExecution();
+				}
+				
 				// Set the volatile mDownloadSchedulerThread after everything which stop() must
 				// cleanup is initialized to ensure that stop() can use the variable (without
 				// synchronization) to check whether cleanup will cover everything.
@@ -466,7 +489,10 @@ public final class IdentityDownloaderFast implements
 		assert !mDownloadSchedulerThread.isTerminated() : "stop() called already";
 		
 		mDownloadSchedulerThread.terminate();
+		mFoundEditionsCheckerThread.terminate();
 		try {
+			mFoundEditionsCheckerThread.waitForTermination(Long.MAX_VALUE);
+			
 			// We must wait without timeout since we need to cancel our requests at the core of
 			// Freenet (see below synchronized(mLock)) and the job thread might create requests
 			// until it is terminated.
@@ -539,7 +565,7 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/** Must be called while synchronized on {@link #mWoT}. */
-	private boolean shouldDownload(Identity identity) {
+	boolean shouldDownload(Identity identity) {
 		for(Score s : mWoT.getScores(identity)) {
 			if(shouldDownload(s))
 				return true;
@@ -583,6 +609,13 @@ public final class IdentityDownloaderFast implements
 						return true;
 				} catch(NotTrustedException e) {
 					// The rank did not come from the OwnIdentity which provided the Score.
+				} catch(DuplicateTrustException e) {
+					// Only happens while WebOfTrust.deleteDuplicateObjects() repairs the database,
+					// which must not fail because of this.
+					for(Trust t : mWoT.getReceivedTrusts(s.getTrustee())) {
+						if(t.getTruster().getID().equals(s.getTruster().getID()) && t.getValue() >= 0)
+							return true;
+					}
 				}
 			}
 		
@@ -595,7 +628,7 @@ public final class IdentityDownloaderFast implements
 	 * value of >= 0, so only those are checked.
 	 * 
 	 * Must be called while synchronized on {@link #mWoT}. */
-	private IdentifierHashSet<Identity> getIdentitiesToDownload() {
+	IdentifierHashSet<Identity> getIdentitiesToDownload() {
 		// TODO: Performance: Use an initial size of MAX_OWNIDENTITY_TRUSTEE_AMOUNT * 2 once such a
 		// constant exists. Since WoT currently is intended to be used by a single user this will
 		// typically contain the number of trustees of an OwnIdentity, so this fits into memory.
@@ -1370,7 +1403,21 @@ public final class IdentityDownloaderFast implements
 	}
 
 	/** {@link USKSubscriber} which uses fred's {@link USKManager}. */
-	private final class FredUSKSubscriber implements USKSubscriber {
+	private final class FredUSKSubscriber
+			implements USKSubscriber, FoundEditionsChecker.USKTracker {
+
+		private final FoundEditionsChecker mFoundEditionsChecker = new FoundEditionsChecker(this);
+
+		@Override public long getLatestFoundEdition(USK usk) {
+			return mUSKManager.lookupLatestSlot(usk);
+		}
+
+		/** Does the same as fred does when it delivers an edition. */
+		@Override public void download(USKRetriever retriever, USK usk, long edition) {
+			retriever.onFoundEdition(edition, usk.copy(edition), mClientContext, false, (short)-1,
+				null, false, false);
+		}
+
 		@Override public USKRetriever subscribe(USK usk, USKRetrieverCallback callback) {
 			FetchContext fetchContext = mHighLevelSimpleClient.getFetchContext();
 			// Because archives can become huge and WoT does not use them, we should disallow them.
@@ -1398,11 +1445,16 @@ public final class IdentityDownloaderFast implements
 			// getPollingPriorityProgress() which it could use to obtain the priority?
 			short fetchPriority = DOWNLOAD_PRIORITY_POLLING;
 
-			return mUSKManager.subscribeContent(
-				usk, callback, true, fetchContext, fetchPriority, mRequestClient);
+			FoundEditionsChecker.Subscription subscription
+				= new FoundEditionsChecker.Subscription(usk, callback);
+			USKRetriever retriever = mUSKManager.subscribeContent(
+				usk, subscription, true, fetchContext, fetchPriority, mRequestClient);
+			mFoundEditionsChecker.add(retriever, subscription);
+			return retriever;
 		}
 
 		@Override public void unsubscribe(USKRetriever retriever) {
+			mFoundEditionsChecker.remove(retriever);
 			retriever.cancel(mClientContext);
 			mUSKManager.unsubscribeContent(retriever.getOriginalUSK(), retriever, true);
 		}
@@ -1420,6 +1472,13 @@ public final class IdentityDownloaderFast implements
 				throw new IllegalStateException("Downloads were started already!");
 			
 			mUSKSubscriber = subscriber;
+		}
+	}
+
+	/** For {@link IdentityDownloaderRandom}. Is null in unit tests. */
+	USKSubscriber getUSKSubscriber() {
+		synchronized(mLock) {
+			return mUSKSubscriber;
 		}
 	}
 

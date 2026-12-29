@@ -19,9 +19,9 @@ import freenet.pluginmanager.PluginRespirator;
  * For legacy reasons, the subsystems of WoT expect only a single instance of
  * {@link IdentityDownloader} to exist.
  * On the other hand, to improve code quality, there nowadays
- * are two different implementations running in parallel to deal with different subsets of
+ * are three different implementations running in parallel to deal with different subsets of
  * {@link Identity}s.
- * Thus, this class exists to encapsulate instances of the both of them in a single object.
+ * Thus, this class exists to encapsulate instances of all of them in a single object.
  * 
  * <b>Locking:</b>
  * All implementations of {@link IdentityDownloader} MUST synchronize their database transactions
@@ -48,6 +48,8 @@ import freenet.pluginmanager.PluginRespirator;
  *
  * @see IdentityDownloaderFast
  * @see IdentityDownloaderSlow
+ * @see IdentityDownloaderRandom
+ * @see IdentityDownloaderRealtime
  */
 public final class IdentityDownloaderController implements IdentityDownloader, Daemon {
 
@@ -73,7 +75,12 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 
 	private final IdentityDownloaderFast mIdentityDownloaderFast;
 
+	private final IdentityDownloaderRandom mIdentityDownloaderRandom;
+
 	private final IdentityDownloader[] mDownloaders;
+
+	/** Null if {@link #USE_LEGACY_REFERENCE_IMPLEMENTATION}. */
+	private final IdentityDownloaderRealtime mIdentityDownloaderRealtime;
 
 
 	public IdentityDownloaderController(WebOfTrust wot, PluginRespirator pr, IdentityFileQueue q) {
@@ -81,16 +88,22 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		if(!USE_LEGACY_REFERENCE_IMPLEMENTATION) {
 			mIdentityDownloaderSlow = new IdentityDownloaderSlow(this);
 			mIdentityDownloaderFast = new IdentityDownloaderFast(this);
+			mIdentityDownloaderRandom
+				= new IdentityDownloaderRandom(this, mIdentityDownloaderFast);
 			mDownloaders = new IdentityDownloader[] {
 				mIdentityDownloaderFast,
-				mIdentityDownloaderSlow
+				mIdentityDownloaderSlow,
+				mIdentityDownloaderRandom
 			};
+			mIdentityDownloaderRealtime = new IdentityDownloaderRealtime(this);
 		} else {
 			mIdentityDownloaderSlow = null;
 			mIdentityDownloaderFast = null;
+			mIdentityDownloaderRandom = null;
 			mDownloaders = new IdentityDownloader[] {
 				new IdentityFetcher(wot, pr, q, this)
 			};
+			mIdentityDownloaderRealtime = null;
 		}
 	}
 
@@ -114,14 +127,51 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		return mIdentityDownloaderFast;
 	}
 
+	/**
+	 * If {@link #USE_LEGACY_REFERENCE_IMPLEMENTATION} is false, returns our
+	 * {@link IdentityDownloaderRandom}.
+	 * Otherwise returns null. */
+	public IdentityDownloaderRandom getIdentityDownloaderRandom() {
+		return mIdentityDownloaderRandom;
+	}
+
+	/** Null if {@link #USE_LEGACY_REFERENCE_IMPLEMENTATION}. */
+	IdentityDownloaderRealtime getIdentityDownloaderRealtime() {
+		return mIdentityDownloaderRealtime;
+	}
+
 	@Override public void start() {
 		for(IdentityDownloader d : mDownloaders)
 			d.start();
+		if(mIdentityDownloaderRealtime != null)
+			mIdentityDownloaderRealtime.start();
 	}
 
 	@Override public void terminate() {
+		if(mIdentityDownloaderRealtime != null)
+			mIdentityDownloaderRealtime.terminate();
 		for(IdentityDownloader d : mDownloaders)
 			d.terminate();
+	}
+
+	/**
+	 * Must be called in addition to the callbacks of {@link IdentityDownloader} if the user, or a
+	 * client application on their behalf, has made an {@link OwnIdentity} give a {@link Trust} >= 0
+	 * to the given Identity which it had not trusted before, i.e. there was no Trust or a negative
+	 * one. Causes the Identity to be downloaded with realtime priority once.
+	 * Must not be called for Trusts which were not chosen by the user, e.g. if someone has solved
+	 * an introduction puzzle.
+	 *
+	 * May be called before the {@link Score}s were updated. Must be called in the transaction which
+	 * changes the Trust. If it is rolled back nothing happens. */
+	public void onTrustedByUser(Identity identity) {
+		if(mIdentityDownloaderRealtime != null)
+			mIdentityDownloaderRealtime.onTrustedByUser(identity);
+	}
+
+	private void onTrustMayHaveChanged() {
+		if(mIdentityDownloaderRealtime != null)
+			mIdentityDownloaderRealtime.onTrustMayHaveChanged();
 	}
 
 	@Override public void storeStartFetchCommandWithoutCommit(Identity identity) {
@@ -132,6 +182,7 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 	@Override public void storeAbortFetchCommandWithoutCommit(Identity identity) {
 		for(IdentityDownloader d : mDownloaders)
 			d.storeAbortFetchCommandWithoutCommit(identity);
+		onTrustMayHaveChanged();
 	}
 
 	@Override public void storeRefetchCommandWithoutCommit(Identity identity) {
@@ -146,6 +197,7 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 	@Override public void storeScoresChangedCommandWithoutCommit(Identity identity) {
 		for(IdentityDownloader d : mDownloaders)
 			d.storeScoresChangedCommandWithoutCommit(identity);
+		onTrustMayHaveChanged();
 	}
 
 	@Override public void storeNewEditionHintCommandWithoutCommit(EditionHint hint) {
@@ -180,6 +232,7 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		
 		for(IdentityDownloader d : mDownloaders)
 			d.storePreDeleteOwnIdentityCommand(oldIdentity);
+		onTrustMayHaveChanged();
 	}
 
 	@Override public void storePostDeleteOwnIdentityCommand(Identity newIdentity) {
@@ -197,6 +250,7 @@ public final class IdentityDownloaderController implements IdentityDownloader, D
 		
 		for(IdentityDownloader d : mDownloaders)
 			d.storePreDeleteIdentityCommand(oldIdentity);
+		onTrustMayHaveChanged();
 	}
 
 	@Override public void storePreRestoreOwnIdentityCommand(Identity oldIdentity) {

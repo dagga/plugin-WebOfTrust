@@ -7,14 +7,21 @@ import static freenet.support.TimeUtil.formatTime;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static plugins.WebOfTrust.Configuration.IS_UNIT_TEST;
+
+import java.util.ArrayList;
+import java.util.List;
+
 import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStream;
 import plugins.WebOfTrust.IdentityFileQueue.IdentityFileStreamWrapper;
+import plugins.WebOfTrust.XMLTransformer.BatchResult;
 import plugins.WebOfTrust.XMLTransformer.ImportIdentityStatistics;
+import plugins.WebOfTrust.XMLTransformer.ParsedIdentityFile;
 import plugins.WebOfTrust.util.Daemon;
 import plugins.WebOfTrust.util.jobs.BackgroundJob;
 import plugins.WebOfTrust.util.jobs.DelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.MockDelayedBackgroundJob;
 import plugins.WebOfTrust.util.jobs.TickerDelayedBackgroundJob;
+import freenet.keys.FreenetURI;
 import freenet.node.PrioRunnable;
 import freenet.support.Logger;
 import freenet.support.Ticker;
@@ -27,7 +34,9 @@ import freenet.support.io.NativeThread.PriorityLevel;
  * and import them into the WOT database using the {@link XMLTransformer}.<br><br>
  * 
  * Notice: The implementation is single-threaded and processes the files sequentially one-by-one.
- * It is not parallelized since the core WOT {@link Score} computation algorithm is not.<br><br>
+ * It is not parallelized since the core WOT {@link Score} computation algorithm is not.<br>
+ * Each file is imported in a transaction of its own, unless the queue is long: Then several files
+ * share one, see {@link XMLTransformer#importIdentities(List)}.<br><br>
  * 
  * Implemented as a {@link DelayedBackgroundJob} instead of just {@link BackgroundJob}: The default
  * implementation of {@link IdentityFileQueue} supports deduplication of old versions of identity
@@ -38,6 +47,12 @@ import freenet.support.io.NativeThread.PriorityLevel;
 public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob {
 	/**
 	 * We wait for this delay before processing to give some time for deduplication.<br><br>
+	 * 
+	 * This is not only needed for different editions: A USK subscription of fred delivers most
+	 * editions two or three times, usually within 10 seconds, at most 40, see GitHub issue #14.
+	 * Files which are not deduplicated are harmless, {@link XMLTransformer} ignores editions which
+	 * were imported already. So a shorter delay is allowed, see
+	 * {@link #triggerExecution(long)}.<br><br>
 	 * 
 	 * TODO: Performance: Make configurable. Tell the user that very high delays will increase
 	 * performance since {@link IdentityFileQueue} will deduplicate a lot of files then - at the
@@ -56,6 +71,12 @@ public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob
 	public static final long PROCESSING_DELAY_MILLISECONDS
 		= IS_UNIT_TEST ? SECONDS.toMillis(1) : MINUTES.toMillis(1);
 
+	/**
+	 * If the queue contains at least this many files then several of them are imported in one
+	 * transaction. This happens if WoT is new or was offline for a long time. In normal operation
+	 * only a few files arrive during {@link #PROCESSING_DELAY_MILLISECONDS}. */
+	static final int LONG_QUEUE_FILES = 20;
+
 	/** We consume the files of this queue when it calls our {@link #triggerExecution()}. */
 	private final IdentityFileQueue mQueue;
 
@@ -64,6 +85,10 @@ public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob
 	
 	/** Identity files will be passed to this {@link XMLTransformer} for the actual processing. */
 	private final XMLTransformer mXMLTransformer;
+
+	/** True once {@link #terminate()} was called. The interruption of our thread does not suffice: H2
+	 *  ignores and clears it if it happens while a commit makes the file of the database smaller. */
+	private volatile boolean mIsTerminating = false;
 
 	private final Statistics mStatistics = new Statistics();
 
@@ -172,87 +197,177 @@ public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob
 		mRealDelayedBackgroundJob.triggerExecution(delayMillis);
 	}
 
+	/** Imports the files of {@link #mQueue} until it is empty, or until it must be interrupted. */
+	void processQueue() {
+		// We query the IdentityFileQueue for *multiple* files until it is empty since if it does
+		// multiple calls to triggerExecution(), that will only cause one execution of run().
+		while(true) {
+			final List<IdentityFileStreamWrapper> files;
+			try {
+				files = mQueue.poll(mQueue.getSize() >= LONG_QUEUE_FILES
+					? IdentityFileQueue.MAX_POLLED_FILES : 1);
+			} catch(RuntimeException | Error e) {
+				if(!onFailure("Error in poll()", e))
+					break;
+				continue;
+			}
+			
+			if(files.isEmpty() || !processFiles(files))
+				break;
+		}
+	}
+
+	/** Imports the files and removes them from {@link #mQueue}.
+	 *  @return False if processing must stop. The remaining files are in the queue again then. */
+	private boolean processFiles(List<IdentityFileStreamWrapper> files) {
+		// Closing the wrappers removes the files from the queue, so it must only happen after the
+		// commit. See JavaDoc of IdentityFileStreamWrapper for details.
+		try {
+			final List<ParsedIdentityFile> parsedFiles = new ArrayList<>(files.size());
+			for(IdentityFileStreamWrapper file : files) {
+				final IdentityFileStream stream = file.getIdentityFileStream();
+				parsedFiles.add(
+					mXMLTransformer.parseIdentityFile(stream.mURI, stream.mXMLInputStream));
+			}
+			
+			int processed = 0;
+			// The files before this index must not share a transaction because that failed.
+			int batchesBeginAt = 0;
+			while(processed < files.size()) {
+				boolean continueProcessing = true;
+				int end = processed;
+				if(processed >= batchesBeginAt && files.size() - processed > 1) {
+					final int size = processBatch(parsedFiles.subList(processed, files.size()));
+					if(size < 0)
+						batchesBeginAt = processed - size;
+					else
+						end += size;
+				} else {
+					continueProcessing = processFile(
+						files.get(processed).getIdentityFileStream().mURI,
+						parsedFiles.get(processed));
+					++end;
+				}
+				
+				for(; processed < end; ++processed)
+					Closer.close(files.get(processed)); // Also closes the wrapped stream.
+				
+				// Processing an identity file can take a long time, and thus we give other stuff
+				// a chance to execute in between processing each.
+				// Thread.yield() would not suffice: The next files are in memory already, so we
+				// would get the locks again before a thread which waits for them has woken up.
+				boolean isInterrupted = false;
+				try {
+					Thread.sleep(processed < files.size() ? 1 : 0);
+				} catch(InterruptedException e) {
+					// terminate() interrupts our thread, so we obey that.
+					isInterrupted = true;
+				}
+				
+				if(isInterrupted || mIsTerminating) {
+					Logger.normal(this, "run(): Shutdown requested, exiting...");
+					continueProcessing = false;
+				}
+				
+				if(!continueProcessing) {
+					// Backwards because the IdentityFileMemoryQueue puts them to its beginning.
+					for(int i = files.size() - 1; i >= processed; --i)
+						files.get(i).returnToQueue();
+					return false;
+				}
+			}
+			return true;
+		} catch(RuntimeException | Error e) {
+			return onFailure("Processing identity files failed severely", e);
+		} finally {
+			// If something failed unexpectedly the files must not stay in the queue: They could
+			// cause the same failure again and again. Does nothing for the ones closed above.
+			for(IdentityFileStreamWrapper file : files)
+				Closer.close(file);
+		}
+	}
+
+	/** Imports some of the files in one transaction, beginning with the first.
+	 *  @return How many. Negative if nothing was changed, and this many must be imported by
+	 *      {@link #processFile(FreenetURI, ParsedIdentityFile)}. */
+	private int processBatch(List<ParsedIdentityFile> files) {
+		try {
+			final BatchResult result = mXMLTransformer.importIdentities(files);
+			if(!result.mIsImported)
+				return -result.mFiles;
+			
+			Logger.normal(this, "run(): Processed files in one transaction: " + result.mFiles);
+			long processingTime = result.mImportTime.getNanos();
+			for(ParsedIdentityFile file : files.subList(0, result.mFiles))
+				processingTime += file.mParsingTime.getNanos();
+			synchronized(this) {
+				mStatistics.mProcessedFiles += result.mFiles;
+				mStatistics.mProcessingTimeNanoseconds += processingTime;
+			}
+			return result.mFiles;
+		} catch(RuntimeException | Error e) {
+			Logger.error(this, "Importing several files failed, trying each on its own", e);
+			return -files.size();
+		}
+	}
+
+	/** Imports the file in a transaction of its own.
+	 *  @return False if processing must stop. */
+	private boolean processFile(FreenetURI uri, ParsedIdentityFile file) {
+		try {
+			Logger.normal(this, "run(): Processing: " + uri);
+			
+			ImportIdentityStatistics stats = mXMLTransformer.importIdentity(file);
+			
+			long processingTime =
+			    (stats.mXMLParsingTime != null ? stats.mXMLParsingTime.getNanos() : 0)
+			  + (stats.mImportTime     != null ?     stats.mImportTime.getNanos() : 0);
+			
+			synchronized(this) {
+				++mStatistics.mProcessedFiles;
+				// FIXME: Add two members to mStatistics to expose the two separate
+				// measurements which are added up to "time" currently. Show them in the UI.
+				mStatistics.mProcessingTimeNanoseconds +=  processingTime;
+			}
+			return true;
+		} catch(RuntimeException | Error e) {
+			return onFailure("Parsing identity XML failed severely - edition probably could NOT be "
+				+ "marked for not being fetched again: " + uri, e);
+		}
+	}
+
+	/** @return False if processing must stop. */
+	private boolean onFailure(String message, Throwable e) {
+		Logger.error(this, message, e);
+		
+		synchronized(this) {
+			++mStatistics.mFailedFiles;
+		}
+		
+		if(e instanceof OutOfMemoryError) {
+			// Importing Identitys and all the Score computation resulting from it
+			// probably is one of the most memory-heavy parts of WoT.
+			// So if it causes OOM we better wait for some time to give memory pressure
+			// a chance to relax before trying again.
+			// TODO: Bugs: IIRC there might be some places where triggerExecution() is
+			// called with a delay of 0, which then shortens the delay we set here to 0,
+			// though probably these are merely unit tests.
+			// Review the calls to triggerExecution() and think about that.
+			// Also adapt the documentation of triggerExecution() to mention the
+			// potential issue of a delay of 0.
+			triggerExecution(60 * 1000);
+			Logger.error(this, "Delaying processing due to OutOfMemoryError!", e);
+			return false;
+		}
+		return true;
+	}
+
 	/** The actual processing thread, run by {@link IdentityFileProcessor#triggerExecution()}. */
 	private final class Processor implements Runnable, PrioRunnable {
 		public void run() {
 			Logger.normal(this, "run()...");
 			
-			// We query the IdentityFileQueue for *multiple* files until it is empty since if
-			// it does multiple calls to triggerExecution(), that will only cause one execution of
-			// run().
-			while(true) {
-				IdentityFileStreamWrapper streamWrapper = null;
-				IdentityFileStream stream = null;
-				
-				try {
-					streamWrapper = mQueue.poll();
-					if(streamWrapper == null)
-						break;
-					
-					// The real stream is wrapped in an IdentityFileStreamWrapper to ensure the
-					// XML parser close()ing the real stream won't close the wrapper and thereby
-					// delete the file from the IdentityFileQueue while it is still being processed,
-					// which prevents the IdentityDownloader from downloading it again meanwhile.
-					// See JavaDoc of IdentityFileStreamWrapper for details.
-					stream = streamWrapper.getIdentityFileStream();
-					assert(stream != null);
-					
-					Logger.normal(this, "run(): Processing: " + stream.mURI);
-					
-					ImportIdentityStatistics stats
-						= mXMLTransformer.importIdentity(stream.mURI, stream.mXMLInputStream);
-					
-					long processingTime =
-					    (stats.mXMLParsingTime != null ? stats.mXMLParsingTime.getNanos() : 0)
-					  + (stats.mImportTime     != null ?     stats.mImportTime.getNanos() : 0);
-					
-					synchronized(IdentityFileProcessor.this) {
-						++mStatistics.mProcessedFiles;
-						// FIXME: Add two members to mStatistics to expose the two separate
-						// measurements which are added up to "time" currently. Show them in the UI.
-						mStatistics.mProcessingTimeNanoseconds +=  processingTime;
-					}
-				} catch(RuntimeException | Error e) {
-					if(stream != null && stream.mURI != null) {
-						Logger.error(this,
-						    "Parsing identity XML failed severely - edition probably could NOT be "
-						  + "marked for not being fetched again: " + stream.mURI, e);
-					} else
-						Logger.error(this, "Error in poll()", e);
-					
-					synchronized(IdentityFileProcessor.this) {
-						++mStatistics.mFailedFiles;
-					}
-					
-					if(e instanceof OutOfMemoryError) {
-						// Importing Identitys and all the Score computation resulting from it
-						// probably is one of the most memory-heavy parts of WoT.
-						// So if it causes OOM we better wait for some time to give memory pressure
-						// a chance to relax before trying again.
-						// TODO: Bugs: IIRC there might be some places where triggerExecution() is
-						// called with a delay of 0, which then shortens the delay we set here to 0,
-						// though probably these are merely unit tests.
-						// Review the calls to triggerExecution() and think about that.
-						// Also adapt the documentation of triggerExecution() to mention the
-						// potential issue of a delay of 0.
-						triggerExecution(60 * 1000);
-						Logger.error(this, "Delaying processing due to OutOfMemoryError!", e);
-						break;
-					}
-				} finally {
-					Closer.close(streamWrapper); // Also closes the wrapped stream.
-				}
-				
-				if(Thread.interrupted()) {
-					// terminate() interrupts our thread, so we obey that.
-					Logger.normal(this, "run(): Shutdown requested, exiting...");
-					break;
-				}
-				
-				// Processing an identity file can take a long time, and thus we give other stuff
-				// a chance to execute in between processing each.
-				Thread.yield();
-			}
+			processQueue();
 			
 			Logger.normal(this, "run() finished.");
 		}
@@ -268,6 +383,7 @@ public final class IdentityFileProcessor implements Daemon, DelayedBackgroundJob
 
 	/** Must be called before the WOT plugin is terminated. */
 	@Override public void terminate() {
+		mIsTerminating = true;
 		mRealDelayedBackgroundJob.terminate();
 	}
 

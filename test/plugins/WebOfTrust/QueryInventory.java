@@ -192,6 +192,14 @@ final class QueryInventory {
 				q.descend("mLastFetchedDate").orderDescending();
 				return q;
 			});
+		add("WebOfTrustQueries.getIdentitiesFetchedAfter", PERIODICALLY,
+			"hundreds, 21,148 in the first weeks", "mLastFetchedDate", p -> {
+				final Query q = p.query(Identity.class);
+				q.descend("mLastFetchedDate").constrain(new Date(
+					System.currentTimeMillis() - 1000)).greater();
+				q.descend("mLastFetchedDate").orderDescending();
+				return q;
+			});
 		add("WebOfTrustQueries.getNumberOfUnfetchedIdentities", PER_REQUEST,
 			"hundreds to thousands", "mLastFetchedDate", p -> {
 				final Query q = p.query(Identity.class, OwnIdentity.class);

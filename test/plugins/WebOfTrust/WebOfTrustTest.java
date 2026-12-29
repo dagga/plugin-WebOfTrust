@@ -15,6 +15,7 @@ import org.junit.Test;
 
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotTrustedException;
+import plugins.WebOfTrust.network.input.IdentityDownloaderFast;
 import plugins.WebOfTrust.util.IdentifierHashSet;
 
 /**
@@ -56,29 +57,7 @@ public class WebOfTrustTest extends AbstractJUnit4BaseTest {
 		// This wouldn't work if the duplicate-deletion code deleted the original Identity and the
 		// duplicate didn't have all its Trusts/Scores.
 		Identity identity = identities.get(0);
-		Identity duplicate = identity.clone();
-		duplicate.storeWithoutCommit();
-		boolean identityHadNoTrusts = true;
-		for(Trust t : mWebOfTrust.getGivenTrusts(identity)) {
-			new Trust(mWebOfTrust, duplicate, t.getTrustee(), t.getValue(), t.getComment())
-				.storeWithoutCommit();
-			identityHadNoTrusts = false;
-		}
-		for(Trust t : mWebOfTrust.getReceivedTrusts(identity)) {
-			new Trust(mWebOfTrust, t.getTruster(), duplicate, t.getValue(), t.getComment())
-				.storeWithoutCommit();
-			identityHadNoTrusts = false;
-		}
-		if(identity instanceof OwnIdentity) {
-			for(Score s : mWebOfTrust.getGivenScores((OwnIdentity)identity)) {
-				new Score(mWebOfTrust, (OwnIdentity)duplicate, s.getTrustee(), s.getScore(),
-					s.getRank(), s.getCapacity()).storeWithoutCommit();
-			}
-		}
-		for(Score s : mWebOfTrust.getScores(identity)) {
-			new Score(mWebOfTrust, s.getTruster(), duplicate, s.getScore(), s.getRank(),
-				s.getCapacity()).storeWithoutCommit();
-		}
+		boolean identityHadNoTrusts = !duplicate(identity);
 		Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
 		
 		IdentifierHashSet<Identity> idDuplicateCheck = new IdentifierHashSet<Identity>(10 * 2);
@@ -118,6 +97,55 @@ public class WebOfTrustTest extends AbstractJUnit4BaseTest {
 		for(Score s : mWebOfTrust.getAllScores())
 			assertTrue(scoreDuplicateCheck.add(s));
 		assertEquals(new IdentifierHashSet<Score>(scores), scoreDuplicateCheck);
+	}
+
+	/** Stores a copy of the identity and of all its Trusts and Scores.
+	 *  @return Whether there were any Trusts. */
+	private boolean duplicate(Identity identity) throws InvalidParameterException {
+		Identity duplicate = identity.clone();
+		duplicate.storeWithoutCommit();
+		boolean hadTrusts = false;
+		for(Trust t : mWebOfTrust.getGivenTrusts(identity)) {
+			new Trust(mWebOfTrust, duplicate, t.getTrustee(), t.getValue(), t.getComment())
+				.storeWithoutCommit();
+			hadTrusts = true;
+		}
+		for(Trust t : mWebOfTrust.getReceivedTrusts(identity)) {
+			new Trust(mWebOfTrust, t.getTruster(), duplicate, t.getValue(), t.getComment())
+				.storeWithoutCommit();
+			hadTrusts = true;
+		}
+		if(identity instanceof OwnIdentity) {
+			for(Score s : mWebOfTrust.getGivenScores((OwnIdentity)identity)) {
+				new Score(mWebOfTrust, (OwnIdentity)duplicate, s.getTrustee(), s.getScore(),
+					s.getRank(), s.getCapacity()).storeWithoutCommit();
+			}
+		}
+		for(Score s : mWebOfTrust.getScores(identity)) {
+			new Score(mWebOfTrust, s.getTruster(), duplicate, s.getScore(), s.getRank(),
+				s.getCapacity()).storeWithoutCommit();
+		}
+		Persistent.checkedCommit(mWebOfTrust.getDatabase(), this);
+		return hadTrusts;
+	}
+
+	/** For the rank which a Trust of 0 causes, {@link IdentityDownloaderFast} looks up the Trust. It
+	 *  must not fail if there are two of it, or the duplicates could not be deleted. */
+	@Test public void testDeleteDuplicateObjectsWithTrustOfZero() throws Exception {
+		for(byte value : new byte[] { 0, -1 }) {
+			OwnIdentity truster = addRandomOwnIdentities(1).get(0);
+			Identity trustee = addRandomIdentities(1).get(0);
+			mWebOfTrust.setTrust(truster.getID(), trustee.getID(), value, "");
+			assertTrue(duplicate(truster));
+			assertEquals(2, mWebOfTrust.getReceivedTrusts(trustee).size());
+
+			mWebOfTrust.deleteDuplicateObjects();
+
+			assertEquals(value, mWebOfTrust.getTrust(truster.getID(), trustee.getID()).getValue());
+			assertEquals(1, mWebOfTrust.getReceivedTrusts(trustee).size());
+			assertEquals(1, mWebOfTrust.getScores(trustee).size());
+			assertTrue(mWebOfTrust.verifyAndCorrectStoredScores());
+		}
 	}
 
 	/**

@@ -10,6 +10,7 @@ import static plugins.WebOfTrust.network.input.IdentityDownloaderFast.DOWNLOAD_P
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -365,6 +366,36 @@ public final class IdentityDownloaderFastTest extends AbstractJUnit4BaseTest {
 		mWebOfTrust.setTrust(mOwn, mZeroTrusted, (byte)50, "");
 		mWebOfTrust.setTrust(mOwn, mZeroTrusted, (byte)100, "");
 		assertStatistics(0, 0, 3);
+	}
+
+	/** A direct Trust of 0 makes us download an Identity, but its Score can be the same with and
+	 *  without the Trust. */
+	@Test public void testZeroTrustWhichDoesNotChangeTheScore() throws Exception {
+		FakeUSKSubscriber fake = installFakeUSKSubscriber();
+		final Method set = WebOfTrust.class.getDeclaredMethod("setTrust", Identity.class,
+			Identity.class, byte.class, String.class);
+		set.setAccessible(true);
+		set.invoke(mWebOfTrust, getIdentity(mTrusted), getIdentity(mUnknown), (byte)0, "");
+		set.invoke(mWebOfTrust, getIdentity(mTrusted), getIdentity(mZeroTrusted), (byte)0, "");
+		runDownloadScheduler();
+		assertFalse(fake.mRunning.containsKey(mUnknown));
+		assertTrue(fake.mRunning.containsKey(mZeroTrusted));
+		
+		for(int i = 0; i < 2; ++i) {
+			mWebOfTrust.setTrust(mOwn, mUnknown, (byte)0, "");
+			assertStatistics(1, 0, fake.mRunning.size());
+			runDownloadScheduler();
+			assertTrue(fake.mRunning.containsKey(mUnknown));
+			
+			mWebOfTrust.removeTrust(mOwn, mUnknown);
+			assertStatistics(0, 1, fake.mRunning.size());
+			runDownloadScheduler();
+			assertFalse(fake.mRunning.containsKey(mUnknown));
+		}
+		
+		mWebOfTrust.removeTrust(mOwn, mZeroTrusted);
+		runDownloadScheduler();
+		assertFalse(fake.mRunning.containsKey(mZeroTrusted));
 	}
 
 	/**

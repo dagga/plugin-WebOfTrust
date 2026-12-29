@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.h2.engine.Constants;
 import org.h2.engine.SessionLocal;
 import org.h2.jdbc.JdbcConnection;
 import org.h2.store.fs.FilePath;
@@ -55,6 +60,28 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 					if(sIsFull)
 						throw new IOException("No space left on device");
 					super.write(bytes, offset, length);
+				}
+			};
+		}
+	}
+
+	/** Its sync() waits until it is allowed to continue, like the one of a slow disk.
+	 *  Only public because H2 creates the objects by reflection. */
+	public static final class SlowDiskFilePath extends SafeFilePath {
+		static volatile CountDownLatch sIsSyncing;
+
+		static volatile CountDownLatch sContinue;
+
+		@Override DiskFile openDiskFile(String path, String mode) throws IOException {
+			return new DiskFile(path, mode) {
+				@Override void sync() throws IOException {
+					sIsSyncing.countDown();
+					try {
+						sContinue.await();
+					} catch(InterruptedException e) {
+						throw new IOException(e);
+					}
+					super.sync();
 				}
 			};
 		}
@@ -299,6 +326,63 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 		}
 	}
 
+	/** Clients which only read must not wait for the disk while a trust list is committed. */
+	@Test(timeout = 60 * 1000) public void testReadsDoNotWaitForWrites() throws Exception {
+		SlowDiskFilePath.sIsSyncing = new CountDownLatch(1);
+		SlowDiskFilePath.sContinue = new CountDownLatch(1);
+		FilePath.register(new SlowDiskFilePath());
+		final FileChannel file;
+		try {
+			file = FilePath.get(SafeFilePath.PREFIX + new File(mTempFolder.newFolder(), "slow"))
+				.open("rw");
+		} finally {
+			FilePath.register(new SafeFilePath());
+		}
+		try {
+			assertEquals(BLOCK_SIZE, file.write(ByteBuffer.wrap(filledBlock(1)), 0)); // No sync() needed
+			final AtomicReference<Throwable> error = new AtomicReference<Throwable>();
+			final Thread writer = new Thread(() -> {
+				try {
+					file.write(ByteBuffer.wrap(filledBlock(2)), BLOCK_SIZE);
+				} catch(Throwable e) {
+					error.set(e);
+				}
+			});
+			writer.start();
+			SlowDiskFilePath.sIsSyncing.await();
+
+			// The operating system has it already, although the disk hasn't.
+			assertArrayEquals(filledBlock(1), readBlock(file, 0));
+			assertTrue(writer.isAlive());
+
+			SlowDiskFilePath.sContinue.countDown();
+			writer.join();
+			assertNull(error.get());
+			assertArrayEquals(filledBlock(2), readBlock(file, BLOCK_SIZE));
+
+			// Reading must not change the position, which only affects relative writes.
+			file.position(BLOCK_SIZE);
+			assertArrayEquals(filledBlock(1), readBlock(file, 0));
+			assertEquals(BLOCK_SIZE, file.position());
+			assertEquals(-1, file.read(ByteBuffer.allocate(1), 2 * BLOCK_SIZE));
+		} finally {
+			SlowDiskFilePath.sContinue.countDown();
+			file.close();
+		}
+	}
+
+	private static byte[] filledBlock(int value) {
+		final byte[] result = new byte[BLOCK_SIZE];
+		Arrays.fill(result, (byte)value);
+		return result;
+	}
+
+	private static byte[] readBlock(FileChannel file, long position) throws IOException {
+		final ByteBuffer result = ByteBuffer.allocate(BLOCK_SIZE);
+		assertEquals(BLOCK_SIZE, file.read(result, position));
+		return result.array();
+	}
+
 	/** The ID of an object which was rolled back may be used again only if no other object got it. */
 	@Test public void testIDsAreNotUsedTwice() throws Exception {
 		storeIdentity("a");
@@ -465,8 +549,14 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 
 	/** Its thread would write a part of a transaction at any time. */
 	@Test public void testH2HasNoBackgroundThread() {
-		for(Thread thread : Thread.getAllStackTraces().keySet())
-			assertFalse(thread.getName(), thread.getName().startsWith("MVStore background writer"));
+		for(Thread thread : Thread.getAllStackTraces().keySet()) {
+			final String name = thread.getName();
+			// SHUTDOWN COMPACT writes the new file with such a thread, and doesn't wait for its end. So it can
+			// be left over from closing the database of the previous test. No transaction uses that file.
+			if(name.endsWith(Constants.SUFFIX_MV_STORE_TEMP_FILE))
+				continue;
+			assertFalse(name, name.startsWith("MVStore background writer"));
+		}
 	}
 
 	/** {@link #tearDown()} checks this. */

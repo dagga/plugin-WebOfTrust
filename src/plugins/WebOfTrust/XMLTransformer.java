@@ -3,6 +3,8 @@
  * any later version). See http://www.gnu.org/ for details of the GPL. */
 package plugins.WebOfTrust;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +19,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map.Entry;
 import java.util.Random;
 import java.util.TimeZone;
@@ -107,6 +110,11 @@ public final class XMLTransformer {
 	 * Once you've introduced those constants please search the source code for their names to find
 	 * existing TODOs of where they would be useful. */
 	public static final int MAX_IDENTITY_XML_TRUSTEE_AMOUNT = 512;
+
+	/**
+	 * {@link #importIdentities(List)} does not begin with another file after this time, so other
+	 * threads which want to change something do not have to wait much longer than for one file. */
+	static final int MAX_BATCH_MILLIS = 250;
 	
 	private final WebOfTrust mWoT;
 	
@@ -465,6 +473,155 @@ public final class XMLTransformer {
 		public StopWatch mImportTime;
 	}
 
+	/** An identity XML file which was parsed but not imported yet. */
+	static final class ParsedIdentityFile {
+		private final FreenetURI mURI;
+
+		private final ParsedIdentityXML mXML;
+
+		final StopWatch mParsingTime;
+
+		private ParsedIdentityFile(FreenetURI uri, ParsedIdentityXML xml, StopWatch parsingTime) {
+			mURI = uri;
+			mXML = xml;
+			mParsingTime = parsingTime;
+		}
+
+		private int getTrustAmount() {
+			return mXML.identityTrustList != null ? mXML.identityTrustList.size() : 0;
+		}
+	}
+
+	/** Does not need any locks. Does not throw if the XML is invalid, importing it handles that. */
+	ParsedIdentityFile parseIdentityFile(FreenetURI identityURI, InputStream xmlInputStream) {
+		final StopWatch time = new StopWatch();
+		final ParsedIdentityXML xml = parseIdentityXML(xmlInputStream);
+		time.stop();
+		return new ParsedIdentityFile(identityURI, xml, time);
+	}
+
+	/** The result of {@link XMLTransformer#importIdentities(List)}. */
+	static final class BatchResult {
+		/** The number of files from the beginning of the list to which the result applies. */
+		final int mFiles;
+
+		/** If false, nothing was changed, and these files must each be imported by
+		 *  {@link XMLTransformer#importIdentity(ParsedIdentityFile)}. */
+		final boolean mIsImported;
+
+		final StopWatch mImportTime;
+
+		private BatchResult(int files, boolean isImported, StopWatch importTime) {
+			mFiles = files;
+			mIsImported = isImported;
+			mImportTime = importTime;
+			mImportTime.stop();
+		}
+	}
+
+	/**
+	 * Imports several files in one transaction, because most of the time of an import is needed for
+	 * the commit. The result is the same as if {@link #importIdentity(ParsedIdentityFile)} was
+	 * called for each.
+	 * 
+	 * It ends the transaction early, so it only imports the first files of the list:
+	 * - after {@link #MAX_BATCH_MILLIS}.
+	 * - before the files contain more than {@link #MAX_IDENTITY_XML_TRUSTEE_AMOUNT} trusts, so the
+	 *   transaction is not larger than the one of a single file can be. The database keeps the
+	 *   old values of everything which a transaction has changed.
+	 * - before a file which needs its own transaction, see {@link #canBeBatched(ParsedIdentityFile)}.
+	 * - if the thread was interrupted because WoT terminates.
+	 * 
+	 * If importing one of the files fails, everything is rolled back. The caller must import the
+	 * files one by one then: Thereby only the broken file is marked as such, in the same way as
+	 * always. */
+	BatchResult importIdentities(List<ParsedIdentityFile> files) {
+		synchronized(mWoT) {
+		synchronized(mWoT.getIdentityFetcher()) {
+		synchronized(mSubscriptionManager) {
+		synchronized(Persistent.transactionLock(mDB)) {
+			final StopWatch time = new StopWatch();
+			final long start = System.nanoTime();
+			int amount = 0;
+			int trusts = 0;
+			
+			try {
+				for(ParsedIdentityFile file : files) {
+					trusts += file.getTrustAmount();
+					if(amount > 0 && (trusts > MAX_IDENTITY_XML_TRUSTEE_AMOUNT
+						|| System.nanoTime() - start >= MILLISECONDS.toNanos(MAX_BATCH_MILLIS)
+						|| Thread.currentThread().isInterrupted()))
+						break;
+					
+					if(!canBeBatched(file))
+						break;
+					
+					++amount;
+					importIdentity(file, true);
+				}
+				
+				if(amount == 0)
+					return new BatchResult(1, false, time);
+				
+				Persistent.checkedCommit(mDB, this);
+				return new BatchResult(amount, true, time);
+			} catch(RuntimeException | Error e) {
+				// importIdentity() may have done this already, but not if e.g. the commit failed.
+				Persistent.checkedRollback(mDB, this, e, Logger.LogLevel.WARNING);
+				
+				// The rollback does not revert the objects in memory, see importIdentity().
+				for(ParsedIdentityFile file : files.subList(0, amount)) {
+					try {
+						mDB.refresh(mWoT.getIdentityByURI(file.mURI));
+					} catch(UnknownIdentityException unknown) {
+						// A previous file of the batch had created it.
+					}
+				}
+				return new BatchResult(amount, false, time);
+			}
+		}
+		}
+		}
+		}
+	}
+
+	/**
+	 * False for files for which {@link #importIdentity(ParsedIdentityFile)} commits something else
+	 * than the import: Broken ones, and the ones of {@link OwnIdentity}s, see
+	 * {@link plugins.WebOfTrust.util.RunningInserts}.
+	 * If a broken one was not noticed here, it would still not damage anything. But the rollback of
+	 * the whole transaction is expensive because {@link TrustGraph} must be read again. */
+	private boolean canBeBatched(ParsedIdentityFile file) {
+		if(file.mXML.parseError != null)
+			return false;
+		
+		try {
+			if(mWoT.getIdentityByURI(file.mURI) instanceof OwnIdentity)
+				return false;
+		} catch(UnknownIdentityException e) {
+			return false;
+		}
+		
+		return file.mXML.identityTrustList == null || isTrustListValid(file);
+	}
+
+	/** Uses the constructors of temporary objects because they do the same checks as the import. */
+	private boolean isTrustListValid(ParsedIdentityFile file) {
+		try {
+			final Identity truster = new Identity(mWoT, file.mURI, null, true);
+			for(ParsedIdentityXML.TrustListEntry entry : file.mXML.identityTrustList) {
+				final Identity trustee = new Identity(mWoT, entry.mTrusteeURI, null, false);
+				new Trust(mWoT, truster, trustee, entry.mTrustValue, entry.mTrustComment);
+				// The constructor compares the objects, not the IDs.
+				if(trustee.getID().equals(truster.getID()))
+					return false;
+			}
+			return true;
+		} catch(MalformedURLException | InvalidParameterException | RuntimeException e) {
+			return false;
+		}
+	}
+
 	/**
 	 * Imports a identity XML file into the given web of trust. This includes:
 	 * - The identity itself and its attributes
@@ -479,14 +636,27 @@ public final class XMLTransformer {
 	public ImportIdentityStatistics importIdentity(FreenetURI identityURI,
 			InputStream xmlInputStream) throws OutOfMemoryError {
 		
+		// We first parse the XML without synchronization, then do the synchronized import into the WebOfTrust		
+		return importIdentity(parseIdentityFile(identityURI, xmlInputStream));
+	}
+
+	/** Same as {@link #importIdentity(FreenetURI, InputStream)} for a file which was parsed
+	 *  already. */
+	ImportIdentityStatistics importIdentity(ParsedIdentityFile file) throws OutOfMemoryError {
+		return importIdentity(file, false);
+	}
+
+	/** @param isBatch If true, neither commits nor handles errors: They are thrown, the caller must
+	 *      do both. It must hold all locks already. See {@link #importIdentities(List)}. */
+	private ImportIdentityStatistics importIdentity(ParsedIdentityFile file, boolean isBatch)
+			throws OutOfMemoryError {
+		
+		final FreenetURI identityURI = file.mURI;
+		final ParsedIdentityXML xmlData = file.mXML;
 		final ImportIdentityStatistics stats = new ImportIdentityStatistics();
+		stats.mXMLParsingTime = file.mParsingTime;
 		
 		try { // Catch import problems so we can mark the edition as parsing failed
-		// We first parse the XML without synchronization, then do the synchronized import into the WebOfTrust		
-		stats.mXMLParsingTime = new StopWatch();
-		final ParsedIdentityXML xmlData = parseIdentityXML(xmlInputStream);
-		stats.mXMLParsingTime.stop();
-		
 		synchronized(mWoT) {
 		synchronized(mWoT.getIdentityFetcher()) {
 		synchronized(mSubscriptionManager) {
@@ -853,9 +1023,12 @@ public final class XMLTransformer {
 					
 					mSubscriptionManager.storeIdentityChangedNotificationWithoutCommit(oldIdentity, identity);
 					mWoT.getIdentityDownloaderController().onNewEditionImported(identity);
-					identity.storeAndCommit();
-					mWoT.getRunningInserts().onImported(
-						identity.getID(), newEdition, identity.getLastChangeDate());
+					identity.storeWithoutCommit();
+					if(!isBatch) {
+						Persistent.checkedCommit(mDB, this);
+						mWoT.getRunningInserts().onImported(
+							identity.getID(), newEdition, identity.getLastChangeDate());
+					}
 				}
 				catch(ParseException | RuntimeException | Error e) {
 					// ParseException must be caught as well: It is thrown upon invalid trust
@@ -891,11 +1064,11 @@ public final class XMLTransformer {
 		} // synchronized(mWoT)
 		} // try
 		catch(ParseException | RuntimeException | Error e) {
+			if(isBatch)
+				throw new RuntimeException("Import of a batch failed at " + identityURI, e);
+			
 			OutOfMemoryError outOfMemoryError
 				= e instanceof OutOfMemoryError ? (OutOfMemoryError)e : null;
-			
-			if(stats.mXMLParsingTime != null)
-				stats.mXMLParsingTime.stopIfNotStoppedYet();
 			
 			if(stats.mImportTime != null)
 				stats.mImportTime.stopIfNotStoppedYet();

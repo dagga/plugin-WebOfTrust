@@ -5,7 +5,9 @@ package plugins.WebOfTrust;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
+import java.util.List;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -116,22 +118,51 @@ final class IdentityFileMemoryQueue implements IdentityFileQueue {
 		}
 	}
 
+	@Override public synchronized List<IdentityFileStreamWrapper> poll(int maxFiles) {
+		final List<IdentityFileStreamWrapper> result = new ArrayList<>();
+		int bytes = 0;
+		while(result.size() < maxFiles && !mQueue.isEmpty()) {
+			bytes += mQueue.getFirst().mXML.length;
+			if(!result.isEmpty() && bytes > XMLTransformer.MAX_IDENTITY_XML_BYTE_SIZE)
+				break;
+			
+			result.add(poll());
+		}
+		return result;
+	}
+
 	@Override public synchronized IdentityFileStreamWrapper poll() {
 		try {
 			IdentityFile file;
 			
 			while((file = mQueue.pollFirst()) != null) {
+				final IdentityFile polledFile = file;
 				try {
 					final IdentityFileStream ifs = new IdentityFileStream(
 						file.getURI(), new ByteArrayInputStream(file.mXML));
 
 					IdentityFileStreamWrapper result = new IdentityFileStreamWrapper() {
+						private boolean mClosedAlready = false;
+
 						@Override public IdentityFileStream getIdentityFileStream() {
 							return ifs;
 						}
 
 						@Override public void close() throws IOException {
+							mClosedAlready = true;
 							ifs.mXMLInputStream.close();
+						}
+
+						@Override public void returnToQueue() {
+							synchronized(IdentityFileMemoryQueue.this) {
+								if(mClosedAlready)
+									return;
+
+								mClosedAlready = true;
+								mQueue.addFirst(polledFile);
+								++mStatistics.mQueuedFiles;
+								--mStatistics.mFinishedFiles;
+							}
 						}
 					};
 					

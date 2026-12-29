@@ -2314,20 +2314,101 @@ public abstract class DatabaseContract {
 	}
 
 
+	/* Reading fields without creating the objects */
+
+	private List<List<Object>> readFields(Class<? extends Persistent> type, String... fields) {
+		final List<List<Object>> result = new ArrayList<List<Object>>();
+		mDB.readFields(type, values -> result.add(asList(values)), fields);
+		return result;
+	}
+
+	@Test public void testReadFields() {
+		assertEquals(0, readFields(Trust.class, "mValue").size());
+
+		final OwnIdentity a = ownIdentity("a");
+		final Identity b = identity(null);
+		final Trust trust = trust(a, b, -5);
+		final Trust reverse = trust(b, a, 100);
+		final Score score = score(a, b, 123456);
+		storeAll(a, b, trust, reverse, score);
+
+		for(int i = 0; i < 2; ++i) { // Also without a commit
+			assertEquals(asList(
+					asList(a.getID(), "a", a.doesPublishTrustList()),
+					asList(b.getID(), null, b.doesPublishTrustList())),
+				readFields(Identity.class, "mID", "mNickname", "mDoesPublishTrustList"));
+			assertEquals(asList(
+					asList((byte)-5, trust.getID()), asList((byte)100, reverse.getID())),
+				readFields(Trust.class, "mValue", "mID"));
+			assertEquals(asList(asList(123456, 40)),
+				readFields(Score.class, "mValue", "mCapacity"));
+			commit();
+		}
+
+		set(trust, "mValue", (byte)7);
+		assertEquals((byte)-5, readFields(Trust.class, "mValue").get(0).get(0)); // Not stored
+		mDB.store(trust);
+		mDB.delete(reverse);
+		assertEquals(asList(asList((byte)7)), readFields(Trust.class, "mValue"));
+		rollback();
+		assertEquals(2, readFields(Trust.class, "mValue").size());
+		assertEquals((byte)-5, readFields(Trust.class, "mValue").get(0).get(0));
+	}
+
+	/** The database may read them in several parts. */
+	@Test public void testReadFieldsOfManyObjects() {
+		final int count = 20 * 1000;
+		for(int i = 0; i <= count; ++i)
+			mDB.store(client());
+		mDB.delete(query(Client.class).execute().get(count / 4));
+		commit();
+		final List<Object> expected = new ArrayList<Object>();
+		for(Object client : query(Client.class).execute())
+			expected.add(asList(get(client, "mFCP_ID")));
+		assertEquals(count, expected.size());
+		assertEquals(expected, readFields(Client.class, "mFCP_ID"));
+	}
+
+	@Test public void testReadFieldsWithWrongField() {
+		for(String field : asList("mDoesNotExist", "mTruster")) {
+			try {
+				readFields(Trust.class, field);
+				fail();
+			} catch(IllegalArgumentException e) { }
+		}
+	}
+
+
 	/* DatabaseListener */
 
 	@Test public void testListener() {
 		final List<Object> stored = new ArrayList<Object>();
+		final List<Object> deleted = new ArrayList<Object>();
 		final int[] commits = { 0 };
+		final int[] rollbacks = { 0 };
 		mDB.addListener(new DatabaseListener() {
 			@Override public void beforeStore(Object object) {
 				stored.add(object);
 			}
 
+			@Override public void beforeDelete(Object object) {
+				assertTrue(mDB.isStored(object));
+				deleted.add(object);
+			}
+
 			@Override public void afterCommit() {
 				++commits[0];
 			}
+
+			@Override public void afterRollback() {
+				// The listener can read the restored content.
+				assertEquals(1, count(Identity.class));
+				++rollbacks[0];
+			}
 		});
+
+		mDB.delete(identity("not stored"));
+		assertEquals(0, deleted.size());
 
 		final Identity identity = identity("a");
 		mDB.store(identity);
@@ -2338,7 +2419,12 @@ public abstract class DatabaseContract {
 		commit();
 		assertEquals(1, commits[0]);
 		mDB.delete(identity);
+		assertEquals(asList(identity), deleted);
+		mDB.delete(identity); // Does nothing
+		assertEquals(1, deleted.size());
+		assertEquals(0, rollbacks[0]);
 		rollback();
+		assertEquals(1, rollbacks[0]);
 		assertEquals(2, stored.size());
 		assertEquals(1, commits[0]);
 	}

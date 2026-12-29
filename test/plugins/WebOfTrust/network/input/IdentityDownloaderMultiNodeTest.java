@@ -80,6 +80,8 @@ import freenet.node.Node;
  * {@link IdentityInserter#insertNowForUnitTests(String)}. Without that, a new edition of D would
  * reach A only after up to 3 days per hop.
  *
+ * Then the test checks that the {@link IdentityDownloaderRandom} finds an edition without hints.
+ *
  * Last, the test checks that inserts are recorded without error although the
  * IdentityDownloaderFast usually imports a new edition of an OwnIdentity before the
  * IdentityInserter has noticed the end of its insert, see the end of the test.
@@ -104,8 +106,8 @@ import freenet.node.Node;
  * polling: The edition reaches WoT only if the IdentityDownloaderFast is subscribed to the USK.
  * The downloads of the IdentityDownloaderSlow do not depend on such timing, they fetch the hinted
  * edition directly, so {@link #waitForFetchByHint(int, int, long)} doesn't help them.
- * What remains timing-dependent is the first insert of the OwnIdentitys, see
- * {@link #INITIAL_INSERT_TIMEOUT_MS}.
+ * Also nodes with less than 3 peers did not start any request for 5 minutes, which
+ * {@link AbstractMultiNodeTest} prevents now.
  *
  * As explained at {@link AbstractMultiNodeTest}, the Nodes cannot be shut down without killing the
  * JVM, so this class contains a single test. */
@@ -132,13 +134,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 	 * same effect. Restarting the insert does not help.
 	 * fred only does RecentlyFailed with ULPRs, which this test disables, see
 	 * {@link #isULPRsEnabled()}.
-	 * Without ULPRs it usually takes 30 to 50 seconds, but in 3 of 11 runs all requests for the
-	 * date hint keys of one or two of the USKs still stalled for 5 minutes 15 seconds, the ones of
-	 * the USK subscription and the ones of the lookup of the insert, which waits for them. So the
-	 * first insert took 6 to 6.5 minutes twice, and once more than this timeout. This is inside fred's
-	 * request layer, the logs of fred's USKFetcher and USKInserter do not show why. Inserting with
-	 * fred's InsertContext.ignoreUSKDatehints would avoid the lookup of the date hints, but the
-	 * IdentityInserter does not do that in production.
+	 * Without ULPRs it takes 30 to 60 seconds. It used to stall for 5 minutes if a node had only 2
+	 * peers, which was the case in every fifth run, see AbstractMultiNodeTest.MIN_PEERS.
 	 * {@link #testChainOfTrustIsDownloadedAndScoresAreStable()} still creates all OwnIdentitys at
 	 * once, before any Trust, so the first inserts run in parallel.
 	 * Notice: The subscription of the IdentityDownloaderFast to new OwnIdentitys may delay their
@@ -204,6 +201,7 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		return "freenet:NONE,"
 		     + "plugins.WebOfTrust.IdentityInserter:DEBUG,"
 		     + "plugins.WebOfTrust.network.input.IdentityDownloaderFast:MINOR,"
+		     + "plugins.WebOfTrust.network.input.IdentityDownloaderRandom:MINOR,"
 		     + "plugins.WebOfTrust.network.input.IdentityDownloaderSlow:MINOR";
 	}
 
@@ -298,6 +296,8 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 		assertDownloadedBySlowOnly();
 		assertScoresEqualRebuiltDatabase();
 
+		assertRandomSubscriptionFindsEditionWithoutHint();
+
 		System.out.println(LOG + "Test finished! Total time: " + total);
 		printNodeStatistics();
 
@@ -315,6 +315,32 @@ public final class IdentityDownloaderMultiNodeTest extends AbstractMultiNodeTest
 				insertErrors.add(e);
 		}
 		assertEquals(new ArrayList<String>(), insertErrors);
+	}
+
+	/**
+	 * Phase 5 (GitHub issue #28): A must download a new edition of D although no one publishes a hint
+	 * about it: C and B are not inserted again. The {@link IdentityDownloaderRandom} of A must find it
+	 * when its first round starts. */
+	private void assertRandomSubscriptionFindsEditionWithoutHint() throws Exception {
+		long editionOfD = forceReinsert(D);
+		waitForFetchBySubscription(C, D, editionOfD);
+		IdentityDownloaderRandom random
+			= mWoTs[A].getIdentityDownloaderController().getIdentityDownloaderRandom();
+		synchronized(mWoTs[A]) {
+			assertEquals("There must be no hint which A could have got", editionOfD - 1,
+				mWoTs[A].getIdentityByID(mOwnIdentities[D].getID()).getLastFetchedEdition());
+		}
+		assertEquals(0, random.new IdentityDownloaderRandomStatistics().mRunningDownloads);
+		random.startRoundForUnitTests();
+		assertEquals("Must subscribe to C and D", 2,
+			random.new IdentityDownloaderRandomStatistics().mRunningDownloads);
+		// No nudge: The new subscription must find it on its own. It also must get it if fred holds
+		// it back, see FoundEditionsChecker, which then takes up to two minutes.
+		waitForFetchByHint(A, D, editionOfD);
+		IdentityDownloaderRandom.IdentityDownloaderRandomStatistics s
+			= random.new IdentityDownloaderRandomStatistics();
+		assertTrue(s.mDownloadedEditions >= 1);
+		assertEquals(0, s.mDownloadProcessingFailures);
 	}
 
 	/** Trust value which D gives to E in phase 4 of the test. */

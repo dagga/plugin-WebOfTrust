@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Properties;
+import java.util.function.Consumer;
 
 import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.DatabaseListener;
@@ -409,6 +410,11 @@ final class DatabaseMigration {
 
 		@Override public Query query() {
 			return mSource.query();
+		}
+
+		@Override public void readFields(Class<? extends Persistent> type, Consumer<Object[]> reader,
+				String... fields) {
+			mSource.readFields(type, reader, fields);
 		}
 
 		@Override public void store(Object object) {

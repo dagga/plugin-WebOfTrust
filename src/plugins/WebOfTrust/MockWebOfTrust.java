@@ -3,6 +3,8 @@ package plugins.WebOfTrust;
 /* This code is part of WoT, a plugin for Freenet. It is distributed 
  * under the GNU General Public License, version 2 (or at your option
  * any later version). See http://www.gnu.org/ for details of the GPL. */
+import java.util.function.Consumer;
+
 import plugins.WebOfTrust.database.Database;
 import plugins.WebOfTrust.database.DatabaseListener;
 import plugins.WebOfTrust.database.ObjectSet;
@@ -73,6 +75,11 @@ public final class MockWebOfTrust extends WebOfTrustInterface {
 	 */
 	private static final class MockDatabase implements Database {
 		@Override public Query query() {
+			throw new UnsupportedOperationException("Not implemented.");
+		}
+
+		@Override public void readFields(Class<? extends Persistent> type, Consumer<Object[]> reader,
+				String... fields) {
 			throw new UnsupportedOperationException("Not implemented.");
 		}
 

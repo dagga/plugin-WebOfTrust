@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,8 +27,10 @@ import freenet.clients.fcp.FCPPluginMessage;
 import freenet.clients.http.SimpleToadletServer;
 import freenet.clients.http.Toadlet;
 import freenet.node.RequestClient;
+import freenet.support.CurrentTimeUTC;
 import plugins.WebOfTrust.SubscriptionManagerFCPTest.ReplyReceiver;
 import plugins.WebOfTrust.network.input.IdentityDownloaderController;
+import plugins.WebOfTrust.network.input.IdentityDownloaderRandom;
 import plugins.WebOfTrust.network.input.IdentityDownloaderSlow;
 import plugins.WebOfTrust.ui.fcp.FCPClientReferenceImplementation;
 import plugins.WebOfTrust.ui.web.WebInterface;
@@ -100,7 +103,33 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 			assertTrue("No downloads were started", System.currentTimeMillis() < deadline);
 			Thread.sleep(100);
 		}
+		startRandomDownload(wot);
 		return new WeakReference<>(wot);
+	}
+
+	/** Makes the {@link IdentityDownloaderRandom} subscribe to an Identity which is only trusted by
+	 *  a seed identity. */
+	private void startRandomDownload(WebOfTrust wot) throws Exception {
+		IdentityDownloaderRandom downloader
+			= wot.getIdentityDownloaderController().getIdentityDownloaderRandom();
+		synchronized(wot) {
+		synchronized(wot.getIntroductionPuzzleStore()) {
+		synchronized(wot.getIdentityDownloaderController()) {
+		synchronized(wot.getSubscriptionManager()) {
+			Identity seed = wot.getAllNonOwnIdentities().iterator().next();
+			Identity indirect = wot.addIdentity(getRandomRequestURI().toString());
+			synchronized(Persistent.transactionLock(wot.getDatabase())) {
+				wot.beginTrustListImport();
+				wot.setTrustWithoutCommit(seed, indirect, (byte)100, "");
+				wot.finishTrustListImport();
+				indirect.onFetched(1, true, CurrentTimeUTC.get());
+				indirect.storeAndCommit();
+			}
+		}}}}
+		Method startRound
+			= IdentityDownloaderRandom.class.getDeclaredMethod("startRoundForUnitTests");
+		startRound.setAccessible(true);
+		startRound.invoke(downloader);
 	}
 
 	@Test public void testUnloadedWoTIsGarbageCollected() throws Exception {
@@ -131,7 +160,8 @@ public final class UnloadTest extends AbstractDatabaseFileNodeTest {
 		IdentityDownloaderController downloaders = getWebOfTrust().getIdentityDownloaderController();
 		List<Object> requests = new ArrayList<>();
 		for(Object downloader : new Object[] {
-				downloaders.getIdentityDownloaderFast(), downloaders.getIdentityDownloaderSlow() }) {
+				downloaders.getIdentityDownloaderFast(), downloaders.getIdentityDownloaderSlow(),
+				downloaders.getIdentityDownloaderRandom() }) {
 			Field downloads = downloader.getClass().getDeclaredField("mDownloads");
 			downloads.setAccessible(true);
 			int count = requests.size();

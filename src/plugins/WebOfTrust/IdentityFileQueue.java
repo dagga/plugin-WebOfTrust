@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.util.List;
 
 import freenet.keys.FreenetURI;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
@@ -58,6 +59,10 @@ import plugins.WebOfTrust.util.jobs.BackgroundJob;
  * {@link IdentityDownloaderSlow#onSuccess(freenet.client.FetchResult,
  * freenet.client.async.ClientGetter)}. */
 public interface IdentityFileQueue {
+
+	/** The maximum number of files which {@link #poll(int)} returns at once. */
+	public static final int MAX_POLLED_FILES = 50;
+
 	/**
 	 * TODO: Code quality: This should be a child class of {@link FilterInputStream} as that is the
 	 * standard way to add functionality to streams in Java.
@@ -119,6 +124,11 @@ public interface IdentityFileQueue {
 		 *  NOTICE: Implementations of this must also call close() upon the stream returned by
 		 *  {@link #getIdentityFileStream()}! */
 		@Override public void close() throws IOException;
+
+		/** To be called instead of {@link #close()} if the file was not processed: Puts it back
+		 *  into the queue, unless that contains a newer edition meanwhile.
+		 *  Does not trigger the event handler. Does nothing after {@link #close()}. */
+		public void returnToQueue();
 	}
 
 	/** NOTICE: The behavior of this function currently is different among
@@ -152,7 +162,7 @@ public interface IdentityFileQueue {
 	 * 
 	 * ATTENTION: Concurrent processing of multiple elements from the queue is not supported.
 	 * This means that the returned {@link IdentityFileStreamWrapper} must be closed before you call
-	 * {@link #poll()} the next time!  
+	 * {@link #poll()} or {@link #poll(int)} the next time!  
 	 * (It is not supported because in an {@link IdentityFileDiskQueue} the names of
 	 * {@link IdentityFile}s could collide inside the temporary directory for files in processing.  
 	 * Further the core of WoT does not support concurrent trust list import anyway so there's no
@@ -177,6 +187,17 @@ public interface IdentityFileQueue {
 	 * download of editions. Therefore it is impossible to preserve order anyway, even if the
 	 * IdentityFileQueue implementations tried to do so for what is currently queued. */
 	public IdentityFileStreamWrapper poll();
+
+	/**
+	 * Same as {@link #poll()}, but removes several files at once, which can be imported in the same
+	 * transaction then. Each of them must be closed after that was committed.<br><br>
+	 * 
+	 * Together they are not larger than {@link XMLTransformer#MAX_IDENTITY_XML_BYTE_SIZE}, so they
+	 * do not need more memory than a single file can need.
+	 * 
+	 * @param maxFiles At most {@link #MAX_POLLED_FILES}.
+	 * @return An empty list if the queue is empty. */
+	public List<IdentityFileStreamWrapper> poll(int maxFiles);
 
 	/** Gets the number of files available for {@link #poll()}.
 	 *  It is safe to use poll() without checking for the size to be non-zero before. */
@@ -290,8 +311,7 @@ public interface IdentityFileQueue {
 		 * A file is considered to be in processing when it has been dequeued using
 		 * {@link IdentityFileQueue#poll()}, but the returned {@link IdentityFileStreamWrapper} has
 		 * not been closed yet.<br>
-		 * This number should only ever be 0 or 1 as required by {@link IdentityFileQueue#poll()}'s
-		 * specification.
+		 * This number is at most {@link IdentityFileQueue#MAX_POLLED_FILES}.
 		 * 
 		 * Notice: Queue implementations are free to not track this number, i.e. keep it at 0.<br>
 		 * Without warranty it can be said that {@link IdentityFileDiskQueue} does track this
@@ -387,7 +407,7 @@ public interface IdentityFileQueue {
 				 
 				 && (mDeduplicatedFiles <= mTotalQueuedFiles)
 				 
-				 && (mProcessingFiles <= 1)
+				 && (mProcessingFiles <= MAX_POLLED_FILES)
 					
 				 && (mDeduplicatedFiles ==
 						mTotalQueuedFiles - mQueuedFiles - mProcessingFiles - mFinishedFiles)

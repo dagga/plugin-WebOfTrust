@@ -283,7 +283,11 @@ tasks.named('test', Test) {
 	jvmArgumentProviders.add({ ["-DWOT_test_jar=${testJarFile.get().asFile}".toString()] } as CommandLineArgumentProvider)
 	def wd = layout.buildDirectory.dir('tmp/testsWorkingDir').get().asFile
 	workingDir = wd
-	doFirst { delete wd ; mkdir wd }
+	doFirst {
+		delete wd
+		// PluginStores of fred fails if several VMs try to create this at the same time.
+		mkdir new File(wd, 'plugin-data')
+	}
 
 	outputs.upToDateWhen { false }
 	testLogging {

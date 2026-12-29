@@ -11,6 +11,7 @@ import static plugins.WebOfTrust.DebugConfiguration.DEBUG_INCREMENTAL_SCORE_COMP
 
 import java.io.File;
 import java.net.MalformedURLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -29,7 +30,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import plugins.WebOfTrust.Identity.FetchState;
 import plugins.WebOfTrust.Identity.IdentityID;
-import plugins.WebOfTrust.Score.ScoreID;
+import plugins.WebOfTrust.TrustGraph.Node;
+import plugins.WebOfTrust.TrustGraph.Tree;
 import plugins.WebOfTrust.exceptions.DuplicateScoreException;
 import plugins.WebOfTrust.exceptions.InvalidParameterException;
 import plugins.WebOfTrust.exceptions.NotInTrustTreeException;
@@ -77,7 +79,6 @@ import freenet.pluginmanager.PluginReplySender;
 import freenet.pluginmanager.PluginRespirator;
 import plugins.WebOfTrust.util.CurrentTimeUTC;
 import freenet.support.Executor;
-import freenet.support.IdentityHashSet;
 import freenet.support.Logger;
 import freenet.support.Logger.LogLevel;
 import freenet.support.PooledExecutor;
@@ -126,6 +127,10 @@ public final class WebOfTrust extends WebOfTrustQueries
 	/* Database & configuration of the plugin */
 	private File mDatabaseFile;
 	private Database mDB;
+
+	/** Only used by the incremental Score computation. */
+	private TrustGraph mTrustGraph;
+
 	/** See {@link #readMuch(Reader)}. */
 	private final Object mReadMuchLock = new Object();
 	private Configuration mConfig;
@@ -265,6 +270,8 @@ public final class WebOfTrust extends WebOfTrustQueries
 			mPR = myPR;
 			
 			mDB = openDatabase(getDatabaseFile(), true);
+			mTrustGraph = new TrustGraph(mDB);
+			mDB.addListener(mTrustGraph);
 			
 			mConfig = getOrCreateConfig();
 			
@@ -383,6 +390,8 @@ public final class WebOfTrust extends WebOfTrustQueries
 	public WebOfTrust(String databaseFilename) {
 		setDatabaseFile(new File(databaseFilename));
 		mDB = openDatabase(getDatabaseFile(), false);
+		mTrustGraph = new TrustGraph(mDB);
+		mDB.addListener(mTrustGraph);
 		
 		mConfig = getOrCreateConfig();
 		
@@ -802,6 +811,8 @@ public final class WebOfTrust extends WebOfTrustQueries
 			}
 			
 			if(anythingChanged) {
+				mTrustGraph.clear(); // It has at most one Trust or Score for a pair of identities.
+				
 				// We couldn't have set mFullScoreComputationNeeded earlier, that would have caused
 				// failing assert() in callees.
 				mFullScoreComputationNeeded = true;
@@ -924,7 +935,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 	/**
 	 * Capacity is the maximum amount of {@link Score#getScore() Score value} points an
 	 * {@link Identity} can give to an other one by trusting it, see
-	 * {@link #computeScoreValue(TreeScoreCache, Identity)}.
+	 * {@link TrustGraph#computeValue(Tree, Node)}.
 	 * 
 	 * When considering the {@link Score#getRank() rank} of an Identity as index to this array, the
 	 * value at a given slot shall be the capacity of the Identity.
@@ -1545,11 +1556,103 @@ public final class WebOfTrust extends WebOfTrustQueries
 		++mFullScoreRecomputationCount;
 		mFullScoreRecomputationMilliseconds += CurrentTimeUTC.getInMillis() - beginTime;
 		
+		assert(mTrustGraph.isSameAsDatabase());
+
 		if(logMINOR) {
 			Logger.minor(this, "Full score computation finished. Amount: " + mFullScoreRecomputationCount + "; Avg Time:" + getAverageFullScoreRecomputationTime() + "s");
 		}
 		
 		return returnValue;
+	}
+	
+	/**
+	 * Computes the {@link Score}s of the trust tree of an {@link OwnIdentity} which was just created,
+	 * except for the one which {@link #initTrustTreeWithoutCommit(OwnIdentity)} has stored.
+	 * 
+	 * Does the same as {@link #computeAllScoresWithoutCommit()}, which explains the rules for the rank
+	 * and the value, also with regard to the {@link SubscriptionManager} and the
+	 * {@link IdentityDownloader}, but does not look at the trees of the other OwnIdentitys: They
+	 * cannot change, because nobody trusts the new one yet.
+	 * As all Scores of the tree are missing, it is sufficient to walk the given {@link Trust}s of each
+	 * identity once: When the breadth-first search reaches an identity its rank is final, so what its
+	 * Trusts contribute to the Scores of its trustees is known.
+	 * 
+	 * It is counted as a full computation by {@link #getNumberOfFullScoreRecomputations()}.
+	 * 
+	 * Synchronization: Same as {@link #computeAllScoresWithoutCommit()}.
+	 * 
+	 * @param treeOwner All Trusts which it gives must be stored already. */
+	private void computeScoresOfNewOwnIdentityWithoutCommit(OwnIdentity treeOwner) {
+		assert(getReceivedTrusts(treeOwner).isEmpty());
+		assert(getGivenScores(treeOwner).size() == 1);
+		
+		final long beginTime = CurrentTimeUTC.getInMillis();
+		
+		// Leftovers of a computation whose transaction was rolled back, see
+		// updateScoresWithoutCommit().
+		mFetchStatesBeforeScoreChange.clear();
+		
+		// Key = Identity.getID(). Contain the identities which get a Score. (The first one also
+		// contains the treeOwner, which already has one.)
+		final HashMap<String, Integer> ranks = new HashMap<>();
+		final HashMap<String, Integer> values = new HashMap<>();
+		
+		// The decision of the treeOwner about them overrides the ones of all others.
+		final HashSet<String> trusteesOfTreeOwner = new HashSet<>();
+		
+		final ArrayDeque<Identity> unprocessedTrusters = new ArrayDeque<>();
+		ranks.put(treeOwner.getID(), OWN_IDENTITY_RANK);
+		unprocessedTrusters.add(treeOwner);
+		
+		while(!unprocessedTrusters.isEmpty()) {
+			final Identity truster = unprocessedTrusters.remove();
+			final int trusterRank = ranks.get(truster.getID());
+			final int trusterCapacity = computeCapacity(treeOwner, truster, trusterRank, null);
+			
+			for(Trust trust : getGivenTrusts(truster)) {
+				final Identity trustee = trust.getTrustee();
+				final String trusteeID = trustee.getID();
+				final byte value = trust.getValue();
+				
+				if(truster == treeOwner)
+					trusteesOfTreeOwner.add(trusteeID);
+				else if(trusteesOfTreeOwner.contains(trusteeID))
+					continue;
+				
+				final Integer oldRank = ranks.get(trusteeID);
+				if(value > 0 && (oldRank == null || oldRank == Integer.MAX_VALUE)) {
+					ranks.put(trusteeID, trusterRank + 1);
+					unprocessedTrusters.add(trustee);
+				} else if(oldRank == null)
+					ranks.put(trusteeID, Integer.MAX_VALUE);
+				
+				values.merge(trusteeID, (value * trusterCapacity) / 100, Integer::sum);
+			}
+		}
+		
+		// In the order of computeAllScoresWithoutCommit(), as it is the one of the notifications.
+		for(Identity target : getAllIdentities()) {
+			final Integer rank = ranks.get(target.getID());
+			if(rank == null || target == treeOwner)
+				continue;
+			
+			storeFetchStateBeforeScoreChange(target);
+			final Score score = new Score(this, treeOwner, target, values.get(target.getID()), rank,
+				computeCapacity(treeOwner, target, rank, null));
+			score.storeWithoutCommit();
+			mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(null, score);
+		}
+		
+		storeFetchCommandsAfterScoreChangesWithoutCommit();
+		
+		mFullScoreComputationNeeded = false;
+		
+		++mFullScoreRecomputationCount;
+		mFullScoreRecomputationMilliseconds += CurrentTimeUTC.getInMillis() - beginTime;
+		
+		// Checked before the full computation, which would process them if this forgot to do it.
+		assert(mFetchStatesBeforeScoreChange.isEmpty());
+		assert(computeAllScoresWithoutCommit());
 	}
 	
 	private synchronized void createSeedIdentities() {
@@ -2170,7 +2273,11 @@ public final class WebOfTrust extends WebOfTrustQueries
 		synchronized(mSubscriptionManager) {
 		synchronized(Persistent.transactionLock(mDB)) {
 			try {
+				final boolean startsToTrust = newValue >= 0 && truster instanceof OwnIdentity
+					&& !isTrustedBy(truster, trustee);
 				setTrustWithoutCommit(truster, trustee, newValue, newComment);
+				if(startsToTrust)
+					mFetcher.onTrustedByUser(trustee);
 				Persistent.checkedCommit(mDB, this);
 			}
 			catch(RuntimeException e) {
@@ -2181,6 +2288,15 @@ public final class WebOfTrust extends WebOfTrustQueries
 		}
 	}
 	
+	/** @return True if the truster has given a Trust >= 0 to the trustee. */
+	private boolean isTrustedBy(Identity truster, Identity trustee) {
+		try {
+			return getTrust(truster, trustee).getValue() >= 0;
+		} catch(NotTrustedException e) {
+			return false;
+		}
+	}
+
 	/**
 	 * Deletes a trust object.
 	 * 
@@ -2277,11 +2393,10 @@ public final class WebOfTrust extends WebOfTrustQueries
 	 * {@link Integer#MAX_VALUE} disallows an Identity to hand down a rank to its trustees.
 	 * 
 	 * ATTENTION: This function should not be used in practice. Use
-	 * {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)} instead.
+	 * {@link TrustGraph#computeAllRanks(Tree)} instead.
 	 * It is merely provided to:
-	 * - ease understanding of where {@link #computeRankFromScratch(OwnIdentity, Identity)}
-	 *   and then {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)} came
-	 *   from as this function is their predecessor (in the order they were just mentioned).
+	 * - ease understanding of where {@link #computeRankFromScratch(OwnIdentity, Identity)} came
+	 *   from as this function is its predecessor.
 	 * - for unit testing purposes, provide an alternate, unoptimized implementation of said
 	 *   functions.
 	 *   
@@ -2407,12 +2522,9 @@ public final class WebOfTrust extends WebOfTrustQueries
 	 * As the dark part is a lot smaller, it has to search a lot less.
 	 *
 	 * ATTENTION: This function should not be used in practice. Use
-	 * {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)} instead.
-	 * It is merely provided to:
-	 * - ease understanding of where {@link #computeRankFromScratch_Caching(OwnIdentity, Identity,
-	 *   Map)} came from as this function is its predecessor.
-	 * - for unit testing purposes, provide an alternate, unoptimized implementation of said
-	 *   function. */
+	 * {@link TrustGraph#computeAllRanks(Tree)} instead.
+	 * It is merely provided as an alternate, unoptimized implementation of that for unit testing
+	 * purposes. */
 	int computeRankFromScratch(final OwnIdentity source, final Identity target) {
 		final class Vertex implements Comparable<Vertex>{
 			final Identity identity;
@@ -2543,673 +2655,6 @@ public final class WebOfTrust extends WebOfTrustQueries
 		}
 		
 		return -1;
-	}
-
-	/**
-	 * Same as {@link #computeRankFromScratch(OwnIdentity, Identity)}, except that it optimizes
-	 * its computations using a cache which is fed using the following observations:
-	 * 
-	 * - Rank computation is nothing but a solution to the standard "single-pair shortest-path"
-	 *   (SPSP) problem of graph theory:
-	 *   In the weighted, directed {@link Trust} graph, we search the shortest path from the source
-	 *   {@link OwnIdentity} to the target {@link Identity}.
-	 * - Such a shortest path which contains multiple edges can be cut into more shortest paths:
-	 *   Each sub-path is shortest as well.
-	 * - Thus, if we found a path from "S -> E1 -> E2 -> T", then "S -> E1 -> E2" is also a
-	 *   shortest path from S to E2.
-	 * - Hence, we can update the cache with shortest paths for E1 and E2 when we searched the
-	 *   path for T.
-	 *   
-	 * @param rankCache Key = {@link ScoreID#toString()}, Value = rank.
-	 */
-	int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
-			final Map<String, Integer> rankCache) {
-		
-		return computeRankFromScratch_Caching(source, target, rankCache,
-			new ReceivedTrustsCache());
-	}
-
-	/** Same as {@link #computeRankFromScratch_Caching(OwnIdentity, Identity, Map)}, but reads the
-	 *  received Trusts of the identities through the given cache, which the caller may share
-	 *  among multiple calls as long as no Trust is changed meanwhile. */
-	private int computeRankFromScratch_Caching(final OwnIdentity source, final Identity target,
-			final Map<String, Integer> rankCache, final ReceivedTrustsCache receivedTrusts) {
-		
-		// Check cache for whether we know the solution to this whole function call already
-		{
-			Integer cachedRank = rankCache.get(new ScoreID(source, target).toString());
-			if(cachedRank != null)
-				return cachedRank;
-		}
-		
-		final class Vertex implements Comparable<Vertex>{
-			final Vertex previous;
-			final Identity identity;
-			/**
-			 * Current known number of counted rank steps of rank of target, i.e. the shortest-path
-			 * search algorithm counts this up as it walks the PriorityQueue.
-			 * "Reversed": Counted up from target to source.
-			 * Might not be the real rank of the Identity yet as the algorithm creates Vertexes
-			 * even when its not finished yet.
-			 * May be Integer.MAX_VALUE if the target is only attached by a zero-or-less Trust. */
-			final Integer rank;
-			/**
-			 * In the case where multiple vertices have a rank of Integer.MAX_VALUE, if compareTo()
-			 * would only compare rank, then it would return "ranks are equal" for compared
-			 * MAX_VALUE vertices, and cause their order in the PriorityQueue of the shortest-path
-			 * search to be random.
-			 * When the shortest-path algorithm would end, while the computed rank of MAX_VALUE
-			 * would be the lowest as demanded, the path leading up to it might be more Vertex
-			 * steps than the shortest possible path as the PriorityQueue was not told path lengths
-			 * byeond MAX_VALUE by compareTo().
-			 * This would cause updateCacheWithMyPath() to compute wrong ranks for the vertices
-			 * along the path.
-			 * To fix this, this value counts the rank steps as if there was no MAX_VALUE, and
-			 * compareTo() uses it as fallback if rank is MAX_VALUE. This ensures that even ranks of
-			 * MAX_VALUE have a correct shortest Vertex path behind them. */
-			private final Integer rankCountedInVertexSteps;
-			/**
-			 * Actual rank of this vertex as discovered from the cache by
-			 * completePathToSourceUsingCache().
-			 * ATTENTION: Where rank and rankCountedInVertexSteps count the rank of the *target*
-			 * identity, this is the rank of this vertex' Identity.
-			 * In other words: Same as computeRankFromScratch(source, this.identity); */
-			private Integer realRank = null;
-			
-			public Vertex(Vertex previous, Identity identity, int rank) {
-				this.previous = previous;
-				this.identity = identity;
-				this.rank = rank;
-				
-				if(rank != Integer.MAX_VALUE)
-					rankCountedInVertexSteps = rank;
-				else {
-					if(previous == null) {
-						rankCountedInVertexSteps = 0;
-					} else {
-						assert(previous.rankCountedInVertexSteps != Integer.MAX_VALUE);
-						
-						if(previous.realRank != null) {
-							assert(this.identity == source);
-							assert(previous.realRank != Integer.MAX_VALUE);
-							// Steps from source to previous + steps from previous to target. 
-							rankCountedInVertexSteps
-								= previous.realRank + previous.rankCountedInVertexSteps;
-						} else {
-							rankCountedInVertexSteps = previous.rankCountedInVertexSteps + 1;
-						}
-					}
-				}
-			}
-
-			@Override public int compareTo(Vertex o) {
-				int result = rank.compareTo(o.rank);
-				// See rankCountedInVertexSteps for why we do this.
-				return result != 0 ? result :
-					rankCountedInVertexSteps.compareTo(o.rankCountedInVertexSteps);
-			}
-			
-			void updateCacheWithMyself() {
-				/* This assert() be very slow, please only enable it for debugging purposes.
-				 * A slightly optimized version of this is below. */
-				// assert(rank == computeRankFromScratch(source, identity)) : "My rank is invalid!";
-				
-				Integer oldRank = rankCache.put(new ScoreID(source, identity).toString(), rank);
-				assert(oldRank == null || oldRank == rank);
-				
-				// This assert() be very slow, please only enable it for debugging purposes.
-				/*
-				assert(rank ==
-					(oldRank != null ? oldRank : computeRankFromScratch(source, identity)))
-					: "My rank is invalid!";
-				*/
-			}
-			
-			/**
-			 * If the previous field constitutes a linked list such as:
-			 *     target <- V2 <- V1 <- this (= source)
-			 * 
-			 * Then this function will update the rankCache with the opportunistically computed
-			 * ranks of all linked list elements such as:
-			 *     target.rank = 3  <-  V2.rank = 2  <-  V1.rank = 1  <-  this.rank = 0
-			 * 
-			 * There are some special cases where the linked list lacks some elements, you will
-			 * understand them if you first read completePathToSourceUsingCache(). */
-			void updateCacheWithMyPath() {
-				assert(this.identity == source) : "Path should be from source to target";
-				/* This assert() be very slow, please only enable it for debugging purposes. */
-				// assert(rank == computeRankFromScratch(source, target)) : "My rank is invalid!";
-				
-				// As we search rank paths in reverse, i.e. from target to source, the rank values
-				// in the vertices are reversed, example:
-				//     S.rank = 2  ->  I.rank = 1  ->  T.rank = 0
-				// So we correct them to be:
-				//     S.rank = 0  ->  I.rank = 1  ->  T.rank = 2
-				int reversedRank = 0; //FIXME: sourceRank
-				
-				// The rank of MAX_VALUE is not a path length but a special value. So we cannot
-				// reach it by counting up reversedRank, we need to set it manually.
-				// Luckily, it can only happen at the end of a rank chain (this is explained in
-				// the below main loop of computeRankFromScratch_Caching()), so we know how to
-				// check when we need to set it:
-				final boolean lastRankIsMAX_VALUE = (this.rank == Integer.MAX_VALUE);
-				
-				Vertex v = this;
-				
-				// Rank chains produced by completePathToSourceUsingCache() may miss vertices
-				// between the head and its previous vertex.
-				// If that is the case, we cannot compute the reversedRank of the second vertex by
-				// merely counting up reversedRank: We don't know how many vertices are missing.
-				// Instead, we get the reversedRank of the second vertex from its realRank variable.
-				if(v.previous.realRank != null) {
-					// Prepone the first iteration of the main loop so we can begin with the second
-					new Vertex(null, v.identity, reversedRank).updateCacheWithMyself();
-					v = v.previous;
-					// Prepare proper reversedRank for second (= now first) main loop iteration
-					reversedRank = v.realRank;
-				}
-				
-				for(; ; v = v.previous) {
-					if(lastRankIsMAX_VALUE && v.identity == target)
-						reversedRank = Integer.MAX_VALUE;
-					
-					new Vertex(null, v.identity, reversedRank).updateCacheWithMyself();
-					
-					if(v.identity == target) {
-						assert(v.rank == 0);
-						assert(v.previous == null);
-						break;
-					}
-					
-					++reversedRank;
-				}
-				
-				assert(reversedRank == this.rank);
-				assert(v.identity == target) : "Path should be from source to target";
-			}
-			
-			/**
-			 * If the chain of this vertex' previous field is a current known partial shortest path
-			 * of:
-			 *     target <- V1 <- V2 <- this
-			 * Then this function will check the cache for whether it can be completed as:
-			 *     target <- V1 <- V2 <- this <- V3 <- source
-			 * 
-			 * The resulting rank will be:
-			 *     current_known_partial_rank_of_this + cache_entry_of_rank_of_V3
-			 * 
-			 * Notice: The vertex V3 (or possibly more in between) will not actually be available in
-			 * the cache, as the cache only stores the rank, not the path up to it.
-			 * As a consequence, the returned Vertex chain is:
-			 * 		target <- V1 <- V2 <- this <- source
-			 * This has to be and is respected in updateCacheWithMyPath().
-			 */
-			Vertex completePathToSourceUsingCache() {
-				assert(this.identity != source);
-				assert(this.identity != target);
-				
-				Integer uplink = rankCache.get(new ScoreID(source, identity).toString());
-				if(uplink == null)
-					return null;
-				
-				/* This assert() be very slow, please only enable it for debugging purposes. */
-				// assert(uplink == computeRankFromScratch(source, identity)) : "Cache is invalid!";
-				
-				int targetRank;
-				
-				// A rank of MAX_VALUE may not be inherited more than once, it must be at the
-				// end of the path (i.e. at the target)
-				if(uplink == Integer.MAX_VALUE)
-					targetRank = -1;
-				else if(uplink == -1) // No path exists
-					targetRank = -1;
-				else if(this.rank == Integer.MAX_VALUE)
-					targetRank = Integer.MAX_VALUE;
-				else
-					targetRank = this.rank + uplink;
-				
-				/* This would be wrong: The path we found might not be an overall shortest path:
-				 * This function is called before the UCS algorithm has finished, and then a
-				 * currently known shortest path might not be the overall shortest path yet.
-				 * This is also why we don't update the cache now. */
-				// assert(targetRank == computeRankFromScratch(source, target));
-				
-				this.realRank = uplink;
-				
-				return new Vertex(this, source, targetRank);
-			}
-		}
-		
-		// TODO: Performance: It is likely that the priority part of the queue is used very
-		// scarcely: All edges we ever add have either weight of 1 or Integer.MAX_VALUE. Further,
-		// there are very few with Integer.MAX_VALUE - only the received trusts of the target may
-		// use MAX_VALUE.
-		// If there only was weight 1, the natural order in which edges are added would be sorted
-		// by priority already (this is how breadth-first search works).
-		// So we almost don't need the sorting by priority. Maybe a more simple datastructure can be
-		// used to amend a non-sorting queue to be able to handle the few cases of MAX_VALUE which
-		// need sorting?
-		PriorityQueue<Vertex> queue = new PriorityQueue<Vertex>();
-		// Notice:
-		// - Regular HashSets cannot be used for the reasons explained at class IdentifierHashSet.
-		// - IdentityHashSet is not related to class Identity, but to the fact that it compares
-		//   object identity ("==") instead of equals().
-		// - To avoid the above misconception, IdentifierHashSet would be more well-placed here.
-		///  But profiling has shown that it would be significantly slower, since class Identity
-		//   needs to do db4o object activation to compute getID(). (Once we move to SQL, this won't
-		//   be relevant anymore, and the code can be changed to IdentifierHashSet: SQL queries will
-		//   usually return fully initialized objects and thus require no activation.)
-		IdentityHashSet<Identity> seen = new IdentityHashSet<Identity>();
-		
-		Integer sourceRank = rankCache.get(new ScoreID(source, source).toString());
-		try {
-			if(sourceRank == null)
-				sourceRank = getScore(source, source).getRank();
-			else if(sourceRank == -1) {
-				new Vertex(null, target, -1).updateCacheWithMyself();
-				return -1;
-			}
-			
-			new Vertex(null, source, sourceRank).updateCacheWithMyself();
-			if(source == target)
-				return sourceRank;
-		} catch (NotInTrustTreeException e) {
-			Logger.warning(this, "initTrustTreeWithoutCommit() not called for: " + source);
-			sourceRank = -1;
-			// Some unit tests require the special case of initTrustTreeWithoutCommit() not having
-			// been called for an OwnIdentity yet to yield a proper result of "no rank".
-			new Vertex(null, source, sourceRank).updateCacheWithMyself();
-			new Vertex(null, target, sourceRank).updateCacheWithMyself();
-			return sourceRank;
-		}
-		
-		seen.add(target);
-		Vertex targetVertex = new Vertex(null, target, 0); // For Vertex.updateCacheWithMyPath()
-		
-		// If a vertex has received a Trust from the source, all other Trusts it has received can
-		// be ignored. Thus, we cache the source Trusts: This allows us to first check for a
-		// source Trust before we query all Trusts of a vertex. This should be faster since db4o
-		// queries are expensive.
-		// TODO: Performance: Use an array-backed map since this will be small.
-		// Key = Identity which received the Trust
-		IdentityHashMap<Identity, Trust> sourceTrusts = new IdentityHashMap<Identity, Trust>();
-		for(Trust sourceTrust : getGivenTrusts(source)) {
-			// TODO: Performance: Add & use Trust.getTrusteeID(), can be computed from Trust ID
-			sourceTrusts.put(sourceTrust.getTrustee(), sourceTrust);
-		}
-		
-		{
-			final Trust targetTrustFromSource = sourceTrusts.get(target);
-			if(targetTrustFromSource != null) {
-				// If a direct Trust exists from the OwnIdentity source to the target, then it
-				// must always overwrite any other rank paths. This is a demand of the specification
-				// of the WOT algorithm, see computeAllScoresWithoutCommit().
-				// Checked before reading the received Trusts of the target: The OwnIdentity
-				// usually trusts popular identities, which receive thousands of Trusts.
-				Vertex result = new Vertex(null, target, targetTrustFromSource.getValue() > 0
-					? 1 + sourceRank : Integer.MAX_VALUE);
-				
-				result.updateCacheWithMyself();
-				return result.rank;
-			}
-		}
-		
-		final ReceivedTrusts targetTrusts = receivedTrusts.get(target);
-		for(int i = 0; i < targetTrusts.trusters.length; ++i) {
-			Identity truster = targetTrusts.trusters[i];
-			int rank = targetTrusts.values[i] > 0 ? 1 : Integer.MAX_VALUE;
-			
-			assert(truster != source) : "Handled by the check of sourceTrusts above";
-			
-			queue.add(new Vertex(targetVertex, truster, rank));
-		}
-		
-		while(!queue.isEmpty()) {
-			Vertex vertex = queue.poll();
-			
-			if(vertex.identity == source) {
-				Vertex result = new Vertex(vertex.previous, source, 
-					vertex.rank != Integer.MAX_VALUE ? vertex.rank + sourceRank
-					                                 : Integer.MAX_VALUE);
-				
-				result.updateCacheWithMyPath();
-				return result.rank;
-			}
-			
-			// FIXME: Performance: Investigate whether we could/should handle the seen-checks fully
-			// in the below loop which iterates over the trusts. This is how the paper of Ariel
-			// Felner does it ("Position Paper: Dijkstra’s Algorithm versus Uniform Cost Search or a
-			// Case Against Dijkstra’s Algorithm")
-			if(!seen.add(vertex.identity))
-				continue; // Necessary because we do not use decreaseKey(), see below
-			
-			Vertex pathToSource = vertex.completePathToSourceUsingCache();
-			if(pathToSource != null) { // null == Cache couldn't answer whether a path exists.
-				if(pathToSource.rank != -1) // -1 == Cache knew for sure that no path exists.
-					queue.add(pathToSource);
-				
-				continue;
-			}
-			
-			Trust trustFromSource = sourceTrusts.get(vertex.identity);
-			if(trustFromSource != null) {
-				// The decision of an OwnIdentity overwrites all other Trust values an identity has
-				// received. Thus, the rank is forced by it as well, and we must not walk other
-				// edges.
-
-				if(trustFromSource.getValue() > 0) {
-					queue.add(new Vertex(vertex, source,
-						vertex.rank != Integer.MAX_VALUE ? vertex.rank + 1 : Integer.MAX_VALUE));
-				} else {
-					// An identity with a rank of MAX_VALUE may not give its rank to its trustees.
-					// So the only case where the rank of an identity can be MAX_VALUE is when it is
-					// the last in the chain of Trust steps.
-					// By adding the received Trusts of the search target to the queue before
-					// starting processing the queue, we already processed the last links of the
-					// chain. Here we can only be at last + 1, last + 2, etc.
-					// So at this point, a rank of MAX_VALUE cannot be given because it would be in
-					// the middle of the chain, not at the end.
-
-					/* queue.add(new Vertex(source, Integer.MAX_VALUE)); */
-				}
-
-				continue;
-			}
-
-			
-			final ReceivedTrusts trusts = receivedTrusts.get(vertex.identity);
-			for(int i = 0; i < trusts.trusters.length; ++i) {
-				Identity neighbourVertex = trusts.trusters[i];
-				
-				if(seen.contains(neighbourVertex))
-					continue; // Prevent infinite loop
-				
-				// FIXME: Performance: The UCS algorithm actually does decreaseKey() here instead of
-				// add(), but Java PriorityQueue does not support decreaseKey().
-				// remove() is also not an option since it is O(N).
-				// The existing code will work since the entry with the too high priority will be
-				// processed after the one with the lower priority since being sorted is the main
-				// feature of a PQ. But it increases memory usage and runtime to have useless
-				// entries in the PQ.
-				
-				if(trusts.values[i] > 0) {
-					queue.add(new Vertex(vertex, neighbourVertex,
-						vertex.rank != Integer.MAX_VALUE ? vertex.rank + 1 : Integer.MAX_VALUE));
-				} else {
-					// Same as above
-					/* queue.add(new Vertex(neighbourVertex, Integer.MAX_VALUE)); */
-				}
-			}
-		}
-		
-		final int result = -1; // No rank path found.
-		
-		// If we find no path from target to source, all Identitys which we walked across
-		// (= the seen set) can be assumed to also not have a path to the source.
-		// We now use this for updating the cache, i.e. opportunistically computing the rank
-		// of all Identities in the seen set. It is a huge benefit because:
-		// The worst case of the single-pair shortest-path algorithm (= this function) is having to
-		// walk the *whole* graph until we find out that no path exists. So we process
-		// O(IdentityCount) Identitys. We can then opportunistically update the cache for all
-		// O(IdentityCount) of them!
-		for(Identity maybeUnreachable : seen) {
-			// There is one exception to considering seen Identitys as unreachable:
-			// Those which have received a Trust value from outside of the seen set might have an
-			// uplink to the source, so we do not mark them as unreachable. 
-			// Those were not excluded when the set was filled because of the fact that ranks
-			// of Integer.MAX_VALUE can only be inherited once. So if one of those Identitys has a
-			// rank of MAX_VALUE, it couldn't give it to the target, but it does have it for itself
-			// and thus is not unreachable on its own.
-			boolean isUnreachable = true;
-			for(Identity truster : receivedTrusts.get(maybeUnreachable).trusters) {
-				if(!seen.contains(truster)) {
-					isUnreachable = false;
-					break;
-				}
-			}
-			
-			if(isUnreachable)
-				new Vertex(null, maybeUnreachable, result).updateCacheWithMyself();
-		}
-		
-		return result;
-	}
-
-	/**
-	 * In-memory cache of the {@link Score}s of the trust tree of a single {@link OwnIdentity}, for
-	 * the incremental Score computation: Computing the Score of an {@link Identity} needs the
-	 * Scores of all its trusters, so without the cache an incremental computation which computes
-	 * the Scores of many identities queries the Score of each popular truster from the database
-	 * once for each of its trustees, see GitHub issue #35.
-	 *
-	 * It contains the Score objects of the database, so it sees the changes of their values.
-	 * It is only valid as long as no Score of the tree is created or deleted, except by its user,
-	 * who must then {@link #put(Identity, Score)} the created Score. Thus, use a new one for each
-	 * computation.
-	 *
-	 * Synchronization: Same as the Score computation which uses it. */
-	private final class TreeScoreCache {
-		final OwnIdentity treeOwner;
-		
-		/** The received Trusts of the identities, may be shared with the caches of other trust
-		 *  trees. */
-		final ReceivedTrustsCache receivedTrusts;
-
-		/** Key = {@link Identity#getID()} of the trustee of the Score, value = the Score, null
-		 *  if the trustee has no Score in the tree. */
-		private final HashMap<String, Score> mScores = new HashMap<>();
-
-		TreeScoreCache(OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
-			this.treeOwner = treeOwner;
-			this.receivedTrusts = receivedTrusts;
-		}
-
-		/** @return Same as {@link WebOfTrust#getScore(OwnIdentity, Identity)} with
-		 *      {@link #treeOwner}, but null instead of throwing {@link NotInTrustTreeException}.
-		 *  @throws DuplicateScoreException Same as getScore(). */
-		Score get(Identity trustee) {
-			final String trusteeID = trustee.getID();
-			Score score = mScores.get(trusteeID);
-			if(score == null && !mScores.containsKey(trusteeID)) {
-				try {
-					score = getScore(treeOwner, trustee);
-				} catch(NotInTrustTreeException e) {
-					score = null;
-				}
-				mScores.put(trusteeID, score);
-			}
-			return score;
-		}
-
-		/** Must be called with each Score of the tree which the user of the cache stores. */
-		void put(Identity trustee, Score score) {
-			assert(score.getTruster() == treeOwner);
-			assert(score.getTrustee() == trustee);
-			mScores.put(trustee.getID(), score);
-		}
-	}
-
-	/**
-	 * In-memory cache of the received {@link Trust}s of identities, for the incremental Score
-	 * computation: It computes the Score of a popular identity again each time one of its
-	 * trusters changes, and on the real network an identity receives up to 19,000 trusts, so
-	 * without the cache it would read them from the database each time, see GitHub issue #35.
-	 * The rank computation after a distrust walks the received Trusts backwards from each
-	 * identity whose rank may have changed, and reads those of the popular identities many
-	 * times, too, see {@link WebOfTrust#updateRanksAfterDistrustWithoutCommit(Identity)}.
-	 *
-	 * It only keeps the trusters and the values, in the order of
-	 * {@link WebOfTrust#getReceivedTrusts(Identity)}. It is only valid as long as no Trust is
-	 * created, changed or deleted. Thus, use a new one for each computation.
-	 * 
-	 * Synchronization: Same as the Score computation which uses it. */
-	private final class ReceivedTrustsCache {
-		/** Key = {@link Identity#getID()} of the trustee. */
-		private final HashMap<String, ReceivedTrusts> mTrusts = new HashMap<>();
-		
-		/** @return The Trusts which the given identity has received. */
-		ReceivedTrusts get(Identity trustee) {
-			final String trusteeID = trustee.getID();
-			ReceivedTrusts result = mTrusts.get(trusteeID);
-			if(result == null) {
-				final ObjectSet<Trust> trusts = getReceivedTrusts(trustee);
-				final Identity[] trusters = new Identity[trusts.size()];
-				final byte[] values = new byte[trusters.length];
-				int i = 0;
-				for(Trust trust : trusts) {
-					trusters[i] = trust.getTruster();
-					values[i] = trust.getValue();
-					++i;
-				}
-				assert(i == trusters.length);
-				result = new ReceivedTrusts(trusters, values);
-				mTrusts.put(trusteeID, result);
-			}
-			return result;
-		}
-	}
-
-	/** The received {@link Trust}s of an identity, see {@link ReceivedTrustsCache}: The Trust at
-	 *  index i was given by trusters[i] and has the value values[i]. */
-	private static final class ReceivedTrusts {
-		final Identity[] trusters;
-		final byte[] values;
-		
-		ReceivedTrusts(Identity[] trusters, byte[] values) {
-			this.trusters = trusters;
-			this.values = values;
-		}
-	}
-
-	/**
-	 * Computes the {@link Score} of the trustee in the trust tree of
-	 * {@link TreeScoreCache#treeOwner}: Its value as {@link #computeScoreValue(TreeScoreCache,
-	 * Identity)}, its rank as follows and its capacity as {@link #computeCapacity(OwnIdentity,
-	 * Identity, int)}. It gets the Scores of the trusters from the given cache, and computes the
-	 * value and the rank with a single pass over the received {@link Trust}s of the trustee.
-	 * 
-	 * Rank: The trustee gets its best ranked non-zero-capacity truster's rank, plus one.
-	 * If it has only received negative trust values from identities which have a non-zero-capacity it gets a rank of Integer.MAX_VALUE (infinite).
-	 * If it has only received trust values from identities with rank of Integer.MAX_VALUE it gets a rank of -1.
-	 * 
-	 * If the tree owner has assigned a trust value to the identity, the rank computation is only done from that value because the score decisions of the
-	 * tree owner are always absolute (if you distrust someone, the remote identities should not be allowed to overpower your decision).
-	 * 
-	 * The purpose of differentiation between Integer.MAX_VALUE and -1 is:
-	 * Score objects of identities with rank Integer.MAX_VALUE are kept in the database because WoT will usually "hear" about those identities by seeing them
-	 * in the trust lists of trusted identities (with negative trust values). So it must store the trust values to those identities and have a way of telling the
-	 * user "this identity is not trusted" by keeping a score object of them.
-	 * Score objects of identities with rank -1 are deleted because they are the trustees of distrusted identities and we will not get to the point where we
-	 * hear about those identities because the only way of hearing about them is downloading a trust list of a identity with Integer.MAX_VALUE rank - and
-	 * we never download their trust lists. 
-	 * 
-	 * Notice that 0 is included in infinite rank to prevent identities which have only solved introduction puzzles from having a capacity.
-	 * 
-	 * Synchronization:
-	 * You have to synchronize on this WebOfTrust object when using this function.
-	 * 
-	 * TODO: Code quality: Move the documentation of the rank to
-	 * {@link #computeRankFromScratch(OwnIdentity, Identity)} and document that this function here
-	 * only works if the database content is up to date in certain areas.
-	 * 
-	 * @return A new Score object with the computed value, rank and capacity. It is not stored
-	 *     in the database.
-	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for a truster (should never happen)
-	 */
-	private Score computeScore(TreeScoreCache scores, Identity trustee)
-			throws DuplicateScoreException {
-
-		final OwnIdentity treeOwner = scores.treeOwner;
-
-		Trust treeOwnerTrust;
-		try {
-			treeOwnerTrust = trustee != treeOwner ? getTrust(treeOwner, trustee) : null;
-		} catch(NotTrustedException e) {
-			treeOwnerTrust = null;
-		}
-
-		int value;
-		int rank;
-
-		if(trustee == treeOwner) {
-			value = Integer.MAX_VALUE;
-			rank = 0;
-		} else if(treeOwnerTrust != null) {
-			// The decision of the tree owner overrides the trusts of the others, see the
-			// JavaDoc and computeScoreValue().
-			value = treeOwnerTrust.getValue();
-			rank = value > 0 ? 1 : Integer.MAX_VALUE;
-		} else {
-			value = 0;
-			rank = -1;
-
-			final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
-			for(int i = 0; i < trusts.trusters.length; ++i) {
-				final Score trusterScore = scores.get(trusts.trusters[i]);
-				if(trusterScore == null)
-					continue;
-				
-				final byte trustValue = trusts.values[i];
-				final int trusterCapacity = trusterScore.getCapacity();
-				value += (trustValue * trusterCapacity) / 100;
-				
-				if(trusterCapacity != 0) { // If the truster has no capacity, he can't give his rank
-					// A truster only gives his rank to a trustee if he has assigned a strictly
-					// positive trust value
-					if(trustValue > 0) {
-						// We give the rank to the trustee if it is better than its current rank or
-						// he has no rank yet.
-						if(rank == -1 || trusterScore.getRank() < rank)
-							rank = trusterScore.getRank();
-					} else {
-						// If the trustee has no rank yet we give him an infinite rank because he
-						// is distrusted by the truster.
-						if(rank == -1)
-							rank = Integer.MAX_VALUE;
-					}
-				}
-			}
-
-			if(rank != -1 && rank != Integer.MAX_VALUE)
-				rank = rank + 1;
-		}
-
-		final int capacity = computeCapacity(treeOwner, trustee, rank, treeOwnerTrust);
-		return new Score(this, treeOwner, trustee, value, rank, capacity);
-	}
-
-	/**
-	 * Computes the trustee's Score value according to the trusts it has received and the capacity
-	 * of its trusters in the trust tree of {@link TreeScoreCache#treeOwner}. It gets the Scores of
-	 * the trusters from the given cache.
-	 * 
-	 * Synchronization:
-	 * You have to synchronize on this WebOfTrust object when using this function.
-	 * 
-	 * @param trustee The identity for which the score shall be computed.
-	 * @return The new Score of the identity. Integer.MAX_VALUE if the trustee is equal to the tree owner.
-	 * @throws DuplicateScoreException if there already exist more than one {@link Score} objects for a truster (should never happen)
-	 */
-	private int computeScoreValue(TreeScoreCache scores, Identity trustee)
-			throws DuplicateScoreException {
-
-		final OwnIdentity treeOwner = scores.treeOwner;
-
-		if(trustee == treeOwner)
-			return Integer.MAX_VALUE;
-
-		try {
-			return getTrust(treeOwner, trustee).getValue();
-		} catch(NotTrustedException e) { }
-
-		int value = 0;
-		final ReceivedTrusts trusts = scores.receivedTrusts.get(trustee);
-		for(int i = 0; i < trusts.trusters.length; ++i) {
-			final Score trusterScore = scores.get(trusts.trusters[i]);
-			if(trusterScore != null)
-				value += ( trusts.values[i] * trusterScore.getCapacity() ) / 100;
-		}
-		return value;
 	}
 
 	/**
@@ -3440,6 +2885,21 @@ public final class WebOfTrust extends WebOfTrustQueries
 			mFullScoreComputationNeeded = true;
 		}
 
+		// IdentityDownloaderFast downloads the Identitys to which an OwnIdentity gives a Trust >= 0.
+		// A Trust of 0 can be created or removed without changing the Score, e.g. if the trustee
+		// also received a Trust of 0 from someone else. So ensure that it is always told about the
+		// trustee by storeFetchCommandsAfterScoreChangesWithoutCommit().
+		// No Score was changed yet, so this is the state before the change.
+		final Trust anyTrust = newTrust != null ? newTrust : oldTrust;
+		if(!trustWasModified && anyTrust.getTruster() instanceof OwnIdentity) {
+			try {
+				// Must re-query the identity since oldTrust can be a clone()
+				storeFetchStateBeforeScoreChange(getIdentityByID(anyTrust.getTrustee().getID()));
+			} catch(UnknownIdentityException e) {
+				throw new RuntimeException(e);
+			}
+		}
+
 		if(!mFullScoreComputationNeeded && (trustWasCreated || trustWasModified)) {
 			// We've determined that the conditions are met for this function to be able to do its
 			// main job of updating the Scores so we do that now.
@@ -3448,16 +2908,14 @@ public final class WebOfTrust extends WebOfTrustQueries
 			// fetcher demands the Score db to be valid, see storeFetchStateBeforeScoreChange() and
 			// storeFetchCommandsAfterScoreChangesWithoutCommit().
 			
-			// The walk below does not change Trusts, so all trust trees can share it.
-			final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
+			final Node truster = mTrustGraph.getNode(newTrust.getTruster());
 			
 			for(OwnIdentity treeOwner : getAllOwnIdentities()) {
-				final TreeScoreCache scores = new TreeScoreCache(treeOwner, receivedTrusts);
+				final Tree tree = mTrustGraph.getTree(treeOwner);
 
 				// If the truster has no rank or capacity in the tree owner's view then we don't
 				// need to update the trustee's score.
-				final Score trusterScore = scores.get(newTrust.getTruster());
-				if(trusterScore == null || trusterScore.getCapacity() == 0)
+				if(tree.getCapacity(truster) == 0)
 					continue;
 				
 				// FIXME: Performance: Why is this inside the loop, it doesn't depend on anything
@@ -3468,11 +2926,12 @@ public final class WebOfTrust extends WebOfTrustQueries
 					break;
 				}
 				
-				final LinkedList<Trust> unprocessedEdges = new LinkedList<Trust>();
-				unprocessedEdges.add(newTrust);
+				// The trustees of the changed Trust, and of the identities whose Score changed.
+				final ArrayDeque<Node> unprocessedTrustees = new ArrayDeque<>();
+				unprocessedTrustees.add(mTrustGraph.getNode(newTrust.getTrustee()));
 
 				// The identities whose Score was computed by this loop and none of whose
-				// trusters' rank or capacity changed since then. Key = Identity.getID().
+				// trusters' rank or capacity changed since then.
 				// The Score of an identity only depends on the rank and capacity of the Scores of
 				// its trusters (and on Trusts, which this loop does not change), so computing it
 				// again would yield the same Score as the one which is stored: It would neither
@@ -3480,76 +2939,72 @@ public final class WebOfTrust extends WebOfTrustQueries
 				// Without this, an identity whose N trusters changed was computed N times, see
 				// GitHub issue #35.
 				// Each change of the rank or capacity of a Score which can change the Scores of
-				// its trustees queues all of its given Trusts below (a change to capacity 0
-				// aborts this loop instead), which removes their trustees from this set, so they
-				// are computed again when the queue reaches the Trusts.
-				final HashSet<String> upToDate = new HashSet<>();
+				// its trustees queues all of its trustees below (a change to capacity 0 aborts
+				// this loop instead), which removes them from this set, so they are computed
+				// again when the queue reaches them.
+				final HashSet<Node> upToDate = new HashSet<>();
 
-				while(!unprocessedEdges.isEmpty()) {
-					final Trust trust = unprocessedEdges.removeFirst();
-					final Identity trustee = trust.getTrustee();
+				while(!unprocessedTrustees.isEmpty()) {
+					final Node trusteeNode = unprocessedTrustees.removeFirst();
 
-					if(trustee == treeOwner)
+					if(trusteeNode == mTrustGraph.getNode(treeOwner))
 						continue;
 
-					if(!upToDate.add(trustee.getID()))
+					if(!upToDate.add(trusteeNode))
 						continue;
 
-					Score currentStoredTrusteeScore = scores.get(trustee);
-
-					final boolean scoreExistedBefore = (currentStoredTrusteeScore != null);
-
-					if(!scoreExistedBefore)
-						currentStoredTrusteeScore = new Score(this, treeOwner, trustee, 0, -1, 0);
-
-					final int oldValue = currentStoredTrusteeScore.getScore();
-					final int oldRank = currentStoredTrusteeScore.getRank();
-					final int oldCapacity = currentStoredTrusteeScore.getCapacity();
+					final Identity trustee = getExistingIdentity(trusteeNode);
+					final boolean scoreExistedBefore = tree.hasScore(trusteeNode);
+					final int oldValue = tree.getValue(trusteeNode);
+					final int oldRank = tree.getRank(trusteeNode);
+					final int oldCapacity = tree.getCapacity(trusteeNode);
 					// Must be called before any Score of the trustee is changed. If we break out of
 					// the loop to do a full computation instead, the full computation will use it.
 					storeFetchStateBeforeScoreChange(trustee);
 
-					final Score newScore = computeScore(scores, trustee);
+					final int newValue = TrustGraph.computeValue(tree, trusteeNode);
+					final int newRank = TrustGraph.computeRank(tree, trusteeNode);
+					final int newCapacity = computeCapacity(treeOwner, trustee, newRank, null);
 
 					// Normally we couldn't detect the following two cases due to circular trust values. However, if an own identity assigns a trust value,
 					// the rank and capacity are always computed based on the trust value of the own identity so we must also check this here:
 
 					if((oldRank >= 0 && oldRank < Integer.MAX_VALUE) // It had an inheritable rank
-							&& (newScore.getRank() == -1 || newScore.getRank() == Integer.MAX_VALUE)) { // It has no inheritable rank anymore
+							&& (newRank == -1 || newRank == Integer.MAX_VALUE)) { // It has no inheritable rank anymore
 						mFullScoreComputationNeeded = true;
 						break;
 					}
 					
-					if(oldCapacity > 0 && newScore.getCapacity() == 0) {
+					if(oldCapacity > 0 && newCapacity == 0) {
 						mFullScoreComputationNeeded = true;
 						break;
 					}
 
-					final boolean scoreChanged = oldValue != newScore.getScore()
-						|| oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity();
-
-					// The state before the change, for the SubscriptionManager. Only if it is
-					// needed: Score.clone() is expensive, it clones the OwnIdentity, which derives
-					// its request URI from its insert URI.
-					final Score oldScore = scoreExistedBefore && scoreChanged
-						? currentStoredTrusteeScore.clone() : null;
+					// Identities should not get into the queue if they have no rank, see the large if() about 20 lines below
+					assert(newRank >= 0);
 
 					// We are OK to update it now. We must not update the values of the stored score object before determining whether we need
 					// a full score computation - the full computation needs the old values of the object.
-					
-					currentStoredTrusteeScore.setValue(newScore.getScore());
-					currentStoredTrusteeScore.setRank(newScore.getRank());
-					currentStoredTrusteeScore.setCapacity(newScore.getCapacity());
-					
-					// Identities should not get into the queue if they have no rank, see the large if() about 20 lines below
-					assert(currentStoredTrusteeScore.getRank() >= 0); 
-					
-					if(currentStoredTrusteeScore.getRank() >= 0) {
-						currentStoredTrusteeScore.storeWithoutCommit();
-						if(!scoreExistedBefore)
-							scores.put(trustee, currentStoredTrusteeScore);
-						if(!scoreExistedBefore || scoreChanged)
-							mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, currentStoredTrusteeScore);
+					if(newRank >= 0 && (!scoreExistedBefore || oldValue != newValue
+							|| oldRank != newRank || oldCapacity != newCapacity)) {
+
+						// The state before the change, for the SubscriptionManager. Only if it is
+						// needed: Score.clone() is expensive, it clones the OwnIdentity, which derives
+						// its request URI from its insert URI.
+						final Score oldScore;
+						final Score score;
+						if(scoreExistedBefore) {
+							score = getExistingScore(tree, trusteeNode);
+							oldScore = score.clone();
+							score.setValue(newValue);
+							score.setRank(newRank);
+							score.setCapacity(newCapacity);
+						} else {
+							score = new Score(this, treeOwner, trustee, newValue, newRank, newCapacity);
+							oldScore = null;
+						}
+						score.storeWithoutCommit();
+						mSubscriptionManager.storeScoreChangedNotificationWithoutCommit(oldScore, score);
 					}
 					
 					// Whether the fetch state changed is decided once all Scores are updated, by
@@ -3559,15 +3014,16 @@ public final class WebOfTrust extends WebOfTrustQueries
 					// the tree of a different one: The decision now uses the best capacity.
 					
 					// If the rank or capacity changed then the trustees might be affected because the could have inherited theirs
-					if(oldRank != newScore.getRank() || oldCapacity != newScore.getCapacity()) {
+					if(oldRank != newRank || oldCapacity != newCapacity) {
 						// If this identity has no capacity or no rank then it cannot affect its trustees:
 						// (- If it had none and it has none now then there is none which can be inherited, this is obvious)
 						// - If it had one before and it was removed, this algorithm will have aborted already because a full computation is needed
-						if(newScore.getCapacity() > 0 || (newScore.getRank() >= 0 && newScore.getRank() < Integer.MAX_VALUE)) {
+						if(newCapacity > 0 || (newRank >= 0 && newRank < Integer.MAX_VALUE)) {
 							// We need to update the trustees of trustee
 							for(Trust givenTrust : getGivenTrusts(trustee)) {
-								unprocessedEdges.add(givenTrust);
-								upToDate.remove(givenTrust.getTrustee().getID());
+								final Node nextTrustee = mTrustGraph.getTrustee(givenTrust);
+								unprocessedTrustees.add(nextTrustee);
+								upToDate.remove(nextTrustee);
 							}
 						}
 					}
@@ -3692,29 +3148,19 @@ public final class WebOfTrust extends WebOfTrustQueries
 		//    the Trust value has changed.
 		//    This is what the loop after the following loop does.
 		
-		// Caches of the Scores of the trust trees, key = OwnIdentity.getID() of the tree owner.
-		// The rank and capacity updates above have created and deleted all Scores which had to
-		// be, the code below only changes values, so the caches stay valid. The value of a Score
-		// depends on the capacities of the Scores of the trusters, so without them each Score
-		// of a popular truster would be queried once for each of its trustees, see
-		// GitHub issue #35.
-		final HashMap<String, TreeScoreCache> scoreCaches = new HashMap<>();
-		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
-
 		int scoresAffectedByTrustChange = 0;
 		// Normally, we might have to check whether a new Score has to be created due to the changed
 		// trust value - but updateRanksAfterDistrustWithoutCommit() did this already.
 		for(Score score : getScores(distrusted)) {
-			Score oldScore = score.clone();
-			score.setValue(computeScoreValue(
-				getTreeScoreCache(scoreCaches, score.getTruster(), receivedTrusts), distrusted));
-			score.storeWithoutCommit();
-			
 			String id = score.getID();
-			
 			scoresWithUpdatedValue.add(id);
 			
-			if(!score.equals(oldScore)) {
+			final int newValue = TrustGraph.computeValue(
+				mTrustGraph.getTree(score.getTruster()), mTrustGraph.getNode(distrusted));
+			if(newValue != score.getScore()) {
+				Score oldScore = score.clone();
+				score.setValue(newValue);
+				score.storeWithoutCommit();
 				if(!scoresWhichNeedEventNotification.containsKey(id))
 					scoresWhichNeedEventNotification.put(id, new ChangeSet<Score>(oldScore, score));
 			}
@@ -3749,40 +3195,36 @@ public final class WebOfTrust extends WebOfTrustQueries
 			OwnIdentity treeOwner = scoreWithUpdatedCapacity.getTruster();
 			Identity trustGiver = scoreWithUpdatedCapacity.getTrustee();
 			
+			final Tree tree = mTrustGraph.getTree(treeOwner);
 			for(Trust givenTrust : getGivenTrusts(trustGiver)) {
-				Identity trustReceiver = givenTrust.getTrustee();
-				ScoreID scoreID = new ScoreID(treeOwner, trustReceiver);
+				final Node trustReceiver = mTrustGraph.getTrustee(givenTrust);
+				final String id = tree.getScoreID(trustReceiver);
 				
-				if(!scoresWithUpdatedValue.add(scoreID.toString()))
+				if(!scoresWithUpdatedValue.add(id))
 					continue;
 				
-				final TreeScoreCache scores
-					= getTreeScoreCache(scoreCaches, treeOwner, receivedTrusts);
-				final Score score = scores.get(trustReceiver);
-				if(score == null) {
-					// No need to create it: updateRanksAfterDistrustWithoutCommit() has already
-					// created all scores which could be created.
+				// If there is none, no need to create it: updateRanksAfterDistrustWithoutCommit()
+				// has already created all scores which could be created.
+				if(!tree.hasScore(trustReceiver))
 					continue;
-				}
 				
+				final int newValue = TrustGraph.computeValue(tree, trustReceiver);
+				if(newValue == tree.getValue(trustReceiver))
+					continue;
+				
+				final Score score = getExistingScore(tree, trustReceiver);
 				Score oldScore = score.clone();
-				score.setValue(computeScoreValue(scores, trustReceiver));
+				score.setValue(newValue);
 				score.storeWithoutCommit();
 				++scoresAffectedByCapacityChange;
-				 
-				if(!score.equals(oldScore)) {
-					String id = score.getID();
-					if(!scoresWhichNeedEventNotification.containsKey(id)) {
-						scoresWhichNeedEventNotification.put(id,
-							new ChangeSet<Score>(oldScore, score));
-					}
-				}
+				
+				if(!scoresWhichNeedEventNotification.containsKey(id))
+					scoresWhichNeedEventNotification.put(id, new ChangeSet<Score>(oldScore, score));
 			}
 		}
 
 		scoresWithUpdatedCapacity = null;
 		scoresWithUpdatedValue = null;
-		scoreCaches.clear();
 
 		if(logMINOR) {
 			Logger.minor(this,
@@ -3878,17 +3320,20 @@ public final class WebOfTrust extends WebOfTrustQueries
 		storeFetchCommandsAfterScoreChangesWithoutCommit();
 	}
 
-	/** @return The cache of the trust tree of the given OwnIdentity from the given map of caches,
-	 *      created if it doesn't exist yet. Key of the map = {@link OwnIdentity#getID()}. */
-	private TreeScoreCache getTreeScoreCache(HashMap<String, TreeScoreCache> caches,
-			OwnIdentity treeOwner, ReceivedTrustsCache receivedTrusts) {
-		
-		TreeScoreCache result = caches.get(treeOwner.getID());
-		if(result == null) {
-			result = new TreeScoreCache(treeOwner, receivedTrusts);
-			caches.put(treeOwner.getID(), result);
+	private Identity getExistingIdentity(Node node) {
+		try {
+			return getIdentityByID(node.id);
+		} catch(UnknownIdentityException e) {
+			throw new RuntimeException(e);
 		}
-		return result;
+	}
+
+	private Score getExistingScore(Tree tree, Node trustee) {
+		try {
+			return getScore(tree.getScoreID(trustee));
+		} catch(NotInTrustTreeException e) {
+			throw new RuntimeException(e);
+		}
 	}
 
 	private HashMap<String, ChangeSet<Score>>
@@ -3896,26 +3341,19 @@ public final class WebOfTrust extends WebOfTrustQueries
 		
 		StopWatch time = logMINOR ? new StopWatch() : null;
 		
-		LinkedList<Score> scoreQueue = new LinkedList<Score>();
-		HashSet<String> scoresQueued = new HashSet<String>(); // Key = Score.getID()
-		// TODO: Performance: This HashSet could be avoided by changing the code which uses it
-		// to flag Score objects as just created by for example setting their rank to -1.
-		// However, I am uncertain whether it is possible that Score objects with a rank of -1 are
-		// created by other code as class Score does allow it explicitely, so it might be used
-		// for other things already.
-		HashSet<String> scoresCreated = new HashSet<String>(); // Key = Score.getID()
 		// FIXME: Profile memory usage of this. It might get too large to fit into memory.
 		// If it does, then instead store this in the database by having an "outdated?" flag on
 		// Score objects.
-		HashMap<String, ChangeSet<Score>> scoresWithOutdatedRank
+		final HashMap<String, ChangeSet<Score>> scoresWithOutdatedRank
 			= new HashMap<String, ChangeSet<Score>>(); // Key = Score.getID()
-
-		// Add all Scores of the distrusted identity to the queue.
-		// We do this by iterating over all treeOwners instead via getScores():
+		
+		final ArrayDeque<ScoreToCheck> queue = new ArrayDeque<>();
+		
+		// We must look at all trust trees, not only at the ones in which the distrusted identity
+		// has a Score:
 		// There might *not* have been an existing Score object in every trust tree for the
 		// distrusted identity if it had not received a trust value yet; and by the distrust it
 		// could now be eligible for having one exist.
-		// Thus, we must check whether we need to create a new Score object.
 		// The trustees of the distrusted identity may need a new Score object as well: Usually
 		// a distrusted identity must not be allowed to introduce other identities to prevent
 		// sybil, so it cannot give them a Score. But this function is also called when an
@@ -3923,114 +3361,97 @@ public final class WebOfTrust extends WebOfTrustQueries
 		// Trust of the OwnIdentity overrode the rank the identity receives from others in the
 		// OwnIdentity's tree, the identity can thereby gain an inheritable rank and give Scores
 		// to its trustees. The loop below creates them, see issue #36.
-		// FIXME: Do something smarter: Maybe we could first look at the changed trust value
-		// to decide whether it could cause a Score object to be created before we do the
-		// expensive database query which follows...
+		final Node distrustedNode = mTrustGraph.getNode(distrusted);
 		for(OwnIdentity treeOwner : getAllOwnIdentities()) {
-			Score outdated;
-			try {
-				outdated = getScore(treeOwner, distrusted);
-			} catch(NotInTrustTreeException e) {
-				// Use initial rank value of 0 because:
-				// - it is invalid and thus the below "if(score.getRank() == newRank)" will not be
-				//   confused
-				// - cannot use -1 because the below computeRankFromScratch() will return that.
-				outdated = new Score(this, treeOwner, distrusted, 0, 0, 0);
-				outdated.storeWithoutCommit();
-				scoresCreated.add(outdated.getID());
-			}
-			
-			scoreQueue.add(outdated);
-			scoresQueued.add(outdated.getID());
-		}
-
-		// computeRankFromScratch() has a worst-case runtime of O(IdentityCount * ...)
-		// This function here has a worst-case runtime of O(IdentityCount * ...) as well.
-		// Thus, if we used computeRankFromScratch() in this function, it would have a worst
-		// case runtime of O(IdentityCount ^ 2).
-		// As a consequence, a function computeRankFromScratch_Caching() has been written which
-		// caches ranks in this Map and so prevents the O(... ^ 2) worst case.
-		// (It also opportunistically computes even more ranks than we request it to compute, which
-		// is the actual trick. See its JavaDoc)
-		HashMap<String, Integer> rankCache = new HashMap<String, Integer>();
-		// The rank computation walks the received Trusts of the identities backwards, and
-		// this function does not change Trusts, so all of its rank computations can share them.
-		final ReceivedTrustsCache receivedTrusts = new ReceivedTrustsCache();
-		
-		Score score;
-		while((score = scoreQueue.poll()) != null) {
-			int newRank = computeRankFromScratch_Caching(
-				score.getTruster(), score.getTrustee(), rankCache, receivedTrusts);
-			
-			if(score.getRank() == newRank) {
-				assert(!scoresCreated.contains(score.getID()))
-					: "created scores should be initialized with an invalid rank";
+			final Tree tree = mTrustGraph.getTree(treeOwner);
+			// Only the Trusts which the distrusted identity has received have changed. So if its
+			// rank still fits to the ones of its trusters then all ranks in the tree are correct:
+			// Then each finite rank R belongs to a path of R Trusts from the tree owner, which is
+			// found by going to a truster whose rank is lower by 1 again and again. And there is
+			// no shorter path because each trustee on it would have at most the rank of its
+			// truster + 1. This is by far the most frequent case, as most identities have several
+			// trusters of the same rank.
+			if(TrustGraph.computeRank(tree, distrustedNode) == tree.getRank(distrustedNode))
 				continue;
-			}
-
+			
+			final OutdatedTree outdatedTree
+				= new OutdatedTree(treeOwner, tree, mTrustGraph.computeAllRanks(tree));
+			outdatedTree.queued.add(distrustedNode);
+			queue.add(new ScoreToCheck(outdatedTree, distrustedNode));
+		}
+		
+		ScoreToCheck current;
+		while((current = queue.poll()) != null) {
+			final OwnIdentity treeOwner = current.tree.owner;
+			final Tree tree = current.tree.tree;
+			final Node trustee = current.trustee;
+			final int newRank = current.tree.correctRanks.get(trustee);
+			
+			if(newRank == tree.getRank(trustee))
+				continue;
+			
+			final Identity identity = getExistingIdentity(trustee);
 			if(newRank == -1) {
+				final Score score = getExistingScore(tree, trustee);
 				score.deleteWithoutCommit();
-				// If we created the Score ourself, don't tell the caller about the deleted rank:
-				// There was no rank before, we had only created the Score to cause an attempt
-				// of finding a possibly newly existing rank.
-				if(!scoresCreated.contains(score.getID())) {
-					ChangeSet<Score> diff = new ChangeSet<Score>(score, null);
-					
-					boolean wasAlreadyProcessed
-						= scoresWithOutdatedRank.put(score.getID(), diff) != null;
-					assert(!wasAlreadyProcessed)
-						: "Each Score is only queued once so each should only be visited once";
-				}
-			} else {
-				Score oldScore = scoresCreated.contains(score.getID()) ? null : score.clone();
+				scoresWithOutdatedRank.put(score.getID(), new ChangeSet<Score>(score, null));
+			} else if(tree.hasScore(trustee)) {
+				final Score score = getExistingScore(tree, trustee);
+				final Score oldScore = score.clone();
 				score.setRank(newRank);
 				score.storeWithoutCommit();
-				ChangeSet<Score> diff = new ChangeSet<Score>(oldScore, score);
-				
-				boolean wasAlreadyProcessed
-					= scoresWithOutdatedRank.put(score.getID(), diff) != null;
-				assert(!wasAlreadyProcessed)
-					: "Each Score is only queued once so each should only be visited once";
+				scoresWithOutdatedRank.put(score.getID(), new ChangeSet<Score>(oldScore, score));
+			} else {
+				// The callers will compute the value and the capacity.
+				final Score score = new Score(this, treeOwner, identity, 0, newRank, 0);
+				score.storeWithoutCommit();
+				scoresWithOutdatedRank.put(score.getID(), new ChangeSet<Score>(null, score));
 			}
 			
-			final OwnIdentity treeOwner = score.getTruster();
-			
-			for(Trust edge : getGivenTrusts(score.getTrustee())) {
-				Identity neighbour = edge.getTrustee();
-				
-				if(scoresQueued.contains(new ScoreID(treeOwner, neighbour).toString()))
-					continue;
-				
-				Score touchedScore;
-				try  {
-					touchedScore = getScore(treeOwner, neighbour);
-				} catch(NotInTrustTreeException e) {
-					// If the Score has no inheritable rank then the neighbour cannot receive
-					// a Score from it.
-					if(newRank == -1 || newRank == Integer.MAX_VALUE)
-						continue;
-
-					// The Score has newly gained an inheritable rank: Otherwise, the neighbour
-					// would already have a Score. This can happen if an OwnIdentity removed its
-					// distrust, see the comment above the creation of the Scores of the
-					// distrusted identity. Use an initial rank of 0 for the same reason as there.
-					touchedScore = new Score(this, treeOwner, neighbour, 0, 0, 0);
-					touchedScore.storeWithoutCommit();
-					scoresCreated.add(touchedScore.getID());
-				}
-				
-				scoreQueue.add(touchedScore);
-				scoresQueued.add(touchedScore.getID());
+			for(Trust givenTrust : getGivenTrusts(identity)) {
+				final Node neighbour = mTrustGraph.getTrustee(givenTrust);
+				// If the Score has no inheritable rank then the neighbour cannot receive a Score
+				// from it. Otherwise it may newly get one, see above.
+				if((tree.hasScore(neighbour) || TrustGraph.isInheritable(newRank))
+						&& current.tree.queued.add(neighbour))
+					queue.add(new ScoreToCheck(current.tree, neighbour));
 			}
 		}
 		
 		if(logMINOR) {
-			Logger.minor(this,
-				"Time for processing " + scoresQueued.size() + " scores to mark "
-			  + scoresWithOutdatedRank.size() + " ranks as outdated: " + time);
+			Logger.minor(this, "Time for marking " + scoresWithOutdatedRank.size()
+				+ " ranks as outdated: " + time);
 		}
 		
 		return scoresWithOutdatedRank;
+	}
+
+	/** For {@link #updateRanksAfterDistrustWithoutCommit(Identity)}: A trust tree in which the ranks
+	 *  of the Scores are wrong. */
+	private static final class OutdatedTree {
+		final OwnIdentity owner;
+		final Tree tree;
+		final TrustGraph.Ranks correctRanks;
+		
+		/** The trustees whose Scores were checked or are waiting for that. */
+		final HashSet<Node> queued = new HashSet<>();
+		
+		OutdatedTree(OwnIdentity owner, Tree tree, TrustGraph.Ranks correctRanks) {
+			this.owner = owner;
+			this.tree = tree;
+			this.correctRanks = correctRanks;
+		}
+	}
+
+	/** For {@link #updateRanksAfterDistrustWithoutCommit(Identity)} */
+	private static final class ScoreToCheck {
+		final OutdatedTree tree;
+		final Node trustee;
+		
+		ScoreToCheck(OutdatedTree tree, Node trustee) {
+			this.tree = tree;
+			this.trustee = trustee;
+		}
 	}
 
 	private HashMap<String, ChangeSet<Score>> updateCapacitiesAfterDistrustWithoutCommit(
@@ -4160,17 +3581,18 @@ public final class WebOfTrust extends WebOfTrustQueries
 
 				beginTrustListImport();
 
-				// Incremental score computation has proven to be very very slow when creating identities so we just schedule a full computation.
-				// TODO: Performance: Only recompute the Score tree of the created identity.
+				// Updating the Scores after each of the Trusts has proven to be very slow, so this
+				// prevents it. They are computed at once below.
 				mFullScoreComputationNeeded = true;
 
 				for(String seedURIString : WebOfTrustInterface.SEED_IDENTITIES) {
 					try {
 						FreenetURI seedURI = new FreenetURI(seedURIString);
 						
-						setTrustWithoutCommit(
-							identity, getIdentityByURI(seedURI), seedURI.getEdition(),
+						final Identity seed = getIdentityByURI(seedURI);
+						setTrustWithoutCommit(identity, seed, seedURI.getEdition(),
 							(byte)100, "Automatically assigned trust to a seed identity.");
+						mFetcher.onTrustedByUser(seed);
 						
 						// FIXME: Call mFetcher.storeNewEditionHintCommandWithoutCommit()
 					} catch(MalformedURLException e) {
@@ -4180,6 +3602,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 					}
 				}
 
+				computeScoresOfNewOwnIdentityWithoutCommit(identity);
 				finishTrustListImport();
 				Persistent.checkedCommit(mDB, this);
 
@@ -4323,6 +3746,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 								oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
 						// IdentityDownloaderSlow re-creates its EditionHints from it.
 						newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
+						newReceivedTrust.forceSetTrusterEdition(oldReceivedTrust.getTrusterEdition());
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -4390,6 +3814,13 @@ public final class WebOfTrust extends WebOfTrustQueries
 								oldGivenTrust.getValue(), oldGivenTrust.getComment());
 						// IdentityDownloaderSlow re-creates its EditionHints from it.
 						newGivenTrust.setTrusteeEdition(oldGivenTrust.getTrusteeEdition());
+						// The clients of the SubscriptionManager are not told about the new Trust, so -1,
+						// i.e. "none", must not become 0. But if newIdentity is fetched its edition is
+						// required, see Trust.startupDatabaseIntegrityTest().
+						// TODO: Other editions are still changed to the one of newIdentity.
+						if(oldGivenTrust.getTrusterEdition() == -1
+								&& newIdentity.getCurrentEditionFetchState() != FetchState.Fetched)
+							newGivenTrust.forceSetTrusterEdition(-1);
 					} catch (InvalidParameterException e) { // The data was taken from the old Trust so this shouldn't happen
 						throw new RuntimeException(e);
 					}
@@ -4544,6 +3975,7 @@ public final class WebOfTrust extends WebOfTrustQueries
 							oldReceivedTrust.getValue(), oldReceivedTrust.getComment());
 					// IdentityDownloaderSlow re-creates its EditionHints from it.
 					newReceivedTrust.setTrusteeEdition(oldReceivedTrust.getTrusteeEdition());
+					newReceivedTrust.forceSetTrusterEdition(oldReceivedTrust.getTrusterEdition());
 					
 					// The following assert() cannot be added because it would always fail:
 					// It would implicitly trigger oldIdentity.equals(identity) which is not the case:
@@ -4933,6 +4365,11 @@ public final class WebOfTrust extends WebOfTrustQueries
 	@Override
 	public Database getDatabase() {
 		return mDB;
+	}
+
+	/** Only for unit tests. */
+	TrustGraph getTrustGraph() {
+		return mTrustGraph;
 	}
 	
 	public Configuration getConfig() {
