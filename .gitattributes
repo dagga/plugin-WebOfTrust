@@ -1,1 +1,3 @@
 *.bat text eol=crlf
+# The tests compare them with their output, which has the same line endings on all systems.
+test/fixtures/** -text
