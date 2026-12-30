@@ -15,7 +15,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -644,6 +646,42 @@ public final class H2DatabaseTest extends AbstractJUnit4BaseTest {
 			H2Database.open(mFile, PersistentObjects.CLASSES);
 			fail();
 		} catch(DatabaseException e) { }
+		assertIDs("a");
+	}
+
+	/**
+	 * On Windows nothing else can read the locked part of a file, not even the same process if it has
+	 * opened the file twice, as {@link SafeFilePath} does. So the content must not be locked: build0023
+	 * locked it, and could not open any database on Windows.
+	 */
+	@Test public void testContentIsNotLocked() throws Exception {
+		storeIdentity("a");
+		mDatabase.commit();
+		try(FileChannel channel = FileChannel.open(mFile.toPath(), StandardOpenOption.WRITE)) {
+			final long moreThanPossibleSize = 1L << 60;
+			final FileLock lock = channel.tryLock(0, moreThanPossibleSize, false);
+			assertNotNull(lock);
+			lock.release();
+		}
+		assertEquals(mFile.length(), Files.readAllBytes(mFile.toPath()).length);
+		assertIDs("a");
+	}
+
+	/** build0023 locks the whole file. It must not be used by two programs of different versions. */
+	@Test public void testFileWhichIsLockedByAnOlderVersionIsNotOpened() throws Exception {
+		storeIdentity("a");
+		mDatabase.commit();
+		mDatabase.close();
+		try(FileChannel channel = FileChannel.open(mFile.toPath(), StandardOpenOption.WRITE)) {
+			final FileLock lock = channel.tryLock();
+			assertNotNull(lock);
+			try {
+				open();
+				fail();
+			} catch(DatabaseException e) { }
+			lock.release();
+		}
+		open();
 		assertIDs("a");
 	}
 

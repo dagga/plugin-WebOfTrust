@@ -13,6 +13,7 @@ jobs:
         # the matrix' JDK using a Gradle toolchain, see "-Ptest.javaVersion" in build.gradle.
         java-version: [11, 17, 21, 25]
         fred-branch: [next]
+        os: [ubuntu-latest]
         upload-jar-to-freenet: [false]
         
         # Also test against fred's branch master to ensure WoT works against the latest stable
@@ -20,10 +21,18 @@ jobs:
         # version to keep the matrix small.
         include:
           - fred-branch: master
+            os: ubuntu-latest
             upload-jar-to-freenet: true
             java-version: 21
-    runs-on: ubuntu-latest
+          # Windows treats files differently: It does not allow to read what is locked, nor to delete
+          # or rename what is open.
+          - fred-branch: next
+            os: windows-latest
+            upload-jar-to-freenet: false
+            java-version: 21
+    runs-on: ${{matrix.os}}
     name: >-
+        ${{matrix.os}}
         JDK${{matrix.java-version}}
         fred: ${{matrix.fred-branch}}
         deploy: ${{matrix.upload-jar-to-freenet}}
