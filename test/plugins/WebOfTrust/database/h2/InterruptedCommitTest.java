@@ -129,8 +129,9 @@ public final class InterruptedCommitTest {
 
 				@Override public void force(boolean metaData) { }
 
+				/** Not the content, like {@link SafeFilePath}: Windows would not allow to copy it. */
 				@Override public FileLock tryLock(long position, long size, boolean shared) throws IOException {
-					return mChannel.tryLock(position, size, shared);
+					return mChannel.tryLock(Long.MAX_VALUE - 1, 1, shared);
 				}
 
 				@Override protected void implCloseChannel() throws IOException {

@@ -133,6 +133,10 @@ CHANGELOG
   subscription to the identity. This was forgotten if the score of the
   identity stayed the same.
 
+- On Windows WoT could not open its database: It locked the whole file,
+  and Windows does not allow to read what is locked. The files
+  "WebOfTrust-build0023.jar" and "WebOfTrust-build0023-r2.jar" of this
+  release have this bug, "WebOfTrust-build0023-rc3.jar" has not.
 - Issue #46: H2 can lose a part of a large transaction if the node is
   killed while it is committed. WoT notices this when it opens the
   database, and undoes the whole transaction.

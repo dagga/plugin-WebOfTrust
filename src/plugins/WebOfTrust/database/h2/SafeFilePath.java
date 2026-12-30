@@ -58,6 +58,14 @@ public class SafeFilePath extends FilePathWrapper {
 	/** H2 adds this to the header when it closes the file, and removes it at the next write. */
 	private static final String CLOSED_MARK = "clean:1";
 
+	/**
+	 * The only byte which is locked, far behind the end of the file. H2 wants to lock the whole file, but
+	 * on Windows nothing else can read what is locked then, not even {@link SafeFile#mReader}. Locking
+	 * something which does not exist is allowed. It is part of what build0023 and H2 itself lock, so
+	 * they still cannot open the file at the same time.
+	 */
+	private static final long LOCKED_BYTE = Long.MAX_VALUE - 1;
+
 	/** True while the current thread is executing {@link #recover(String)}, which opens the file too. */
 	private static final ThreadLocal<Boolean> sIsRecovering
 		= ThreadLocal.withInitial(() -> Boolean.FALSE);
@@ -272,9 +280,9 @@ public class SafeFilePath extends FilePathWrapper {
 			mIsDirty = false;
 		}
 
-		/** The operating system releases the lock if the process is killed. */
+		/** The operating system releases the lock if the process is killed. See {@link #LOCKED_BYTE}. */
 		@Override public FileLock tryLock(long position, long size, boolean shared) throws IOException {
-			return mFile.getChannel().tryLock(position, size, shared);
+			return mFile.getChannel().tryLock(LOCKED_BYTE, 1, shared);
 		}
 
 		@Override protected void implCloseChannel() throws IOException {
