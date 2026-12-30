@@ -12,6 +12,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.assumeTrue;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -75,14 +76,14 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		assertTrue(backup.isFile());
 		assertEquals(source.length(), backup.length());
 		assertArrayEquals(sha256(source), sha256(backup));
-		// The upgraded database is a different file.
-		assertFalse(Arrays.equals(sha256(source), sha256(database)));
 		// No temporary file of the backup is left behind.
 		assertEquals(new HashSet<String>(asList(database.getName(), backup.getName())),
 			databaseFilesIn(database.getParentFile()));
 
 		WebOfTrust reopened = unloadWoTAndReopenDatabase();
 		reopened.terminate();
+		// The upgraded database is a different file. On Windows it cannot be read while it is open.
+		assertFalse(Arrays.equals(sha256(source), sha256(database)));
 		// Restarting WoT with the upgraded database does not create another backup.
 		loadWoT();
 		unloadWoT();
@@ -129,7 +130,7 @@ public final class DatabaseFormat7SafetyTest extends AbstractDatabaseFileNodeTes
 		File directory = database.getParentFile();
 		long lastModified = database.lastModified();
 
-		assertTrue(directory.setWritable(false, false));
+		assumeTrue("Not possible on Windows", directory.setWritable(false, false));
 		try {
 			// Root can write to read-only directories, the test cannot work then.
 			assumeFalse("Running as root?", directory.canWrite()
